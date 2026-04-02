@@ -1214,6 +1214,274 @@
       font-weight: 600;
     }
 
+    /* Page visibility */
+    .page { display: none; }
+    .page.active { display: block; }
+
+    /* Additional missing styles */
+    .positive { color: #107c10; }
+    .negative { color: #d13438; }
+
+    .waffle-menu {
+      display: grid;
+      grid-template-columns: repeat(3, 6px);
+      gap: 3px;
+      padding: 8px;
+      cursor: pointer;
+      border-radius: var(--radius-sm);
+    }
+    .waffle-menu:hover { background: rgba(255,255,255,0.12); }
+    .waffle-menu span {
+      width: 6px; height: 6px;
+      background: #c8c6c4;
+      border-radius: 1px;
+    }
+
+    .app-name {
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .app-name::first-letter { color: var(--primary); }
+
+    .suite-clock {
+      color: #c8c6c4;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .status-dot.open { background: #10b981; }
+    .status-dot.closed { background: #d13438; }
+
+    .market-change.positive { color: #107c10; }
+    .market-change.negative { color: #d13438; }
+
+    .risk-bar {
+      height: 8px;
+      background: #e0e0e0;
+      border-radius: 4px;
+      overflow: hidden;
+      margin-bottom: 2px;
+    }
+    .risk-fill {
+      height: 100%;
+      border-radius: 4px;
+    }
+
+    .btn-delete {
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 16px;
+      padding: 4px 8px;
+      border-radius: var(--radius-sm);
+    }
+    .btn-delete:hover { background: #fde7e9; }
+
+    .type-badge {
+      background: var(--gray-200);
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .investor-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin: 20px 0;
+    }
+
+    .investor-avatar {
+      width: 56px; height: 56px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0 auto 10px;
+    }
+
+    .risk-tag {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      background: var(--gray-200);
+      color: var(--gray-600);
+      margin: 6px 0;
+    }
+
+    .info-btn {
+      background: none;
+      border: 1px solid var(--gray-300);
+      border-radius: var(--radius-sm);
+      padding: 3px 8px;
+      font-size: 12px;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .info-btn:hover { background: var(--gray-100); }
+
+    .philosophy {
+      font-size: 12px;
+      color: var(--gray-600);
+      margin: 4px 0;
+    }
+
+    .checkbox-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .checkbox-group label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .search-container {
+      position: relative;
+      margin-bottom: 16px;
+    }
+
+    .search-item {
+      padding: 10px 14px;
+      cursor: pointer;
+      border-bottom: 1px solid var(--gray-200);
+    }
+    .search-item:hover { background: var(--primary-light); }
+    .search-item-main { font-size: 14px; }
+    .search-item-detail { font-size: 12px; color: var(--gray-600); margin-top: 2px; }
+    .search-loading { padding: 14px; text-align: center; color: var(--gray-400); }
+
+    .ticker-label {
+      background: var(--primary-light);
+      color: var(--primary);
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .exchange-label {
+      color: var(--gray-400);
+      font-size: 12px;
+    }
+
+    .instrument-details {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+      font-size: 13px;
+    }
+
+    .add-preview {
+      background: var(--gray-50);
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      margin: 12px 0;
+      font-size: 13px;
+    }
+
+    .loading-spinner {
+      width: 24px; height: 24px;
+      border: 3px solid var(--gray-200);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+      display: inline-block;
+      vertical-align: middle;
+      margin-right: 8px;
+    }
+
+    .ai-result {
+      margin-top: 20px;
+    }
+    .ai-text {
+      background: #f8f9fa;
+      padding: 20px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      line-height: 1.7;
+      font-size: 13.5px;
+    }
+
+    .modal-content {
+      background: var(--white);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      max-width: 640px;
+      width: 100%;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.18);
+      position: relative;
+    }
+    .modal-close {
+      position: absolute;
+      top: 12px; right: 12px;
+      width: 30px; height: 30px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      font-size: 20px;
+      color: var(--gray-400);
+      border-radius: var(--radius-sm);
+    }
+    .modal-close:hover { background: var(--gray-100); color: var(--gray-800); }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.45);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .upload-formats {
+      font-size: 12px;
+      color: var(--gray-400);
+      margin-top: 8px;
+    }
+
+    .button-row {
+      margin: 16px 0;
+    }
+
+    .table-wrapper {
+      overflow-x: auto;
+    }
+
+    .import-table input[type="text"],
+    .import-table input[type="number"],
+    .import-table select {
+      width: 100%;
+      padding: 4px 8px;
+      border: 1px solid var(--gray-300);
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 13px;
+    }
+
+    /* Ticker sentiment colors */
+    .ticker-item.positive { color: #a9d18e; }
+    .ticker-item.negative { color: #f4b8b8; }
+    .ticker-item.neutral { color: rgba(255,255,255,0.85); }
+
     /* =============================================
        RESPONSIVE
     ============================================= */
@@ -1257,68 +1525,71 @@
       <span class="app-name">◆ Meridian · Portfolio Intelligence</span>
     </div>
     <div class="suite-bar-right">
-      <span class="live-indicator"><span class="live-dot"></span>Live</span>
-      <span id="clock"></span>
+      <span class="live-indicator"><span class="live-dot"></span> Live</span>
+      <span class="suite-clock" id="clock"></span>
       <div class="avatar">TJ</div>
     </div>
   </div>
 
   <!-- COMMAND BAR -->
   <div class="command-bar">
-    <button class="tab-btn active" data-tab="portfolio" onclick="switchTab(this.dataset.tab)">📊 Portfolio Overzicht</button>
-    <button class="tab-btn" data-tab="advice" onclick="switchTab(this.dataset.tab)">🤖 AI Advies</button>
-    <button class="tab-btn" data-tab="add" onclick="switchTab(this.dataset.tab)">➕ Positie Toevoegen</button>
-    <button class="tab-btn" data-tab="import" onclick="switchTab(this.dataset.tab)">📸 Screenshot Import</button>
-    <button class="tab-btn" data-tab="risk" onclick="switchTab(this.dataset.tab)">⚠️ Risico Analyse</button>
-    <button class="tab-btn" data-tab="esg" onclick="switchTab(this.dataset.tab)">🌱 Duurzaamheid</button>
+    <button class="tab-btn active" data-tab="portfolio" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">📊</span> Portfolio Overzicht</button>
+    <button class="tab-btn" data-tab="advice" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🤖</span> AI Advies</button>
+    <button class="tab-btn" data-tab="add" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">➕</span> Positie Toevoegen</button>
+    <button class="tab-btn" data-tab="import" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">📸</span> Screenshot Import</button>
+    <button class="tab-btn" data-tab="risk" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">⚠️</span> Risico Analyse</button>
+    <button class="tab-btn" data-tab="esg" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🌱</span> Duurzaamheid</button>
   </div>
 
   <!-- MAIN CONTAINER -->
-  <div class="main-container">
+  <div class="app-shell">
 
     <!-- SIDEBAR -->
     <div class="sidebar">
-      <div class="nav-group">
-        <div class="nav-group-title">PORTFOLIO</div>
-        <div class="nav-item">Overzicht</div>
-        <div class="nav-item">Transacties</div>
-        <div class="nav-item">Watchlist</div>
-      </div>
-      <div class="nav-group">
-        <div class="nav-group-title">ANALYSE</div>
-        <div class="nav-item">Risicoprofiel</div>
-        <div class="nav-item">Duurzaamheid</div>
-        <div class="nav-item">AI Advies</div>
-      </div>
-      <div class="nav-group">
-        <div class="nav-group-title">INSTELLINGEN</div>
-        <div class="nav-item">API Configuratie</div>
-        <div class="nav-item">Voorkeuren</div>
+      <div class="sidebar-nav">
+        <div class="nav-group">
+          <div class="nav-group-header">PORTFOLIO</div>
+          <div class="nav-item active"><span class="nav-icon">📊</span> Overzicht</div>
+          <div class="nav-item"><span class="nav-icon">📋</span> Transacties</div>
+          <div class="nav-item"><span class="nav-icon">👁</span> Watchlist</div>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-header">ANALYSE</div>
+          <div class="nav-item"><span class="nav-icon">⚠️</span> Risicoprofiel</div>
+          <div class="nav-item"><span class="nav-icon">🌱</span> Duurzaamheid</div>
+          <div class="nav-item"><span class="nav-icon">🤖</span> AI Advies</div>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-header">INSTELLINGEN</div>
+          <div class="nav-item"><span class="nav-icon">🔑</span> API Configuratie</div>
+          <div class="nav-item"><span class="nav-icon">⚙️</span> Voorkeuren</div>
+        </div>
       </div>
 
-      <div id="market-data">
+      <div class="sidebar-market">
+        <div class="sidebar-market-title">MARKTDATA</div>
         <div class="market-item">
-          <span class="market-name">AEX</span>
-          <span class="market-price" id="mkt-aex-price">--</span>
-          <span class="market-change" id="mkt-aex-change"></span>
+          <span class="market-item-name">AEX</span>
+          <span class="market-item-value" id="mkt-aex-price">--</span>
+          <span class="market-item-change" id="mkt-aex-change"></span>
           <span class="status-dot" id="mkt-aex-status"></span>
         </div>
         <div class="market-item">
-          <span class="market-name">S&amp;P 500</span>
-          <span class="market-price" id="mkt-sp500-price">--</span>
-          <span class="market-change" id="mkt-sp500-change"></span>
+          <span class="market-item-name">S&amp;P 500</span>
+          <span class="market-item-value" id="mkt-sp500-price">--</span>
+          <span class="market-item-change" id="mkt-sp500-change"></span>
           <span class="status-dot" id="mkt-sp500-status"></span>
         </div>
         <div class="market-item">
-          <span class="market-name">NASDAQ</span>
-          <span class="market-price" id="mkt-nasdaq-price">--</span>
-          <span class="market-change" id="mkt-nasdaq-change"></span>
+          <span class="market-item-name">NASDAQ</span>
+          <span class="market-item-value" id="mkt-nasdaq-price">--</span>
+          <span class="market-item-change" id="mkt-nasdaq-change"></span>
           <span class="status-dot" id="mkt-nasdaq-status"></span>
         </div>
         <div class="market-item">
-          <span class="market-name">BTC/EUR</span>
-          <span class="market-price" id="mkt-btc-price">--</span>
-          <span class="market-change" id="mkt-btc-change"></span>
+          <span class="market-item-name">BTC/EUR</span>
+          <span class="market-item-value" id="mkt-btc-price">--</span>
+          <span class="market-item-change" id="mkt-btc-change"></span>
           <span class="status-dot" id="mkt-btc-status"></span>
         </div>
       </div>
@@ -1326,59 +1597,78 @@
     <!-- END SIDEBAR -->
 
     <!-- CONTENT AREA -->
-    <div class="content-area">
+    <div class="main-content">
 
       <!-- TICKER BAR -->
       <div id="news-ticker" class="ticker-bar">
-        <div class="ticker-scroll">
+        <div class="ticker-track">
           <span id="ticker-text">Marktnieuws wordt geladen...</span>
         </div>
       </div>
 
+      <!-- PAGE CONTENT WRAPPER -->
+      <div class="page-content">
+
       <!-- PAGE: PORTFOLIO OVERZICHT -->
       <div id="page-portfolio" class="page active">
 
-        <div class="kpi-row">
+        <div class="page-header">
+          <div class="page-title">Portfolio Overzicht</div>
+          <div class="page-subtitle">Beheer en analyseer uw beleggingsportfolio</div>
+        </div>
+
+        <div class="kpi-grid">
           <div class="kpi-card" id="kpi-total">
-            <div class="kpi-label">Totale Waarde</div>
-            <div class="kpi-value">--</div>
+            <span class="kpi-card-icon">💰</span>
+            <div class="kpi-card-label">Totale Waarde</div>
+            <div class="kpi-card-value">€0,00</div>
           </div>
           <div class="kpi-card" id="kpi-day">
-            <div class="kpi-label">Dagrendement</div>
-            <div class="kpi-value">--</div>
+            <span class="kpi-card-icon">📈</span>
+            <div class="kpi-card-label">Dagrendement</div>
+            <div class="kpi-card-value">—</div>
           </div>
           <div class="kpi-card" id="kpi-return">
-            <div class="kpi-label">Totaal Rendement</div>
-            <div class="kpi-value">--</div>
+            <span class="kpi-card-icon">📊</span>
+            <div class="kpi-card-label">Totaal Rendement</div>
+            <div class="kpi-card-value">0,00%</div>
           </div>
           <div class="kpi-card" id="kpi-count">
-            <div class="kpi-label">Posities</div>
-            <div class="kpi-value">--</div>
+            <span class="kpi-card-icon">📁</span>
+            <div class="kpi-card-label">Posities</div>
+            <div class="kpi-card-value">0</div>
           </div>
         </div>
 
-        <div class="table-wrapper">
-          <table id="portfolio-table">
-            <thead>
-              <tr>
-                <th>Naam</th>
-                <th>Ticker</th>
-                <th>Type</th>
-                <th>Aantal</th>
-                <th>Aankoopprijs</th>
-                <th>Huidige Prijs</th>
-                <th>Waarde</th>
-                <th>Rendement</th>
-                <th>Risico</th>
-                <th>Actie</th>
-              </tr>
-            </thead>
-            <tbody id="portfolio-body"></tbody>
-          </table>
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">📋 Posities</span>
+          </div>
+          <div class="card-body" style="padding:0;">
+            <div class="table-wrapper">
+              <table class="data-table" id="portfolio-table">
+                <thead>
+                  <tr>
+                    <th>Naam</th>
+                    <th>Ticker</th>
+                    <th>Type</th>
+                    <th>Aantal</th>
+                    <th>Aankoopprijs</th>
+                    <th>Huidige Prijs</th>
+                    <th>Waarde</th>
+                    <th>Rendement</th>
+                    <th>Risico</th>
+                    <th>Actie</th>
+                  </tr>
+                </thead>
+                <tbody id="portfolio-body"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
 
         <div class="button-row">
-          <button class="btn-primary" onclick="generatePortfolioAnalysis()">🤖 AI Portfolio Analyse Genereren</button>
+          <button class="btn btn-primary btn-lg" onclick="generatePortfolioAnalysis()">🤖 AI Portfolio Analyse Genereren</button>
         </div>
 
         <div id="portfolio-analysis-result" class="ai-result"></div>
@@ -1435,38 +1725,41 @@
 
         </div>
 
-        <div id="advice-form" style="display:none;">
-          <div class="form-group">
-            <label for="invest-amount">Beleggingsbedrag (€)</label>
-            <input type="number" id="invest-amount" placeholder="bijv. 10000" min="0" step="100">
-          </div>
-          <div class="form-group">
-            <label for="invest-horizon">Tijdshorizon</label>
-            <select id="invest-horizon">
-              <option value="kort">Kort (1-2 jaar)</option>
-              <option value="middellang">Middellang (3-7 jaar)</option>
-              <option value="lang">Lang (8+ jaar)</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Beleggingstypes</label>
-            <div class="checkbox-group">
-              <label><input type="checkbox" name="invest-type" value="aandelen"> Aandelen</label>
-              <label><input type="checkbox" name="invest-type" value="etfs"> ETFs</label>
-              <label><input type="checkbox" name="invest-type" value="obligaties"> Obligaties</label>
-              <label><input type="checkbox" name="invest-type" value="crypto"> Crypto</label>
-              <label><input type="checkbox" name="invest-type" value="grondstoffen"> Grondstoffen</label>
+        <div id="advice-form" style="display:none;" class="card">
+          <div class="card-header"><span class="card-title">📝 Uw beleggingsprofiel</span></div>
+          <div class="card-body">
+            <div class="form-group">
+              <label class="form-label required" for="invest-amount">Beleggingsbedrag (€)</label>
+              <input type="number" id="invest-amount" class="form-control" placeholder="bijv. 10000" min="0" step="100">
             </div>
+            <div class="form-group">
+              <label class="form-label" for="invest-horizon">Tijdshorizon</label>
+              <select id="invest-horizon" class="form-control">
+                <option value="kort">Kort (1-2 jaar)</option>
+                <option value="middellang">Middellang (3-7 jaar)</option>
+                <option value="lang">Lang (8+ jaar)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label required">Beleggingstypes</label>
+              <div class="checkbox-group">
+                <label><input type="checkbox" name="invest-type" value="aandelen"> Aandelen</label>
+                <label><input type="checkbox" name="invest-type" value="etfs"> ETFs</label>
+                <label><input type="checkbox" name="invest-type" value="obligaties"> Obligaties</label>
+                <label><input type="checkbox" name="invest-type" value="crypto"> Crypto</label>
+                <label><input type="checkbox" name="invest-type" value="grondstoffen"> Grondstoffen</label>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="invest-esg">ESG Voorkeur</label>
+              <select id="invest-esg" class="form-control">
+                <option value="geen">Geen voorkeur</option>
+                <option value="licht">Licht ESG-gefilterd</option>
+                <option value="strikt">Strikt ESG</option>
+              </select>
+            </div>
+            <button class="btn btn-primary btn-lg" onclick="generateAdvice()">💡 Genereer Persoonlijk Advies</button>
           </div>
-          <div class="form-group">
-            <label for="invest-esg">ESG Voorkeur</label>
-            <select id="invest-esg">
-              <option value="geen">Geen voorkeur</option>
-              <option value="licht">Licht ESG-gefilterd</option>
-              <option value="strikt">Strikt ESG</option>
-            </select>
-          </div>
-          <button class="btn-primary" onclick="generateAdvice()">Genereer Persoonlijk Advies</button>
         </div>
 
         <div id="advice-result" class="ai-result"></div>
@@ -1477,45 +1770,49 @@
       <!-- PAGE: POSITIE TOEVOEGEN -->
       <div id="page-add" class="page">
 
-        <h2>Positie Toevoegen</h2>
-
-        <div class="search-container">
-          <input type="text" id="search-input" placeholder="Zoek op naam, ticker of ISIN...">
-          <div id="search-results" class="search-dropdown" style="display:none;"></div>
+        <div class="page-header">
+          <div class="page-title">Positie Toevoegen</div>
+          <div class="page-subtitle">Zoek een instrument en voeg het toe aan uw portfolio</div>
         </div>
 
-        <div id="instrument-card" style="display:none;">
-          <div class="instrument-detail">
-            <span class="instrument-name"></span>
-            <span class="instrument-ticker"></span>
-            <span class="instrument-exchange"></span>
-            <span class="instrument-price"></span>
-            <span class="instrument-day-change"></span>
-            <span class="instrument-52w"></span>
-            <span class="instrument-marketcap"></span>
-            <span class="instrument-sector"></span>
+        <div class="card">
+          <div class="card-header"><span class="card-title">🔍 Instrument zoeken</span></div>
+          <div class="card-body">
+            <div class="search-container">
+              <input type="text" id="search-input" class="form-control" placeholder="Zoek op naam, ticker of ISIN... (bijv. ASML, Apple, Bitcoin)">
+              <div id="search-results" class="search-dropdown" style="display:none;"></div>
+            </div>
           </div>
         </div>
 
-        <div id="add-form" style="display:none;">
-          <div class="form-group">
-            <label for="add-qty">Aantal</label>
-            <input type="number" id="add-qty" placeholder="bijv. 10" min="0" step="0.0001">
+        <div id="instrument-card" class="card" style="display:none;"></div>
+
+        <div id="add-form" class="card" style="display:none;">
+          <div class="card-header"><span class="card-title">📝 Positie details</span></div>
+          <div class="card-body">
+            <div class="two-col-grid">
+              <div class="form-group">
+                <label class="form-label required" for="add-qty">Aantal</label>
+                <input type="number" id="add-qty" class="form-control" placeholder="bijv. 10" min="0" step="0.0001">
+              </div>
+              <div class="form-group">
+                <label class="form-label required" for="add-price">Aankoopprijs (€)</label>
+                <input type="number" id="add-price" class="form-control" placeholder="Huidige prijs" min="0" step="0.01">
+              </div>
+            </div>
+            <div class="two-col-grid">
+              <div class="form-group">
+                <label class="form-label" for="add-date">Aankoopdatum</label>
+                <input type="date" id="add-date" class="form-control">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="add-notes">Notities</label>
+                <textarea id="add-notes" class="form-control" placeholder="Optionele notities..." rows="1"></textarea>
+              </div>
+            </div>
+            <div id="add-preview" class="add-preview"></div>
+            <button class="btn btn-primary btn-lg" onclick="addPosition()">✅ Toevoegen aan Portfolio</button>
           </div>
-          <div class="form-group">
-            <label for="add-price">Aankoopprijs (€)</label>
-            <input type="number" id="add-price" placeholder="Huidige prijs" min="0" step="0.01">
-          </div>
-          <div class="form-group">
-            <label for="add-date">Aankoopdatum</label>
-            <input type="date" id="add-date">
-          </div>
-          <div class="form-group">
-            <label for="add-notes">Notities</label>
-            <textarea id="add-notes" placeholder="Optionele notities..."></textarea>
-          </div>
-          <div id="add-preview" class="add-preview"></div>
-          <button class="btn-primary" onclick="addPosition()">Toevoegen aan Portfolio</button>
         </div>
 
       </div>
@@ -1524,32 +1821,24 @@
       <!-- PAGE: SCREENSHOT IMPORT -->
       <div id="page-import" class="page">
 
-        <h2>Screenshot Importeren</h2>
+        <div class="page-header">
+          <div class="page-title">Screenshot Importeren</div>
+          <div class="page-subtitle">Upload een screenshot van uw broker om posities automatisch te herkennen</div>
+        </div>
 
-        <div class="upload-area">
-          <input type="file" id="file-input" accept="image/*" style="display:none;">
-          <p>Sleep een screenshot hierheen of klik om te uploaden</p>
-          <p class="upload-formats">Ondersteunde formaten: PNG, JPG, JPEG, WEBP, GIF</p>
+        <div class="card">
+          <div class="card-body">
+            <div class="upload-area">
+              <input type="file" id="file-input" accept="image/*" style="display:none;">
+              <div class="upload-area-icon">📸</div>
+              <div class="upload-area-text">Sleep een screenshot hierheen of klik om te uploaden</div>
+              <div class="upload-area-hint">Ondersteunde formaten: PNG, JPG, JPEG, WEBP · Brokers: DEGIRO, Flatex, Saxo, IBKR</div>
+            </div>
+          </div>
         </div>
 
         <div id="import-status" style="display:none;"></div>
-
-        <div id="import-results" style="display:none;">
-          <table id="import-table">
-            <thead>
-              <tr>
-                <th><input type="checkbox" id="import-select-all"></th>
-                <th>Naam</th>
-                <th>Ticker</th>
-                <th>Aantal</th>
-                <th>Prijs</th>
-                <th>Waarde</th>
-              </tr>
-            </thead>
-            <tbody id="import-body"></tbody>
-          </table>
-          <button class="btn-primary" onclick="importSelectedPositions()">Importeer Geselecteerde Posities</button>
-        </div>
+        <div id="import-results" style="display:none;"></div>
 
       </div>
       <!-- END PAGE: SCREENSHOT IMPORT -->
@@ -1557,9 +1846,19 @@
       <!-- PAGE: RISICO ANALYSE -->
       <div id="page-risk" class="page">
 
-        <h2>Risico Analyse</h2>
-        <p>Laat AI een uitgebreide risicoanalyse uitvoeren op uw huidige portfolio, inclusief volatiliteit, correlaties en concentratierisico's.</p>
-        <button class="btn-primary" onclick="generateRiskAnalysis()">🔍 Risico Analyse Genereren</button>
+        <div class="page-header">
+          <div class="page-title">Risico Analyse</div>
+          <div class="page-subtitle">Laat AI een uitgebreide risicoanalyse uitvoeren op uw portfolio</div>
+        </div>
+
+        <div class="card">
+          <div class="card-body">
+            <div class="alert alert-info">
+              De AI analyseert uw portfolio op concentratierisico, volatiliteit, correlaties, sector- en regiospreiding, en geeft concrete aanbevelingen.
+            </div>
+            <button class="btn btn-primary btn-lg" onclick="generateRiskAnalysis()">🔍 Risico Analyse Genereren</button>
+          </div>
+        </div>
         <div id="risk-result" class="ai-result"></div>
 
       </div>
@@ -1568,19 +1867,32 @@
       <!-- PAGE: ESG / DUURZAAMHEID -->
       <div id="page-esg" class="page">
 
-        <h2>Duurzaamheidsrapport (ESG)</h2>
-        <p>Ontvang een gedetailleerd ESG-rapport over uw portfolio: milieu-impact, sociale factoren en bestuurskwaliteit per positie en als geheel.</p>
-        <button class="btn-primary" onclick="generateESGReport()">🌱 ESG Rapport Genereren</button>
+        <div class="page-header">
+          <div class="page-title">Duurzaamheidsrapport (ESG)</div>
+          <div class="page-subtitle">Milieu, sociaal en governance analyse van uw beleggingen</div>
+        </div>
+
+        <div class="card">
+          <div class="card-body">
+            <div class="alert alert-info">
+              Ontvang per positie een ESG-score, CO2-voetafdruk, bekende controverses en verbeteringsadvies.
+            </div>
+            <button class="btn btn-primary btn-lg" onclick="generateESGReport()">🌱 ESG Rapport Genereren</button>
+          </div>
+        </div>
         <div id="esg-result" class="ai-result"></div>
 
       </div>
       <!-- END PAGE: ESG -->
 
+      </div>
+      <!-- END PAGE CONTENT -->
+
     </div>
-    <!-- END CONTENT AREA -->
+    <!-- END MAIN CONTENT -->
 
   </div>
-  <!-- END MAIN CONTAINER -->
+  <!-- END APP SHELL -->
 
   <!-- MODAL: INVESTOR INFO -->
   <div id="investor-modal" class="modal-overlay" style="display:none;">
@@ -1712,7 +2024,7 @@ async function fetchMarketData() {
       if (priceEl) priceEl.textContent = price > 1000 ? price.toFixed(0) : price.toFixed(2);
       if (changeEl) {
         changeEl.textContent = (change >= 0 ? '+' : '') + change.toFixed(2) + '%';
-        changeEl.className = 'market-change ' + (change >= 0 ? 'positive' : 'negative');
+        changeEl.className = 'market-item-change ' + (change >= 0 ? 'change-pos' : 'change-neg');
       }
 
       // Check if market is open
@@ -1832,14 +2144,14 @@ function renderPortfolio() {
   const kpiReturn = document.getElementById('kpi-return');
   const kpiCount = document.getElementById('kpi-count');
 
-  if (kpiTotal) kpiTotal.querySelector('.kpi-value').textContent = '€' + totalValue.toLocaleString('nl-NL', {minimumFractionDigits: 2});
+  if (kpiTotal) kpiTotal.querySelector('.kpi-card-value').textContent = '€' + totalValue.toLocaleString('nl-NL', {minimumFractionDigits: 2});
   if (kpiReturn) {
-    const el = kpiReturn.querySelector('.kpi-value');
+    const el = kpiReturn.querySelector('.kpi-card-value');
     el.textContent = (totalReturn >= 0 ? '+' : '') + totalReturn.toFixed(2) + '%';
-    el.className = 'kpi-value ' + (totalReturn >= 0 ? 'positive' : 'negative');
+    el.className = 'kpi-card-value ' + (totalReturn >= 0 ? 'positive' : 'negative');
   }
-  if (kpiCount) kpiCount.querySelector('.kpi-value').textContent = portfolio.length;
-  if (kpiDay) kpiDay.querySelector('.kpi-value').textContent = '—'; // placeholder, would need intraday data
+  if (kpiCount) kpiCount.querySelector('.kpi-card-value').textContent = portfolio.length;
+  if (kpiDay) kpiDay.querySelector('.kpi-card-value').textContent = '—'; // placeholder, would need intraday data
 }
 
 function removePosition(index) {
@@ -1990,7 +2302,7 @@ function selectInstrumentResult(r) {
   document.getElementById('search-input').value = r.name + ' (' + r.ticker + ')';
   var card = document.getElementById('instrument-card');
   card.style.display = 'block';
-  card.innerHTML = '<h3>' + r.name + ' <span class="ticker-label">' + r.ticker + '</span></h3><div class="instrument-details"><div><strong>Beurs:</strong> ' + r.exchange + '</div><div><strong>ISIN:</strong> ' + (r.isin || 'N/B') + '</div><div><strong>Type:</strong> ' + r.type + '</div><div><strong>Sector:</strong> ' + (r.sector || 'N/B') + '</div><div><strong>Koers:</strong> ' + r.currency + ' ' + parseFloat(r.currentPrice).toFixed(2) + ' <span class="' + (parseFloat(r.dayChange) >= 0 ? 'positive' : 'negative') + '">' + (parseFloat(r.dayChange) >= 0 ? '+' : '') + parseFloat(r.dayChange).toFixed(2) + '%</span></div><div><strong>52-weeks range:</strong> ' + (r.weekRange52 || 'N/B') + '</div><div><strong>Marktwaarde:</strong> ' + (r.marketCap || 'N/B') + '</div></div>';
+  card.innerHTML = '<div class="card-header"><span class="card-title">' + r.name + ' <span class="ticker-label">' + r.ticker + '</span></span></div><div class="card-body"><div class="instrument-details"><div><strong>Beurs:</strong> ' + r.exchange + '</div><div><strong>ISIN:</strong> ' + (r.isin || 'N/B') + '</div><div><strong>Type:</strong> ' + r.type + '</div><div><strong>Sector:</strong> ' + (r.sector || 'N/B') + '</div><div><strong>Koers:</strong> ' + r.currency + ' ' + parseFloat(r.currentPrice).toFixed(2) + ' <span class="' + (parseFloat(r.dayChange) >= 0 ? 'positive' : 'negative') + '">' + (parseFloat(r.dayChange) >= 0 ? '+' : '') + parseFloat(r.dayChange).toFixed(2) + '%</span></div><div><strong>52-weeks range:</strong> ' + (r.weekRange52 || 'N/B') + '</div><div><strong>Marktwaarde:</strong> ' + (r.marketCap || 'N/B') + '</div></div></div>';
   var form = document.getElementById('add-form');
   form.style.display = 'block';
   document.getElementById('add-price').value = parseFloat(r.currentPrice).toFixed(2);
