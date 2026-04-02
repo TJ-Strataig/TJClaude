@@ -1,0 +1,2190 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meridian · Portfolio Intelligence</title>
+  <style>
+    /* =============================================
+       DESIGN SYSTEM & RESET
+    ============================================= */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      color: #201f1e;
+      background: #f5f5f5;
+    }
+
+    :root {
+      --primary:        #0078d4;
+      --primary-dark:   #005a9e;
+      --primary-light:  #deecf9;
+      --suite-bar-bg:   #1b1a19;
+      --white:          #ffffff;
+      --gray-50:        #f9f9f9;
+      --gray-100:       #f3f2f1;
+      --gray-200:       #edebe9;
+      --gray-300:       #d1d1d1;
+      --gray-400:       #a19f9d;
+      --gray-600:       #605e5c;
+      --gray-800:       #323130;
+      --border:         #e1dfdd;
+      --shadow-sm:      0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06);
+      --shadow-md:      0 4px 6px rgba(0,0,0,0.07), 0 2px 4px rgba(0,0,0,0.05);
+      --shadow-lg:      0 10px 15px rgba(0,0,0,0.08), 0 4px 6px rgba(0,0,0,0.04);
+      --radius-sm:      4px;
+      --radius-md:      8px;
+      --radius-lg:      12px;
+    }
+
+    a {
+      color: var(--primary);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+
+    /* =============================================
+       ANIMATIONS
+    ============================================= */
+    @keyframes ticker-scroll {
+      0%   { transform: translateX(100%); }
+      100% { transform: translateX(-100%); }
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1;   transform: scale(1);    box-shadow: 0 0 0 0 rgba(16,185,129,0.6); }
+      50%       { opacity: 0.8; transform: scale(1.15); box-shadow: 0 0 0 5px rgba(16,185,129,0);  }
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes fade-in {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0);   }
+    }
+
+    /* =============================================
+       SUITE BAR (48px)
+    ============================================= */
+    .suite-bar {
+      height: 48px;
+      background: var(--suite-bar-bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px 0 8px;
+      position: sticky;
+      top: 0;
+      z-index: 200;
+      flex-shrink: 0;
+    }
+
+    .suite-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .waffle-btn {
+      width: 34px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      color: #c8c6c4;
+      font-size: 18px;
+      transition: background 0.15s;
+      border: none;
+      background: transparent;
+    }
+    .waffle-btn:hover {
+      background: rgba(255,255,255,0.12);
+    }
+
+    .suite-app-name {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.1px;
+    }
+    .suite-app-name .app-icon {
+      color: var(--primary);
+      font-size: 18px;
+    }
+
+    .suite-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    /* Live indicator */
+    .live-indicator {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #a9d18e;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      animation: pulse-dot 2s ease-in-out infinite;
+    }
+
+    /* Clock */
+    .suite-clock {
+      color: #c8c6c4;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      min-width: 44px;
+      text-align: right;
+    }
+
+    /* Avatar */
+    .avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: var(--white);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      border: 2px solid transparent;
+      transition: border-color 0.15s;
+    }
+    .avatar:hover {
+      border-color: rgba(255,255,255,0.4);
+    }
+
+    /* =============================================
+       COMMAND BAR / TAB BAR (44px)
+    ============================================= */
+    .command-bar {
+      height: 44px;
+      background: var(--white);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: stretch;
+      padding: 0 8px;
+      position: sticky;
+      top: 48px;
+      z-index: 190;
+      flex-shrink: 0;
+      gap: 2px;
+    }
+
+    .tab-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 14px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 13.5px;
+      color: var(--gray-600);
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+      transition: color 0.15s, background 0.15s;
+      white-space: nowrap;
+    }
+    .tab-btn:hover {
+      background: var(--gray-100);
+      color: var(--gray-800);
+    }
+    .tab-btn.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+      font-weight: 600;
+    }
+    .tab-btn .tab-icon {
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .command-bar-spacer {
+      flex: 1;
+    }
+
+    .command-bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* =============================================
+       APP SHELL: SIDEBAR + CONTENT
+    ============================================= */
+    .app-shell {
+      display: flex;
+      height: calc(100vh - 48px - 44px);
+      overflow: hidden;
+    }
+
+    /* =============================================
+       SIDEBAR (232px)
+    ============================================= */
+    .sidebar {
+      width: 232px;
+      min-width: 232px;
+      background: var(--white);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      overflow-x: hidden;
+      flex-shrink: 0;
+    }
+
+    .sidebar-nav {
+      flex: 1;
+      padding: 8px 0;
+    }
+
+    .nav-group {
+      margin-bottom: 4px;
+    }
+
+    .nav-group-header {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--gray-400);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      padding: 12px 16px 4px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 16px;
+      cursor: pointer;
+      font-size: 13.5px;
+      color: var(--gray-800);
+      border-left: 3px solid transparent;
+      transition: background 0.12s, color 0.12s;
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      margin: 1px 4px 1px 0;
+    }
+    .nav-item:hover {
+      background: var(--gray-100);
+    }
+    .nav-item.active {
+      background: var(--primary-light);
+      color: var(--primary);
+      border-left-color: var(--primary);
+      font-weight: 600;
+    }
+    .nav-item .nav-icon {
+      font-size: 16px;
+      width: 20px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .nav-item .nav-badge {
+      margin-left: auto;
+      background: var(--primary);
+      color: var(--white);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 10px;
+      min-width: 18px;
+      text-align: center;
+    }
+
+    /* Sidebar market data panel */
+    .sidebar-market {
+      border-top: 1px solid var(--border);
+      padding: 12px;
+      background: var(--gray-50);
+    }
+    .sidebar-market-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--gray-400);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin-bottom: 8px;
+    }
+    .market-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 0;
+      font-size: 12.5px;
+      border-bottom: 1px solid var(--gray-200);
+    }
+    .market-item:last-child {
+      border-bottom: none;
+    }
+    .market-item-name {
+      color: var(--gray-600);
+      font-weight: 500;
+    }
+    .market-item-value {
+      font-weight: 600;
+      color: var(--gray-800);
+    }
+    .market-item-change {
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+    .change-pos { color: #107c10; }
+    .change-neg { color: #d13438; }
+    .change-neu { color: var(--gray-600); }
+
+    /* =============================================
+       MAIN CONTENT AREA
+    ============================================= */
+    .main-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #f5f5f5;
+    }
+
+    /* =============================================
+       TICKER BAR (32px, blue)
+    ============================================= */
+    .ticker-bar {
+      height: 32px;
+      background: var(--primary);
+      color: var(--white);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .ticker-bar::before {
+      content: 'LIVE';
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 100%;
+      background: var(--primary-dark);
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      z-index: 1;
+      line-height: 32px;
+    }
+    .ticker-track {
+      display: flex;
+      align-items: center;
+      white-space: nowrap;
+      animation: ticker-scroll 45s linear infinite;
+      padding-left: 50px;
+      font-size: 12.5px;
+      gap: 0;
+    }
+    .ticker-track:hover {
+      animation-play-state: paused;
+    }
+    .ticker-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 20px;
+      border-right: 1px solid rgba(255,255,255,0.2);
+    }
+    .ticker-item:last-child {
+      border-right: none;
+    }
+    .ticker-symbol {
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .ticker-price {
+      opacity: 0.92;
+    }
+    .ticker-chg-pos { color: #a9d18e; font-size: 12px; }
+    .ticker-chg-neg { color: #f4b8b8; font-size: 12px; }
+
+    /* =============================================
+       PAGE CONTENT (scrollable)
+    ============================================= */
+    .page-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+    }
+
+    .page-header {
+      margin-bottom: 20px;
+    }
+    .page-title {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--gray-800);
+      line-height: 1.2;
+    }
+    .page-subtitle {
+      font-size: 13px;
+      color: var(--gray-600);
+      margin-top: 4px;
+    }
+
+    /* =============================================
+       KPI CARDS
+    ============================================= */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .kpi-card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+      transition: box-shadow 0.15s, transform 0.15s;
+      animation: fade-in 0.3s ease-out;
+    }
+    .kpi-card:hover {
+      box-shadow: var(--shadow-md);
+      transform: translateY(-1px);
+    }
+    .kpi-card-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--gray-400);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+    }
+    .kpi-card-value {
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--gray-800);
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-card-sub {
+      font-size: 12.5px;
+      color: var(--gray-600);
+      margin-top: 6px;
+    }
+    .kpi-card-delta {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-top: 4px;
+    }
+    .kpi-card-delta.pos { color: #107c10; }
+    .kpi-card-delta.neg { color: #d13438; }
+    .kpi-card-icon {
+      float: right;
+      font-size: 28px;
+      opacity: 0.15;
+      margin-top: -4px;
+    }
+
+    /* =============================================
+       CARD / PANEL
+    ============================================= */
+    .card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 20px;
+      overflow: hidden;
+      animation: fade-in 0.3s ease-out;
+    }
+    .card-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--white);
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--gray-800);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-body {
+      padding: 20px;
+    }
+
+    /* =============================================
+       TABLES
+    ============================================= */
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    .data-table thead th {
+      padding: 10px 14px;
+      text-align: left;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--gray-400);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-bottom: 2px solid var(--border);
+      background: var(--gray-50);
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+    .data-table thead th:hover {
+      background: var(--gray-200);
+      color: var(--gray-800);
+    }
+    .data-table thead th.sort-asc::after  { content: ' ↑'; color: var(--primary); }
+    .data-table thead th.sort-desc::after { content: ' ↓'; color: var(--primary); }
+    .data-table tbody tr {
+      border-bottom: 1px solid var(--border);
+      transition: background 0.1s;
+    }
+    .data-table tbody tr:nth-child(even) {
+      background: #f9f9f9;
+    }
+    .data-table tbody tr:hover {
+      background: var(--primary-light) !important;
+    }
+    .data-table tbody td {
+      padding: 10px 14px;
+      color: var(--gray-800);
+      vertical-align: middle;
+    }
+    .data-table tbody td.numeric {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Import table with checkboxes */
+    .import-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .import-table th,
+    .import-table td {
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      text-align: left;
+    }
+    .import-table thead th {
+      background: var(--gray-100);
+      font-weight: 600;
+      color: var(--gray-600);
+      font-size: 12px;
+    }
+    .import-table tbody tr:hover {
+      background: var(--gray-50);
+    }
+    .import-table input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+      accent-color: var(--primary);
+    }
+
+    /* =============================================
+       BUTTONS
+    ============================================= */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, box-shadow 0.15s, border-color 0.15s;
+      border: 1px solid transparent;
+      white-space: nowrap;
+      text-decoration: none;
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: var(--white);
+      border-color: var(--primary);
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-dark);
+      border-color: var(--primary-dark);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .btn-secondary {
+      background: var(--white);
+      color: var(--primary);
+      border-color: var(--primary);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--primary-light);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--gray-600);
+      border-color: transparent;
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--gray-100);
+      color: var(--gray-800);
+    }
+
+    .btn-danger {
+      background: #d13438;
+      color: var(--white);
+      border-color: #d13438;
+    }
+    .btn-danger:hover:not(:disabled) {
+      background: #a4262c;
+      border-color: #a4262c;
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12.5px;
+    }
+    .btn-lg {
+      padding: 10px 22px;
+      font-size: 15px;
+    }
+
+    /* =============================================
+       FORMS & INPUTS
+    ============================================= */
+    .form-group {
+      margin-bottom: 16px;
+    }
+    .form-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--gray-800);
+      margin-bottom: 5px;
+    }
+    .form-label.required::after {
+      content: ' *';
+      color: #d13438;
+    }
+    .form-control {
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--gray-300);
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 13.5px;
+      color: var(--gray-800);
+      background: var(--white);
+      transition: border-color 0.15s, box-shadow 0.15s;
+      outline: none;
+      appearance: none;
+    }
+    .form-control:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(0,120,212,0.12);
+    }
+    .form-control:disabled {
+      background: var(--gray-100);
+      color: var(--gray-400);
+      cursor: not-allowed;
+    }
+    .form-control::placeholder {
+      color: var(--gray-400);
+    }
+    select.form-control {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23605e5c' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+      padding-right: 32px;
+    }
+    .form-hint {
+      font-size: 12px;
+      color: var(--gray-400);
+      margin-top: 4px;
+    }
+    .form-error {
+      font-size: 12px;
+      color: #d13438;
+      margin-top: 4px;
+    }
+
+    /* Search with dropdown */
+    .search-wrapper {
+      position: relative;
+    }
+    .search-dropdown {
+      position: absolute;
+      top: calc(100% + 2px);
+      left: 0;
+      right: 0;
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-lg);
+      z-index: 100;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+    .search-dropdown-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      cursor: pointer;
+      transition: background 0.1s;
+      border-bottom: 1px solid var(--gray-200);
+    }
+    .search-dropdown-item:last-child {
+      border-bottom: none;
+    }
+    .search-dropdown-item:hover {
+      background: var(--primary-light);
+    }
+    .search-dropdown-item .sd-symbol {
+      font-weight: 700;
+      color: var(--primary);
+      min-width: 60px;
+    }
+    .search-dropdown-item .sd-name {
+      color: var(--gray-600);
+      font-size: 12.5px;
+    }
+    .search-dropdown-empty {
+      padding: 16px;
+      text-align: center;
+      color: var(--gray-400);
+      font-size: 13px;
+    }
+
+    /* =============================================
+       MODAL
+    ============================================= */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.45);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      animation: fade-in 0.15s ease-out;
+    }
+    .modal-overlay.hidden {
+      display: none;
+    }
+    .modal {
+      background: var(--white);
+      border-radius: var(--radius-md);
+      max-width: 640px;
+      width: 100%;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.18);
+      display: flex;
+      flex-direction: column;
+      max-height: 90vh;
+      animation: fade-in 0.2s ease-out;
+    }
+    .modal-header {
+      padding: 20px 24px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .modal-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--gray-800);
+    }
+    .modal-close {
+      width: 30px;
+      height: 30px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      font-size: 18px;
+      color: var(--gray-400);
+      border-radius: var(--radius-sm);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.12s, color 0.12s;
+    }
+    .modal-close:hover {
+      background: var(--gray-100);
+      color: var(--gray-800);
+    }
+    .modal-body {
+      padding: 20px 24px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .modal-footer {
+      padding: 16px 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* =============================================
+       PROGRESS / RISK BARS
+    ============================================= */
+    .progress-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--gray-600);
+      margin-bottom: 4px;
+    }
+    .progress-bar {
+      height: 8px;
+      border-radius: 4px;
+      background: #e0e0e0;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    .progress-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.6s ease;
+    }
+    .progress-fill.low    { background: #107c10; }
+    .progress-fill.medium { background: #f4a522; }
+    .progress-fill.high   { background: #d13438; }
+    .progress-fill.primary { background: var(--primary); }
+
+    /* =============================================
+       BADGES / TAGS
+    ============================================= */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+    .badge-success { background: #dff6dd; color: #107c10; }
+    .badge-warning { background: #fff4ce; color: #8a6914; }
+    .badge-danger  { background: #fde7e9; color: #a4262c; }
+    .badge-info    { background: var(--primary-light); color: var(--primary-dark); }
+    .badge-neutral { background: var(--gray-200); color: var(--gray-600); }
+
+    /* ESG Rating badges */
+    .esg-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 22px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+    }
+    .esg-aaa { background: #004225; color: #fff; }
+    .esg-aa  { background: #107c10; color: #fff; }
+    .esg-a   { background: #3eb53e; color: #fff; }
+    .esg-bbb { background: #a9d18e; color: #1a3a1a; }
+    .esg-bb  { background: #fff4ce; color: #7a5900; }
+    .esg-b   { background: #f4a522; color: #fff; }
+    .esg-ccc { background: #d13438; color: #fff; }
+
+    /* =============================================
+       INVESTOR CARDS (AI ADVICE SECTION)
+    ============================================= */
+    .investor-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .investor-card {
+      background: var(--white);
+      border: 2px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      cursor: pointer;
+      transition: box-shadow 0.15s, border-color 0.15s, transform 0.15s;
+      text-align: center;
+    }
+    .investor-card:hover {
+      box-shadow: var(--shadow-md);
+      transform: translateY(-2px);
+      border-color: #a9c9e8;
+    }
+    .investor-card.selected {
+      border-color: var(--primary);
+      background: var(--primary-light);
+      box-shadow: 0 0 0 3px rgba(0,120,212,0.12);
+    }
+    .investor-card-avatar {
+      font-size: 32px;
+      margin-bottom: 8px;
+      line-height: 1;
+    }
+    .investor-card-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--gray-800);
+      margin-bottom: 4px;
+    }
+    .investor-card-style {
+      font-size: 12px;
+      color: var(--gray-600);
+      line-height: 1.3;
+    }
+
+    /* =============================================
+       AI RESPONSE AREA
+    ============================================= */
+    .ai-response {
+      white-space: pre-wrap;
+      line-height: 1.6;
+      background: #f8f9fa;
+      padding: 20px;
+      border-radius: var(--radius-md);
+      font-size: 13.5px;
+      color: var(--gray-800);
+      border: 1px solid var(--border);
+      min-height: 80px;
+    }
+    .ai-response.loading {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--gray-400);
+    }
+
+    /* =============================================
+       LOADING SPINNER
+    ============================================= */
+    .spinner {
+      width: 20px;
+      height: 20px;
+      border: 2px solid var(--gray-200);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+      flex-shrink: 0;
+    }
+    .spinner-lg {
+      width: 36px;
+      height: 36px;
+      border-width: 3px;
+    }
+    .loading-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 40px;
+      color: var(--gray-400);
+      font-size: 13px;
+    }
+
+    /* =============================================
+       SCREENSHOT UPLOAD AREA
+    ============================================= */
+    .upload-area {
+      border: 2px dashed var(--gray-300);
+      border-radius: var(--radius-md);
+      padding: 40px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      background: var(--white);
+    }
+    .upload-area:hover,
+    .upload-area.drag-over {
+      border-color: var(--primary);
+      background: var(--primary-light);
+    }
+    .upload-area-icon {
+      font-size: 40px;
+      margin-bottom: 12px;
+      opacity: 0.5;
+    }
+    .upload-area-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gray-600);
+      margin-bottom: 4px;
+    }
+    .upload-area-hint {
+      font-size: 12px;
+      color: var(--gray-400);
+    }
+    .upload-area input[type="file"] {
+      display: none;
+    }
+
+    /* =============================================
+       SECTION / GRID HELPERS
+    ============================================= */
+    .section-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--gray-800);
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .two-col-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    .three-col-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    /* Divider */
+    .divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 20px 0;
+    }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 48px 24px;
+      color: var(--gray-400);
+    }
+    .empty-state-icon {
+      font-size: 48px;
+      margin-bottom: 12px;
+      opacity: 0.5;
+    }
+    .empty-state-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--gray-600);
+      margin-bottom: 6px;
+    }
+    .empty-state-text {
+      font-size: 13px;
+    }
+
+    /* Tooltip */
+    .tooltip-wrapper {
+      position: relative;
+      display: inline-flex;
+    }
+    .tooltip {
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 50%;
+      transform: translateX(-50%);
+      background: #323130;
+      color: var(--white);
+      font-size: 12px;
+      padding: 5px 9px;
+      border-radius: var(--radius-sm);
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s;
+      z-index: 300;
+    }
+    .tooltip-wrapper:hover .tooltip {
+      opacity: 1;
+    }
+
+    /* Notification / alert */
+    .alert {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      margin-bottom: 16px;
+      font-size: 13.5px;
+      border-left: 4px solid;
+    }
+    .alert-info    { background: var(--primary-light); border-color: var(--primary);   color: var(--primary-dark); }
+    .alert-success { background: #dff6dd;              border-color: #107c10;           color: #0b5c0b; }
+    .alert-warning { background: #fff4ce;              border-color: #f4a522;           color: #7a5900; }
+    .alert-danger  { background: #fde7e9;              border-color: #d13438;           color: #a4262c; }
+
+    /* =============================================
+       CHART PLACEHOLDER
+    ============================================= */
+    .chart-container {
+      width: 100%;
+      min-height: 240px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--gray-50);
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+    }
+    canvas {
+      max-width: 100%;
+    }
+
+    /* Tabs inside cards */
+    .inner-tabs {
+      display: flex;
+      gap: 0;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    .inner-tab {
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--gray-600);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      transition: color 0.12s;
+      background: none;
+      border-top: none;
+      border-left: none;
+      border-right: none;
+      font-family: inherit;
+    }
+    .inner-tab:hover { color: var(--gray-800); }
+    .inner-tab.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+      font-weight: 600;
+    }
+
+    /* =============================================
+       RESPONSIVE
+    ============================================= */
+    @media (max-width: 900px) {
+      .sidebar {
+        display: none;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .kpi-grid {
+        grid-template-columns: 1fr;
+      }
+      .two-col-grid,
+      .three-col-grid {
+        grid-template-columns: 1fr;
+      }
+      .page-content {
+        padding: 16px;
+      }
+      .command-bar {
+        overflow-x: auto;
+      }
+      .tab-btn {
+        padding: 0 10px;
+        font-size: 12.5px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- SUITE BAR -->
+  <div class="suite-bar">
+    <div class="suite-bar-left">
+      <div class="waffle-menu">
+        <span></span><span></span><span></span>
+        <span></span><span></span><span></span>
+        <span></span><span></span><span></span>
+      </div>
+      <span class="app-name">◆ Meridian · Portfolio Intelligence</span>
+    </div>
+    <div class="suite-bar-right">
+      <span class="live-indicator"><span class="live-dot"></span>Live</span>
+      <span id="clock"></span>
+      <div class="avatar">TJ</div>
+    </div>
+  </div>
+
+  <!-- COMMAND BAR -->
+  <div class="command-bar">
+    <button class="tab-btn active" data-tab="portfolio" onclick="switchTab(this.dataset.tab)">📊 Portfolio Overzicht</button>
+    <button class="tab-btn" data-tab="advice" onclick="switchTab(this.dataset.tab)">🤖 AI Advies</button>
+    <button class="tab-btn" data-tab="add" onclick="switchTab(this.dataset.tab)">➕ Positie Toevoegen</button>
+    <button class="tab-btn" data-tab="import" onclick="switchTab(this.dataset.tab)">📸 Screenshot Import</button>
+    <button class="tab-btn" data-tab="risk" onclick="switchTab(this.dataset.tab)">⚠️ Risico Analyse</button>
+    <button class="tab-btn" data-tab="esg" onclick="switchTab(this.dataset.tab)">🌱 Duurzaamheid</button>
+  </div>
+
+  <!-- MAIN CONTAINER -->
+  <div class="main-container">
+
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+      <div class="nav-group">
+        <div class="nav-group-title">PORTFOLIO</div>
+        <div class="nav-item">Overzicht</div>
+        <div class="nav-item">Transacties</div>
+        <div class="nav-item">Watchlist</div>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">ANALYSE</div>
+        <div class="nav-item">Risicoprofiel</div>
+        <div class="nav-item">Duurzaamheid</div>
+        <div class="nav-item">AI Advies</div>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">INSTELLINGEN</div>
+        <div class="nav-item">API Configuratie</div>
+        <div class="nav-item">Voorkeuren</div>
+      </div>
+
+      <div id="market-data">
+        <div class="market-item">
+          <span class="market-name">AEX</span>
+          <span class="market-price" id="mkt-aex-price">--</span>
+          <span class="market-change" id="mkt-aex-change"></span>
+          <span class="status-dot" id="mkt-aex-status"></span>
+        </div>
+        <div class="market-item">
+          <span class="market-name">S&amp;P 500</span>
+          <span class="market-price" id="mkt-sp500-price">--</span>
+          <span class="market-change" id="mkt-sp500-change"></span>
+          <span class="status-dot" id="mkt-sp500-status"></span>
+        </div>
+        <div class="market-item">
+          <span class="market-name">NASDAQ</span>
+          <span class="market-price" id="mkt-nasdaq-price">--</span>
+          <span class="market-change" id="mkt-nasdaq-change"></span>
+          <span class="status-dot" id="mkt-nasdaq-status"></span>
+        </div>
+        <div class="market-item">
+          <span class="market-name">BTC/EUR</span>
+          <span class="market-price" id="mkt-btc-price">--</span>
+          <span class="market-change" id="mkt-btc-change"></span>
+          <span class="status-dot" id="mkt-btc-status"></span>
+        </div>
+      </div>
+    </div>
+    <!-- END SIDEBAR -->
+
+    <!-- CONTENT AREA -->
+    <div class="content-area">
+
+      <!-- TICKER BAR -->
+      <div id="news-ticker" class="ticker-bar">
+        <div class="ticker-scroll">
+          <span id="ticker-text">Marktnieuws wordt geladen...</span>
+        </div>
+      </div>
+
+      <!-- PAGE: PORTFOLIO OVERZICHT -->
+      <div id="page-portfolio" class="page active">
+
+        <div class="kpi-row">
+          <div class="kpi-card" id="kpi-total">
+            <div class="kpi-label">Totale Waarde</div>
+            <div class="kpi-value">--</div>
+          </div>
+          <div class="kpi-card" id="kpi-day">
+            <div class="kpi-label">Dagrendement</div>
+            <div class="kpi-value">--</div>
+          </div>
+          <div class="kpi-card" id="kpi-return">
+            <div class="kpi-label">Totaal Rendement</div>
+            <div class="kpi-value">--</div>
+          </div>
+          <div class="kpi-card" id="kpi-count">
+            <div class="kpi-label">Posities</div>
+            <div class="kpi-value">--</div>
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table id="portfolio-table">
+            <thead>
+              <tr>
+                <th>Naam</th>
+                <th>Ticker</th>
+                <th>Type</th>
+                <th>Aantal</th>
+                <th>Aankoopprijs</th>
+                <th>Huidige Prijs</th>
+                <th>Waarde</th>
+                <th>Rendement</th>
+                <th>Risico</th>
+                <th>Actie</th>
+              </tr>
+            </thead>
+            <tbody id="portfolio-body"></tbody>
+          </table>
+        </div>
+
+        <div class="button-row">
+          <button class="btn-primary" onclick="generatePortfolioAnalysis()">🤖 AI Portfolio Analyse Genereren</button>
+        </div>
+
+        <div id="portfolio-analysis-result" class="ai-result"></div>
+
+      </div>
+      <!-- END PAGE: PORTFOLIO -->
+
+      <!-- PAGE: AI ADVIES -->
+      <div id="page-advice" class="page">
+
+        <h2>Kies uw AI Beleggingsadviseur</h2>
+
+        <div class="investor-grid">
+
+          <div class="investor-card" data-investor="buffett" onclick="selectInvestor(this)">
+            <div class="investor-avatar">WB</div>
+            <h3>Warren Buffett</h3>
+            <p class="philosophy">Waarde-beleggen op lange termijn</p>
+            <span class="risk-tag">Laag risico</span>
+            <button class="info-btn" onclick="showInvestorModal(event, 'buffett')">ℹ️ Info</button>
+          </div>
+
+          <div class="investor-card" data-investor="lynch" onclick="selectInvestor(this)">
+            <div class="investor-avatar">PL</div>
+            <h3>Peter Lynch</h3>
+            <p class="philosophy">Investeer in wat je kent</p>
+            <span class="risk-tag">Medium risico</span>
+            <button class="info-btn" onclick="showInvestorModal(event, 'lynch')">ℹ️ Info</button>
+          </div>
+
+          <div class="investor-card" data-investor="dalio" onclick="selectInvestor(this)">
+            <div class="investor-avatar">RD</div>
+            <h3>Ray Dalio</h3>
+            <p class="philosophy">Alle-weer portfolio diversificatie</p>
+            <span class="risk-tag">Laag-Medium risico</span>
+            <button class="info-btn" onclick="showInvestorModal(event, 'dalio')">ℹ️ Info</button>
+          </div>
+
+          <div class="investor-card" data-investor="wood" onclick="selectInvestor(this)">
+            <div class="investor-avatar">CW</div>
+            <h3>Cathie Wood</h3>
+            <p class="philosophy">Disruptieve innovatie</p>
+            <span class="risk-tag">Hoog risico</span>
+            <button class="info-btn" onclick="showInvestorModal(event, 'wood')">ℹ️ Info</button>
+          </div>
+
+          <div class="investor-card" data-investor="soros" onclick="selectInvestor(this)">
+            <div class="investor-avatar">GS</div>
+            <h3>George Soros</h3>
+            <p class="philosophy">Macro-economische trends</p>
+            <span class="risk-tag">Hoog risico</span>
+            <button class="info-btn" onclick="showInvestorModal(event, 'soros')">ℹ️ Info</button>
+          </div>
+
+        </div>
+
+        <div id="advice-form" style="display:none;">
+          <div class="form-group">
+            <label for="invest-amount">Beleggingsbedrag (€)</label>
+            <input type="number" id="invest-amount" placeholder="bijv. 10000" min="0" step="100">
+          </div>
+          <div class="form-group">
+            <label for="invest-horizon">Tijdshorizon</label>
+            <select id="invest-horizon">
+              <option value="kort">Kort (1-2 jaar)</option>
+              <option value="middellang">Middellang (3-7 jaar)</option>
+              <option value="lang">Lang (8+ jaar)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Beleggingstypes</label>
+            <div class="checkbox-group">
+              <label><input type="checkbox" name="invest-type" value="aandelen"> Aandelen</label>
+              <label><input type="checkbox" name="invest-type" value="etfs"> ETFs</label>
+              <label><input type="checkbox" name="invest-type" value="obligaties"> Obligaties</label>
+              <label><input type="checkbox" name="invest-type" value="crypto"> Crypto</label>
+              <label><input type="checkbox" name="invest-type" value="grondstoffen"> Grondstoffen</label>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="invest-esg">ESG Voorkeur</label>
+            <select id="invest-esg">
+              <option value="geen">Geen voorkeur</option>
+              <option value="licht">Licht ESG-gefilterd</option>
+              <option value="strikt">Strikt ESG</option>
+            </select>
+          </div>
+          <button class="btn-primary" onclick="generateAdvice()">Genereer Persoonlijk Advies</button>
+        </div>
+
+        <div id="advice-result" class="ai-result"></div>
+
+      </div>
+      <!-- END PAGE: AI ADVIES -->
+
+      <!-- PAGE: POSITIE TOEVOEGEN -->
+      <div id="page-add" class="page">
+
+        <h2>Positie Toevoegen</h2>
+
+        <div class="search-container">
+          <input type="text" id="search-input" placeholder="Zoek op naam, ticker of ISIN...">
+          <div id="search-results" class="search-dropdown" style="display:none;"></div>
+        </div>
+
+        <div id="instrument-card" style="display:none;">
+          <div class="instrument-detail">
+            <span class="instrument-name"></span>
+            <span class="instrument-ticker"></span>
+            <span class="instrument-exchange"></span>
+            <span class="instrument-price"></span>
+            <span class="instrument-day-change"></span>
+            <span class="instrument-52w"></span>
+            <span class="instrument-marketcap"></span>
+            <span class="instrument-sector"></span>
+          </div>
+        </div>
+
+        <div id="add-form" style="display:none;">
+          <div class="form-group">
+            <label for="add-qty">Aantal</label>
+            <input type="number" id="add-qty" placeholder="bijv. 10" min="0" step="0.0001">
+          </div>
+          <div class="form-group">
+            <label for="add-price">Aankoopprijs (€)</label>
+            <input type="number" id="add-price" placeholder="Huidige prijs" min="0" step="0.01">
+          </div>
+          <div class="form-group">
+            <label for="add-date">Aankoopdatum</label>
+            <input type="date" id="add-date">
+          </div>
+          <div class="form-group">
+            <label for="add-notes">Notities</label>
+            <textarea id="add-notes" placeholder="Optionele notities..."></textarea>
+          </div>
+          <div id="add-preview" class="add-preview"></div>
+          <button class="btn-primary" onclick="addPosition()">Toevoegen aan Portfolio</button>
+        </div>
+
+      </div>
+      <!-- END PAGE: POSITIE TOEVOEGEN -->
+
+      <!-- PAGE: SCREENSHOT IMPORT -->
+      <div id="page-import" class="page">
+
+        <h2>Screenshot Importeren</h2>
+
+        <div class="upload-area">
+          <input type="file" id="file-input" accept="image/*" style="display:none;">
+          <p>Sleep een screenshot hierheen of klik om te uploaden</p>
+          <p class="upload-formats">Ondersteunde formaten: PNG, JPG, JPEG, WEBP, GIF</p>
+        </div>
+
+        <div id="import-status" style="display:none;"></div>
+
+        <div id="import-results" style="display:none;">
+          <table id="import-table">
+            <thead>
+              <tr>
+                <th><input type="checkbox" id="import-select-all"></th>
+                <th>Naam</th>
+                <th>Ticker</th>
+                <th>Aantal</th>
+                <th>Prijs</th>
+                <th>Waarde</th>
+              </tr>
+            </thead>
+            <tbody id="import-body"></tbody>
+          </table>
+          <button class="btn-primary" onclick="importSelectedPositions()">Importeer Geselecteerde Posities</button>
+        </div>
+
+      </div>
+      <!-- END PAGE: SCREENSHOT IMPORT -->
+
+      <!-- PAGE: RISICO ANALYSE -->
+      <div id="page-risk" class="page">
+
+        <h2>Risico Analyse</h2>
+        <p>Laat AI een uitgebreide risicoanalyse uitvoeren op uw huidige portfolio, inclusief volatiliteit, correlaties en concentratierisico's.</p>
+        <button class="btn-primary" onclick="generateRiskAnalysis()">🔍 Risico Analyse Genereren</button>
+        <div id="risk-result" class="ai-result"></div>
+
+      </div>
+      <!-- END PAGE: RISICO ANALYSE -->
+
+      <!-- PAGE: ESG / DUURZAAMHEID -->
+      <div id="page-esg" class="page">
+
+        <h2>Duurzaamheidsrapport (ESG)</h2>
+        <p>Ontvang een gedetailleerd ESG-rapport over uw portfolio: milieu-impact, sociale factoren en bestuurskwaliteit per positie en als geheel.</p>
+        <button class="btn-primary" onclick="generateESGReport()">🌱 ESG Rapport Genereren</button>
+        <div id="esg-result" class="ai-result"></div>
+
+      </div>
+      <!-- END PAGE: ESG -->
+
+    </div>
+    <!-- END CONTENT AREA -->
+
+  </div>
+  <!-- END MAIN CONTAINER -->
+
+  <!-- MODAL: INVESTOR INFO -->
+  <div id="investor-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-content">
+      <button class="modal-close" onclick="document.getElementById('investor-modal').style.display='none'">&times;</button>
+      <h2 id="modal-title"></h2>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: ERROR -->
+  <div id="error-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-content">
+      <button class="modal-close" onclick="document.getElementById('error-modal').style.display='none'">&times;</button>
+      <h2>Fout</h2>
+      <p id="error-text"></p>
+    </div>
+  </div>
+
+<script>
+// ============================================================
+// Meridian Portfolio Intelligence — Core Utilities
+// ============================================================
+
+// ------------------------------------------------------------
+// 1. PORTFOLIO STORAGE
+// ------------------------------------------------------------
+const STORAGE_KEY = 'meridian-portfolio';
+function loadPortfolio() { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }
+function savePortfolio(data) { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+
+// ------------------------------------------------------------
+// 2. TAB SWITCHING
+// ------------------------------------------------------------
+function switchTab(tabName) {
+  // Remove active from all command-bar buttons, add to clicked one
+  // Hide all .page divs, show #page-{tabName}
+  document.querySelectorAll('.command-bar button').forEach(b => b.classList.remove('active'));
+  document.querySelector(`.command-bar button[data-tab="${tabName}"]`).classList.add('active');
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById('page-' + tabName).classList.add('active');
+}
+
+// ------------------------------------------------------------
+// 3. CLOCK UPDATE (runs every second, updates #clock with HH:MM:SS format)
+// ------------------------------------------------------------
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent = now.toLocaleTimeString('nl-NL');
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ------------------------------------------------------------
+// 4. ANTHROPIC API HELPER
+// ------------------------------------------------------------
+const API_URL = '/api/claude';  // Will be proxied
+const MODEL = 'claude-sonnet-4-20250514';
+const MAX_TOKENS = 4096;
+
+async function callClaude(messages, tools = null) {
+  const body = {
+    model: MODEL,
+    max_tokens: MAX_TOKENS,
+    messages: messages
+  };
+  if (tools && tools.length > 0) {
+    body.tools = tools;
+  }
+  const resp = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!resp.ok) {
+    const err = await resp.text();
+    throw new Error(`API fout (${resp.status}): ${err}`);
+  }
+  const data = await resp.json();
+  // Extract text from content blocks
+  const textBlocks = data.content.filter(b => b.type === 'text');
+  return textBlocks.map(b => b.text).join('\n');
+}
+
+async function callClaudeWithSearch(messages) {
+  return callClaude(messages, [{ type: 'web_search_20250305', name: 'web_search' }]);
+}
+
+async function callClaudeVision(messages) {
+  // For vision calls, no tools
+  return callClaude(messages, null);
+}
+
+// ------------------------------------------------------------
+// 5. ERROR DISPLAY
+// ------------------------------------------------------------
+function showError(message) {
+  document.getElementById('error-text').textContent = message;
+  document.getElementById('error-modal').style.display = 'flex';
+}
+function closeModal(modalId) {
+  document.getElementById(modalId).style.display = 'none';
+}
+
+// ------------------------------------------------------------
+// 6. MARKET DATA FETCHER
+// ------------------------------------------------------------
+async function fetchMarketData() {
+  const symbols = [
+    { id: 'mkt-aex', symbol: '^AEX', name: 'AEX' },
+    { id: 'mkt-sp500', symbol: '^GSPC', name: 'S&P 500' },
+    { id: 'mkt-nasdaq', symbol: '^IXIC', name: 'NASDAQ' },
+    { id: 'mkt-btc', symbol: 'BTC-EUR', name: 'BTC/EUR' }
+  ];
+
+  for (const item of symbols) {
+    try {
+      const url = `https://corsproxy.io/?https://query1.finance.yahoo.com/v8/finance/chart/${item.symbol}?range=1d&interval=1m`;
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error('Fetch failed');
+      const data = await resp.json();
+      const meta = data.chart.result[0].meta;
+      const price = meta.regularMarketPrice;
+      const prevClose = meta.chartPreviousClose || meta.previousClose;
+      const change = ((price - prevClose) / prevClose * 100);
+
+      const priceEl = document.getElementById(item.id + '-price');
+      const changeEl = document.getElementById(item.id + '-change');
+      if (priceEl) priceEl.textContent = price > 1000 ? price.toFixed(0) : price.toFixed(2);
+      if (changeEl) {
+        changeEl.textContent = (change >= 0 ? '+' : '') + change.toFixed(2) + '%';
+        changeEl.className = 'market-change ' + (change >= 0 ? 'positive' : 'negative');
+      }
+
+      // Check if market is open
+      const statusEl = document.getElementById(item.id + '-status');
+      if (statusEl) {
+        const now = new Date();
+        const hour = now.getUTCHours();
+        let isOpen = false;
+        if (item.symbol === 'BTC-EUR') {
+          isOpen = true; // crypto always open
+        } else if (item.symbol === '^AEX') {
+          isOpen = hour >= 7 && hour < 16; // CET roughly
+        } else {
+          isOpen = hour >= 14 && hour < 21; // US market hours UTC
+        }
+        statusEl.className = 'status-dot ' + (isOpen ? 'open' : 'closed');
+        statusEl.title = isOpen ? 'Markt open' : 'Markt gesloten';
+      }
+    } catch (e) {
+      console.warn('Marktdata fout voor ' + item.name + ':', e);
+    }
+  }
+}
+
+// Fetch market data every 2 minutes
+fetchMarketData();
+setInterval(fetchMarketData, 120000);
+
+// ------------------------------------------------------------
+// 7. NEWS TICKER
+// ------------------------------------------------------------
+let tickerInterval = null;
+
+async function fetchNewsTicker() {
+  try {
+    const text = await callClaudeWithSearch([{
+      role: 'user',
+      content: 'Geef 5 actuele beursnieuwskoppen van vandaag in het Nederlands, elk maximaal 15 woorden. Eén per regel. Voeg voor elk bericht een sentiment-indicator toe: [POSITIEF], [NEGATIEF] of [NEUTRAAL]. Geen andere tekst.'
+    }]);
+    const tickerEl = document.getElementById('ticker-text');
+    if (tickerEl) {
+      // Parse and colorize
+      const lines = text.trim().split('\n').filter(l => l.trim());
+      let html = '';
+      lines.forEach(line => {
+        let cls = 'neutral';
+        if (line.includes('[POSITIEF]')) cls = 'positive';
+        else if (line.includes('[NEGATIEF]')) cls = 'negative';
+        const clean = line.replace(/\[(POSITIEF|NEGATIEF|NEUTRAAL)\]/g, '').trim();
+        html += `<span class="ticker-item ${cls}"> ● ${clean} &nbsp;&nbsp;&nbsp;</span>`;
+      });
+      tickerEl.innerHTML = html + html; // duplicate for seamless scroll
+    }
+  } catch (e) {
+    console.warn('Nieuws ticker fout:', e);
+  }
+}
+
+// Fetch news every 15 minutes
+setTimeout(fetchNewsTicker, 2000); // initial delay
+setInterval(fetchNewsTicker, 900000);
+
+// ------------------------------------------------------------
+// 8. PORTFOLIO TABLE RENDERING
+// ------------------------------------------------------------
+function renderPortfolio() {
+  const portfolio = loadPortfolio();
+  const tbody = document.getElementById('portfolio-body');
+  if (!tbody) return;
+
+  let totalValue = 0, totalCost = 0, dayChange = 0;
+
+  tbody.innerHTML = '';
+  portfolio.forEach((pos, idx) => {
+    const value = parseFloat(pos.qty) * parseFloat(pos.currentPrice);
+    const cost = parseFloat(pos.qty) * parseFloat(pos.buyPrice);
+    const returnPct = ((parseFloat(pos.currentPrice) - parseFloat(pos.buyPrice)) / parseFloat(pos.buyPrice) * 100);
+    const returnAbs = value - cost;
+    totalValue += value;
+    totalCost += cost;
+
+    // Risk score (simple: based on type and return volatility)
+    let risk = 50;
+    if (pos.type === 'Crypto') risk = 85;
+    else if (pos.type === 'Aandeel') risk = 55;
+    else if (pos.type === 'ETF') risk = 35;
+    else if (pos.type === 'Obligatie') risk = 20;
+
+    const riskColor = risk > 70 ? '#d13438' : risk > 40 ? '#ff8c00' : '#107c10';
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${pos.name}</strong></td>
+      <td>${pos.ticker}</td>
+      <td><span class="type-badge">${pos.type || '-'}</span></td>
+      <td>${parseFloat(pos.qty).toLocaleString('nl-NL')}</td>
+      <td>€${parseFloat(pos.buyPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
+      <td>€${parseFloat(pos.currentPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
+      <td>€${value.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
+      <td class="${returnPct >= 0 ? 'positive' : 'negative'}">
+        ${returnPct >= 0 ? '+' : ''}${returnPct.toFixed(2)}%
+        <br><small>${returnAbs >= 0 ? '+' : ''}€${returnAbs.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</small>
+      </td>
+      <td>
+        <div class="risk-bar"><div class="risk-fill" style="width:${risk}%;background:${riskColor}"></div></div>
+        <small>${risk}/100</small>
+      </td>
+      <td><button class="btn-delete" onclick="removePosition(${idx})">🗑️</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  // Update KPIs
+  const totalReturn = totalCost > 0 ? ((totalValue - totalCost) / totalCost * 100) : 0;
+  const kpiTotal = document.getElementById('kpi-total');
+  const kpiDay = document.getElementById('kpi-day');
+  const kpiReturn = document.getElementById('kpi-return');
+  const kpiCount = document.getElementById('kpi-count');
+
+  if (kpiTotal) kpiTotal.querySelector('.kpi-value').textContent = '€' + totalValue.toLocaleString('nl-NL', {minimumFractionDigits: 2});
+  if (kpiReturn) {
+    const el = kpiReturn.querySelector('.kpi-value');
+    el.textContent = (totalReturn >= 0 ? '+' : '') + totalReturn.toFixed(2) + '%';
+    el.className = 'kpi-value ' + (totalReturn >= 0 ? 'positive' : 'negative');
+  }
+  if (kpiCount) kpiCount.querySelector('.kpi-value').textContent = portfolio.length;
+  if (kpiDay) kpiDay.querySelector('.kpi-value').textContent = '—'; // placeholder, would need intraday data
+}
+
+function removePosition(index) {
+  if (!confirm('Weet u zeker dat u deze positie wilt verwijderen?')) return;
+  const portfolio = loadPortfolio();
+  portfolio.splice(index, 1);
+  savePortfolio(portfolio);
+  renderPortfolio();
+}
+
+// ------------------------------------------------------------
+// 9. INIT
+// ------------------------------------------------------------
+document.addEventListener('DOMContentLoaded', () => {
+  renderPortfolio();
+});
+// ============ PORTFOLIO AI ANALYSIS ============
+async function generatePortfolioAnalysis() {
+  const portfolio = loadPortfolio();
+  if (portfolio.length === 0) { showError('Voeg eerst posities toe aan uw portfolio.'); return; }
+  const resultDiv = document.getElementById('portfolio-analysis-result');
+  resultDiv.innerHTML = '<div class="loading-spinner"></div><p>AI analyse wordt gegenereerd...</p>';
+  try {
+    const summary = portfolio.map(p => `${p.name} (${p.ticker}): ${p.qty} stuks, aankoopprijs €${p.buyPrice}, huidige prijs €${p.currentPrice}, type: ${p.type}`).join('\n');
+    const text = await callClaudeWithSearch([{
+      role: 'user',
+      content: `Je bent een professionele Nederlandstalige beleggingsanalist. Analyseer dit portfolio grondig met actuele marktdata:\n\n${summary}\n\nGeef:\n1. Samenvatting van het portfolio\n2. Sterktes en zwaktes\n3. Sectorverdeling analyse\n4. Geografische spreiding\n5. Top 3 risico's\n6. Concrete aanbevelingen\n7. Vooruitzichten voor komende 6 maanden\n\nGebruik Nederlandse taal en euro-notatie.`
+    }]);
+    resultDiv.innerHTML = '<h3>📊 AI Portfolio Analyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+  } catch (e) {
+    resultDiv.innerHTML = '';
+    showError('Fout bij genereren analyse: ' + e.message);
+  }
+}
+
+// ============ TEXT FORMATTER ============
+function formatAIText(text) {
+  return text
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+    .replace(/^### (.*$)/gm, '<h4>$1</h4>')
+    .replace(/^## (.*$)/gm, '<h3>$1</h3>')
+    .replace(/^# (.*$)/gm, '<h2>$1</h2>')
+    .replace(/\n/g, '<br>');
+}
+
+// ============ INVESTOR SELECTION & AI ADVICE ============
+let selectedInvestor = null;
+const investorInfo = {
+  buffett: { name: 'Warren Buffett', philosophy: 'Waarde-beleggen, lange termijn, sterke moats, lage schulden', style: 'Je bent Warren Buffett. Adviseer op basis van waarde-beleggen: zoek ondergewaardeerde bedrijven met sterke concurrentievoordelen, voorspelbare kasstromen en competent management. Vermijd speculatie, denk op 10+ jaar termijn.' },
+  lynch: { name: 'Peter Lynch', philosophy: 'Investeer in wat je kent, groei tegen redelijke prijs', style: 'Je bent Peter Lynch. Adviseer op basis van GARP (Growth at Reasonable Price): zoek bedrijven die je begrijpt, met sterke groei maar redelijke waardering. Categoriseer in slow growers, stalwarts, fast growers, cyclicals, turnarounds en asset plays.' },
+  dalio: { name: 'Ray Dalio', philosophy: 'Alle-weer portfolio, macro-economisch, risicopariteit', style: 'Je bent Ray Dalio. Adviseer op basis van het All Weather Portfolio concept: diversifieer over activaklassen die in verschillende economische seizoenen presteren. Focus op risicopariteit en correlaties.' },
+  wood: { name: 'Cathie Wood', philosophy: 'Disruptieve innovatie, exponentiële groei, 5-jaar horizon', style: 'Je bent Cathie Wood. Adviseer op basis van disruptieve innovatie: zoek bedrijven in AI, robotica, blockchain, genomica en energieopslag die exponentieel kunnen groeien. Accepteer hogere volatiliteit voor hoger rendement.' },
+  soros: { name: 'George Soros', philosophy: 'Reflexiviteit, macro-trends, contrair denken', style: 'Je bent George Soros. Adviseer op basis van reflexiviteitstheorie en macro-economische trends: identificeer marktinefficiënties, wees contrair wanneer de markt overdrijft. Focus op valuta-, rente- en geopolitieke trends.' }
+};
+
+function selectInvestor(el) {
+  document.querySelectorAll('.investor-card').forEach(c => c.classList.remove('selected'));
+  el.classList.add('selected');
+  selectedInvestor = el.dataset.investor;
+  document.getElementById('advice-form').style.display = 'block';
+}
+
+function showInvestorModal(event, investorKey) {
+  event.stopPropagation();
+  const info = investorInfo[investorKey];
+  document.getElementById('modal-title').textContent = info.name;
+  document.getElementById('modal-body').innerHTML = '<p><strong>Beleggingsfilosofie:</strong> ' + info.philosophy + '</p><p><strong>Adviesstijl:</strong> ' + info.style.substring(info.style.indexOf('.') + 2) + '</p>';
+  document.getElementById('investor-modal').style.display = 'flex';
+}
+
+async function generateAdvice() {
+  if (!selectedInvestor) { showError('Selecteer eerst een beleggingsadviseur.'); return; }
+  const amount = document.getElementById('invest-amount').value;
+  const horizon = document.getElementById('invest-horizon').value;
+  const esgPref = document.getElementById('invest-esg').value;
+  const types = Array.from(document.querySelectorAll('input[name="invest-type"]:checked')).map(c => c.value);
+  if (!amount || parseFloat(amount) <= 0) { showError('Vul een geldig beleggingsbedrag in.'); return; }
+  if (types.length === 0) { showError('Selecteer minstens één beleggingstype.'); return; }
+  const resultDiv = document.getElementById('advice-result');
+  resultDiv.innerHTML = '<div class="loading-spinner"></div><p>Uw persoonlijke advies wordt gegenereerd...</p>';
+  const info = investorInfo[selectedInvestor];
+  const portfolio = loadPortfolio();
+  const portfolioSummary = portfolio.length > 0
+    ? 'Huidig portfolio:\n' + portfolio.map(p => '- ' + p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks à €' + p.currentPrice).join('\n')
+    : 'De belegger heeft nog geen bestaand portfolio.';
+  try {
+    const text = await callClaudeWithSearch([{
+      role: 'user',
+      content: info.style + '\n\nEen belegger vraagt jouw advies:\n- Te beleggen bedrag: €' + amount + '\n- Tijdshorizon: ' + horizon + '\n- Gewenste types: ' + types.join(', ') + '\n- ESG-voorkeur: ' + esgPref + '\n' + portfolioSummary + '\n\nGeef een uitgebreid, gepersonaliseerd beleggingsadvies in het Nederlands met:\n1. Jouw visie op de huidige markt\n2. Concrete beleggingsvoorstellen met percentages\n3. Waarom elk voorstel past bij jouw filosofie\n4. Risico\'s en waar je op moet letten\n5. Tijdlijn en wanneer te heroverwegen\n\nGebruik actuele marktinformatie.'
+    }]);
+    resultDiv.innerHTML = '<h3>💡 Advies van ' + info.name + '</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+  } catch (e) {
+    resultDiv.innerHTML = '';
+    showError('Fout bij genereren advies: ' + e.message);
+  }
+}
+
+// ============ LIVE STOCK SEARCH ============
+let searchTimeout = null;
+let selectedInstrument = null;
+
+function initSearch() {
+  const input = document.getElementById('search-input');
+  if (!input) return;
+  input.addEventListener('input', function() {
+    clearTimeout(searchTimeout);
+    const query = input.value.trim();
+    if (query.length < 2) { document.getElementById('search-results').style.display = 'none'; return; }
+    searchTimeout = setTimeout(function() { searchInstrument(query); }, 400);
+  });
+}
+
+async function searchInstrument(query) {
+  const dropdown = document.getElementById('search-results');
+  dropdown.innerHTML = '<div class="search-loading">Zoeken...</div>';
+  dropdown.style.display = 'block';
+  try {
+    const text = await callClaudeWithSearch([{
+      role: 'user',
+      content: 'Zoek het financieel instrument "' + query + '". Geef de resultaten als JSON array (maximaal 5 resultaten). Elk object moet hebben: name (bedrijfsnaam), ticker (symbool), exchange (beurs), isin (ISIN code indien bekend, anders ""), currency (EUR/USD/etc), type (Aandeel/ETF/Crypto/Obligatie), currentPrice (actuele koers als nummer), dayChange (dagverandering als percentage nummer), weekRange52 (string "laag - hoog"), marketCap (string), sector (string). Zoek de ACTUELE koers via het web. Antwoord ALLEEN met de JSON array, geen andere tekst. Als niets gevonden, antwoord met lege array [].'
+    }]);
+    let results = [];
+    try {
+      const jsonMatch = text.match(/\[[\s\S]*\]/);
+      if (jsonMatch) results = JSON.parse(jsonMatch[0]);
+    } catch (parseErr) { console.warn('JSON parse error:', parseErr); }
+    if (results.length === 0) { dropdown.innerHTML = '<div class="search-item">Geen resultaten gevonden</div>'; return; }
+    dropdown.innerHTML = '';
+    results.forEach(function(r) {
+      const div = document.createElement('div');
+      div.className = 'search-item';
+      const changeClass = parseFloat(r.dayChange) >= 0 ? 'positive' : 'negative';
+      const changeSign = parseFloat(r.dayChange) >= 0 ? '+' : '';
+      div.innerHTML = '<div class="search-item-main"><strong>' + r.name + '</strong> <span class="ticker-label">' + r.ticker + '</span> <span class="exchange-label">' + r.exchange + '</span></div><div class="search-item-detail">' + (r.isin ? 'ISIN: ' + r.isin + ' · ' : '') + r.currency + ' ' + parseFloat(r.currentPrice).toFixed(2) + ' <span class="' + changeClass + '">' + changeSign + parseFloat(r.dayChange).toFixed(2) + '%</span></div>';
+      div.onclick = function() { selectInstrumentResult(r); };
+      dropdown.appendChild(div);
+    });
+  } catch (e) {
+    dropdown.innerHTML = '<div class="search-item">Fout bij zoeken: ' + e.message + '</div>';
+  }
+}
+
+function selectInstrumentResult(r) {
+  selectedInstrument = r;
+  document.getElementById('search-results').style.display = 'none';
+  document.getElementById('search-input').value = r.name + ' (' + r.ticker + ')';
+  var card = document.getElementById('instrument-card');
+  card.style.display = 'block';
+  card.innerHTML = '<h3>' + r.name + ' <span class="ticker-label">' + r.ticker + '</span></h3><div class="instrument-details"><div><strong>Beurs:</strong> ' + r.exchange + '</div><div><strong>ISIN:</strong> ' + (r.isin || 'N/B') + '</div><div><strong>Type:</strong> ' + r.type + '</div><div><strong>Sector:</strong> ' + (r.sector || 'N/B') + '</div><div><strong>Koers:</strong> ' + r.currency + ' ' + parseFloat(r.currentPrice).toFixed(2) + ' <span class="' + (parseFloat(r.dayChange) >= 0 ? 'positive' : 'negative') + '">' + (parseFloat(r.dayChange) >= 0 ? '+' : '') + parseFloat(r.dayChange).toFixed(2) + '%</span></div><div><strong>52-weeks range:</strong> ' + (r.weekRange52 || 'N/B') + '</div><div><strong>Marktwaarde:</strong> ' + (r.marketCap || 'N/B') + '</div></div>';
+  var form = document.getElementById('add-form');
+  form.style.display = 'block';
+  document.getElementById('add-price').value = parseFloat(r.currentPrice).toFixed(2);
+  document.getElementById('add-qty').value = '';
+  document.getElementById('add-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('add-notes').value = '';
+  updateAddPreview();
+}
+
+function updateAddPreview() {
+  var qty = parseFloat(document.getElementById('add-qty').value) || 0;
+  var price = parseFloat(document.getElementById('add-price').value) || 0;
+  var total = qty * price;
+  var preview = document.getElementById('add-preview');
+  if (!preview) return;
+  var html = '<strong>Totale aankoopwaarde:</strong> €' + total.toLocaleString('nl-NL', {minimumFractionDigits: 2});
+  if (selectedInstrument) {
+    var currentTotal = qty * parseFloat(selectedInstrument.currentPrice);
+    var diff = currentTotal - total;
+    var pct = total > 0 ? (diff / total * 100) : 0;
+    html += ' · <strong>Huidige waarde:</strong> €' + currentTotal.toLocaleString('nl-NL', {minimumFractionDigits: 2}) + ' · <span class="' + (diff >= 0 ? 'positive' : 'negative') + '">' + (diff >= 0 ? '+' : '') + '€' + diff.toLocaleString('nl-NL', {minimumFractionDigits: 2}) + ' (' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%)</span>';
+  }
+  preview.innerHTML = html;
+}
+
+function addPosition() {
+  if (!selectedInstrument) { showError('Selecteer eerst een instrument.'); return; }
+  var qty = parseFloat(document.getElementById('add-qty').value);
+  var buyPrice = parseFloat(document.getElementById('add-price').value);
+  if (!qty || qty <= 0) { showError('Vul een geldig aantal in.'); return; }
+  if (!buyPrice || buyPrice <= 0) { showError('Vul een geldige aankoopprijs in.'); return; }
+  var portfolio = loadPortfolio();
+  portfolio.push({
+    name: selectedInstrument.name, ticker: selectedInstrument.ticker,
+    isin: selectedInstrument.isin || '', exchange: selectedInstrument.exchange || '',
+    currency: selectedInstrument.currency || 'EUR', type: selectedInstrument.type || '',
+    qty: qty, buyPrice: buyPrice, currentPrice: parseFloat(selectedInstrument.currentPrice),
+    date: document.getElementById('add-date').value || new Date().toISOString().split('T')[0],
+    esg: '', notes: document.getElementById('add-notes').value || ''
+  });
+  savePortfolio(portfolio);
+  selectedInstrument = null;
+  document.getElementById('search-input').value = '';
+  document.getElementById('instrument-card').style.display = 'none';
+  document.getElementById('add-form').style.display = 'none';
+  document.getElementById('search-results').style.display = 'none';
+  renderPortfolio();
+  switchTab('portfolio');
+}
+
+// ============ SCREENSHOT IMPORT ============
+function initUpload() {
+  var area = document.querySelector('.upload-area');
+  var fileInput = document.getElementById('file-input');
+  if (!area || !fileInput) return;
+  area.addEventListener('click', function() { fileInput.click(); });
+  area.addEventListener('dragover', function(e) { e.preventDefault(); area.classList.add('drag-over'); });
+  area.addEventListener('dragleave', function() { area.classList.remove('drag-over'); });
+  area.addEventListener('drop', function(e) {
+    e.preventDefault(); area.classList.remove('drag-over');
+    if (e.dataTransfer.files.length > 0) handleScreenshot(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', function() {
+    if (fileInput.files.length > 0) handleScreenshot(fileInput.files[0]);
+  });
+}
+
+function fileToBase64(file) {
+  return new Promise(function(resolve, reject) {
+    var reader = new FileReader();
+    reader.onload = function() { resolve(reader.result.split(',')[1]); };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleScreenshot(file) {
+  if (!file.type.startsWith('image/')) { showError('Upload een afbeelding (PNG, JPG, etc.)'); return; }
+  var statusDiv = document.getElementById('import-status');
+  statusDiv.style.display = 'block';
+  statusDiv.innerHTML = '<div class="loading-spinner"></div><p>Screenshot wordt geanalyseerd door AI...</p>';
+  document.getElementById('import-results').style.display = 'none';
+  try {
+    var base64 = await fileToBase64(file);
+    var mediaType = file.type;
+    var text = await callClaudeVision([{
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
+        { type: 'text', text: 'Analyseer deze broker-screenshot (DEGIRO, Flatex, Saxo, IBKR of andere). Herken alle beleggingsposities. Let op Europese getalnotatie (komma als decimaal, punt als duizendtallen). Geef het resultaat als JSON array. Elk object moet bevatten: name (instrumentnaam), ticker (symbool indien zichtbaar, anders ""), type (Aandeel/ETF/Crypto/Obligatie/Fonds), qty (aantal als nummer), buyPrice (gemiddelde aankoopprijs als nummer, 0 als onbekend), currentPrice (huidige koers als nummer). Antwoord ALLEEN met de JSON array.' }
+      ]
+    }]);
+    var positions = [];
+    try { var jsonMatch = text.match(/\[[\s\S]*\]/); if (jsonMatch) positions = JSON.parse(jsonMatch[0]); }
+    catch (parseErr) { throw new Error('Kon geen posities herkennen in de screenshot.'); }
+    if (positions.length === 0) { statusDiv.innerHTML = '<p>⚠️ Geen posities herkend. Probeer een duidelijkere afbeelding.</p>'; return; }
+    statusDiv.innerHTML = '<p>✅ ' + positions.length + ' positie(s) herkend. Controleer en pas aan:</p>';
+    var resultsDiv = document.getElementById('import-results');
+    resultsDiv.style.display = 'block';
+    var html = '<table class="import-table"><thead><tr><th><input type="checkbox" id="import-select-all" onchange="toggleImportAll(this)" checked></th><th>Naam</th><th>Ticker</th><th>Type</th><th>Aantal</th><th>Aankoopprijs</th><th>Huidige Prijs</th></tr></thead><tbody>';
+    positions.forEach(function(p, i) {
+      html += '<tr><td><input type="checkbox" class="import-check" data-idx="' + i + '" checked></td>';
+      html += '<td><input type="text" value="' + (p.name || '') + '" class="import-field" data-idx="' + i + '" data-field="name"></td>';
+      html += '<td><input type="text" value="' + (p.ticker || '') + '" class="import-field" data-idx="' + i + '" data-field="ticker"></td>';
+      html += '<td><select class="import-field" data-idx="' + i + '" data-field="type"><option' + (p.type === 'Aandeel' ? ' selected' : '') + '>Aandeel</option><option' + (p.type === 'ETF' ? ' selected' : '') + '>ETF</option><option' + (p.type === 'Crypto' ? ' selected' : '') + '>Crypto</option><option' + (p.type === 'Obligatie' ? ' selected' : '') + '>Obligatie</option><option' + (p.type === 'Fonds' ? ' selected' : '') + '>Fonds</option></select></td>';
+      html += '<td><input type="number" value="' + (parseFloat(p.qty) || 0) + '" class="import-field" data-idx="' + i + '" data-field="qty" step="any"></td>';
+      html += '<td><input type="number" value="' + (parseFloat(p.buyPrice) || 0) + '" class="import-field" data-idx="' + i + '" data-field="buyPrice" step="0.01"></td>';
+      html += '<td><input type="number" value="' + (parseFloat(p.currentPrice) || 0) + '" class="import-field" data-idx="' + i + '" data-field="currentPrice" step="0.01"></td></tr>';
+    });
+    html += '</tbody></table><button class="btn-primary" onclick="importSelectedPositions()" style="margin-top:12px;">📥 Importeer Geselecteerde Posities</button>';
+    resultsDiv.innerHTML = html;
+    window._importPositions = positions;
+  } catch (e) {
+    statusDiv.innerHTML = '';
+    showError('Fout bij analyseren screenshot: ' + e.message);
+  }
+}
+
+function toggleImportAll(masterCheckbox) {
+  document.querySelectorAll('.import-check').forEach(function(cb) { cb.checked = masterCheckbox.checked; });
+}
+
+function importSelectedPositions() {
+  var portfolio = loadPortfolio();
+  var checkboxes = document.querySelectorAll('.import-check:checked');
+  var count = 0;
+  checkboxes.forEach(function(cb) {
+    var idx = parseInt(cb.dataset.idx);
+    var fields = document.querySelectorAll('.import-field[data-idx="' + idx + '"]');
+    var pos = {};
+    fields.forEach(function(f) { pos[f.dataset.field] = f.value; });
+    portfolio.push({
+      name: pos.name || 'Onbekend', ticker: pos.ticker || '', isin: '', exchange: '',
+      currency: 'EUR', type: pos.type || 'Aandeel', qty: parseFloat(pos.qty) || 0,
+      buyPrice: parseFloat(pos.buyPrice) || 0, currentPrice: parseFloat(pos.currentPrice) || 0,
+      date: new Date().toISOString().split('T')[0], esg: '', notes: 'Geïmporteerd via screenshot'
+    });
+    count++;
+  });
+  savePortfolio(portfolio);
+  renderPortfolio();
+  document.getElementById('import-status').innerHTML = '<p>✅ ' + count + ' positie(s) succesvol geïmporteerd!</p>';
+  document.getElementById('import-results').style.display = 'none';
+  setTimeout(function() { switchTab('portfolio'); }, 1500);
+}
+
+// ============ RISK ANALYSIS ============
+async function generateRiskAnalysis() {
+  var portfolio = loadPortfolio();
+  if (portfolio.length === 0) { showError('Voeg eerst posities toe aan uw portfolio.'); return; }
+  var resultDiv = document.getElementById('risk-result');
+  resultDiv.innerHTML = '<div class="loading-spinner"></div><p>Risicoanalyse wordt gegenereerd...</p>';
+  try {
+    var summary = portfolio.map(function(p) { return p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks, type ' + p.type + ', waarde €' + (parseFloat(p.qty) * parseFloat(p.currentPrice)).toFixed(2); }).join('\n');
+    var totalValue = portfolio.reduce(function(sum, p) { return sum + parseFloat(p.qty) * parseFloat(p.currentPrice); }, 0);
+    var text = await callClaudeWithSearch([{
+      role: 'user',
+      content: 'Je bent een Nederlandstalige risicoanalist. Analyseer dit beleggingsportfolio (totale waarde: €' + totalValue.toFixed(2) + '):\n\n' + summary + '\n\nGeef een uitgebreide risicoanalyse:\n1. Concentratierisico (per positie en sector)\n2. Volatiliteitsschatting\n3. Diversificatie-analyse (sectoren, regio\'s, activaklassen)\n4. Correlatie-risico\'s\n5. Marktrisico en macro-economische factoren\n6. Liquiditeitsrisico\n7. Valutarisico\n8. Concrete aanbevelingen om risico te verlagen\n\nGebruik actuele marktdata. Geef scores waar mogelijk (1-10). Schrijf in het Nederlands.'
+    }]);
+    resultDiv.innerHTML = '<h3>⚠️ Risicoanalyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+  } catch (e) {
+    resultDiv.innerHTML = '';
+    showError('Fout bij genereren risicoanalyse: ' + e.message);
+  }
+}
+
+// ============ ESG REPORT ============
+async function generateESGReport() {
+  var portfolio = loadPortfolio();
+  if (portfolio.length === 0) { showError('Voeg eerst posities toe aan uw portfolio.'); return; }
+  var resultDiv = document.getElementById('esg-result');
+  resultDiv.innerHTML = '<div class="loading-spinner"></div><p>Duurzaamheidsrapport wordt gegenereerd...</p>';
+  try {
+    var summary = portfolio.map(function(p) { return p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks, type ' + p.type; }).join('\n');
+    var text = await callClaudeWithSearch([{
+      role: 'user',
+      content: 'Je bent een Nederlandstalige ESG-analist. Maak een duurzaamheidsrapport voor dit portfolio:\n\n' + summary + '\n\nGeef per positie:\n1. ESG-score (schatting op basis van bekende data, A+ tot F)\n2. CO₂-voetafdruk indicatie\n3. Bekende controverses of rode vlaggen\n4. Positieve duurzaamheidsinitiatieven\n\nGeef daarnaast een portfolio-breed overzicht:\n5. Gemiddelde ESG-score\n6. Totale duurzaamheidsbeoordeling\n7. Verbeteringsadvies: welke posities vervangen en waardoor\n\nGebruik actuele informatie. Schrijf in het Nederlands.'
+    }]);
+    resultDiv.innerHTML = '<h3>🌱 Duurzaamheidsrapport (ESG)</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+  } catch (e) {
+    resultDiv.innerHTML = '';
+    showError('Fout bij genereren ESG-rapport: ' + e.message);
+  }
+}
+
+// ============ ADDITIONAL INIT ============
+document.addEventListener('DOMContentLoaded', function() {
+  initSearch();
+  initUpload();
+  var qtyInput = document.getElementById('add-qty');
+  var priceInput = document.getElementById('add-price');
+  if (qtyInput) qtyInput.addEventListener('input', updateAddPreview);
+  if (priceInput) priceInput.addEventListener('input', updateAddPreview);
+});
+</script>
+</body>
+</html>
