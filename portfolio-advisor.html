@@ -1523,6 +1523,42 @@
     body.dark .search-dropdown { background: #1e1e1e; }
     body.dark .import-table input, body.dark .import-table select { background: #252525; color: #e0e0e0; border-color: #4a4a4a; }
 
+    /* Login wall overlay */
+    #login-wall {
+      position: fixed;
+      top: 48px; left: 0; right: 0; bottom: 0;
+      background: var(--gray-100);
+      z-index: 300;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+    }
+    body.dark #login-wall { background: #1a1a2e; }
+    .login-wall-card {
+      background: var(--white);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
+      padding: 40px 48px;
+      text-align: center;
+      max-width: 420px;
+      width: 90%;
+    }
+    body.dark .login-wall-card { background: var(--surface); }
+    .login-wall-card h1 { font-size: 22px; margin-bottom: 8px; color: var(--gray-800); }
+    .login-wall-card p { color: var(--gray-500); margin-bottom: 24px; font-size: 14px; }
+    .login-wall-profiles { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
+    .login-wall-profile {
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 16px; border-radius: var(--radius-md);
+      border: 1px solid var(--border); cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      text-align: left;
+    }
+    .login-wall-profile:hover { background: var(--primary-light); border-color: var(--primary); }
+    .login-wall-profile .profile-item-avatar { width: 40px; height: 40px; font-size: 14px; }
+    .login-wall-profile-name { font-weight: 600; font-size: 14px; color: var(--gray-800); }
+
     /* Profile switcher */
     .profile-dropdown {
       position: absolute;
@@ -1625,6 +1661,10 @@
     <button class="tab-btn" data-tab="currency" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">💱</span> Valutarisico</button>
     <button class="tab-btn" data-tab="savings" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🏦</span> Spaarrekeningen</button>
     <button class="tab-btn" data-tab="wealth" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">💎</span> Vermogen</button>
+    <div class="command-bar-spacer"></div>
+    <div class="command-bar-actions">
+      <button id="refresh-all-btn" class="btn btn-sm btn-primary" onclick="refreshAll()" title="Ververs alle koersen en wisselkoersen" style="font-size:12px;padding:4px 12px;display:flex;align-items:center;gap:4px;">🔄 Ververs Koersen</button>
+    </div>
   </div>
 
   <!-- MAIN CONTAINER -->
@@ -2379,6 +2419,16 @@
   <!-- PROFILE SWITCHER DROPDOWN -->
   <div id="profile-dropdown" class="profile-dropdown" style="display:none;"></div>
 
+  <!-- LOGIN WALL -->
+  <div id="login-wall">
+    <div class="login-wall-card">
+      <h1>◆ Meridian</h1>
+      <p>Selecteer een profiel om in te loggen</p>
+      <div id="login-wall-profiles"></div>
+      <button class="btn btn-primary" onclick="showCreateProfile()" style="width:100%;">➕ Nieuw profiel aanmaken</button>
+    </div>
+  </div>
+
 <script>
 // ============================================================
 // Meridian Portfolio Intelligence — Core Utilities
@@ -2401,6 +2451,11 @@ function savePortfolio(data) { localStorage.setItem(STORAGE_KEY, JSON.stringify(
 // 2. TAB SWITCHING
 // ------------------------------------------------------------
 function switchTab(tabName) {
+  // Block navigation when not logged in (except newprofile page)
+  if (!isLoggedIn() && tabName !== 'newprofile') {
+    updateProfileUI(); // Show login wall
+    return;
+  }
   // Update command bar tabs
   document.querySelectorAll('.command-bar button').forEach(b => b.classList.remove('active'));
   const tabBtn = document.querySelector(`.command-bar button[data-tab="${tabName}"]`);
@@ -3113,6 +3168,21 @@ async function updatePortfolioPrices() {
 setTimeout(updatePortfolioPrices, 3000);
 setInterval(updatePortfolioPrices, 30000);
 
+// ============ ONE-CLICK REFRESH ALL ============
+async function refreshAll() {
+  const btn = document.getElementById('refresh-all-btn');
+  if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Verversen...'; }
+  try {
+    await Promise.all([fetchMarketData(), updatePortfolioPrices()]);
+    renderWealthOverview();
+    if (btn) btn.innerHTML = '✅ Bijgewerkt!';
+    setTimeout(() => { if (btn) { btn.innerHTML = '🔄 Ververs Koersen'; btn.disabled = false; } }, 2000);
+  } catch (e) {
+    console.error('Refresh fout:', e);
+    if (btn) { btn.innerHTML = '❌ Fout'; setTimeout(() => { btn.innerHTML = '🔄 Ververs Koersen'; btn.disabled = false; }, 2000); }
+  }
+}
+
 // ============ DEGIRO KERNSELECTIE ADVIES ============
 async function generateDegiroAdvice() {
   const amount = parseFloat(document.getElementById('degiro-amount').value);
@@ -3333,7 +3403,8 @@ const ACTIVE_PROFILE_KEY = 'meridian-active-profile';
 
 function loadProfiles() { return JSON.parse(localStorage.getItem(PROFILES_KEY) || '[]'); }
 function saveProfiles(p) { localStorage.setItem(PROFILES_KEY, JSON.stringify(p)); }
-function getActiveProfileId() { return localStorage.getItem(ACTIVE_PROFILE_KEY) || 'default'; }
+function getActiveProfileId() { return localStorage.getItem(ACTIVE_PROFILE_KEY) || ''; }
+function isLoggedIn() { return !!getActiveProfileId(); }
 
 function hashPin(pin) {
   // Simple hash for PIN (not crypto-grade, but encrypted-ish for localStorage)
@@ -3355,7 +3426,11 @@ function validatePin(pin) {
   return null;
 }
 
-function showCreateProfile() { switchTab('newprofile'); }
+function showCreateProfile() {
+  const wall = document.getElementById('login-wall');
+  if (wall) wall.style.display = 'none';
+  switchTab('newprofile');
+}
 
 async function createProfile() {
   const name = document.getElementById('profile-name').value.trim();
@@ -3424,9 +3499,9 @@ function switchProfile(profileId) {
 
 function updateStorageKeys() {
   const pid = getActiveProfileId();
-  if (pid === 'default') {
-    STORAGE_KEY_ACTIVE = 'meridian-portfolio';
-    SAVINGS_KEY_ACTIVE = 'meridian-savings';
+  if (!pid) {
+    STORAGE_KEY_ACTIVE = '__none__';
+    SAVINGS_KEY_ACTIVE = '__none__';
   } else {
     STORAGE_KEY_ACTIVE = pid + '-portfolio';
     SAVINGS_KEY_ACTIVE = pid + '-savings';
@@ -3453,6 +3528,8 @@ function updateProfileUI() {
   const profiles = loadProfiles();
   const profile = profiles.find(p => p.id === pid);
   const avatarEl = document.getElementById('profile-avatar');
+  const loginWall = document.getElementById('login-wall');
+
   if (profile) {
     if (profile.avatar) {
       avatarEl.innerHTML = '<img src="' + profile.avatar + '" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">';
@@ -3460,11 +3537,44 @@ function updateProfileUI() {
       avatarEl.textContent = profile.initials;
     }
     avatarEl.title = profile.name;
+    if (loginWall) loginWall.style.display = 'none';
   } else {
-    avatarEl.textContent = 'TJ';
-    avatarEl.title = 'Standaard profiel';
+    avatarEl.textContent = '👤';
+    avatarEl.title = 'Niet ingelogd';
+    if (loginWall) {
+      loginWall.style.display = 'flex';
+      renderLoginWall();
+    }
   }
   renderProfilesList();
+}
+
+function renderLoginWall() {
+  const el = document.getElementById('login-wall-profiles');
+  if (!el) return;
+  const profiles = loadProfiles();
+  if (profiles.length === 0) {
+    el.innerHTML = '<p style="color:var(--gray-400);font-size:13px;">Nog geen profielen. Maak er een aan.</p>';
+    return;
+  }
+  let html = '';
+  profiles.forEach(p => {
+    const av = p.avatar ? '<img src="' + p.avatar + '" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">' : p.initials;
+    html += '<div class="login-wall-profile" onclick="requestProfileSwitch(\'' + p.id + '\')">';
+    html += '<div class="profile-item-avatar">' + av + '</div>';
+    html += '<div class="login-wall-profile-name">' + p.name + '</div>';
+    html += '</div>';
+  });
+  el.innerHTML = html;
+}
+
+function logout() {
+  localStorage.removeItem(ACTIVE_PROFILE_KEY);
+  updateStorageKeys();
+  updateProfileUI();
+  renderPortfolio();
+  renderSavings();
+  renderWealthOverview();
 }
 
 function renderProfilesList() {
@@ -3480,22 +3590,27 @@ function renderProfilesList() {
     html += '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);">';
     html += '<div class="profile-item-avatar">' + av + '</div>';
     html += '<div style="flex:1;"><strong>' + p.name + '</strong>' + (isActive ? ' <span class="badge badge-info">actief</span>' : '') + '</div>';
-    html += '<button class="btn btn-sm btn-danger" onclick="deleteProfile(\'' + p.id + '\')">🗑️</button>';
+    // Only show delete button for your own (active) profile
+    if (isActive) {
+      html += '<button class="btn btn-sm btn-danger" onclick="deleteProfile(\'' + p.id + '\')" title="Verwijder mijn profiel">🗑️</button>';
+    }
     html += '</div>';
   });
   el.innerHTML = html;
 }
 
 function deleteProfile(profileId) {
-  if (!confirm('Profiel en alle bijbehorende data verwijderen?')) return;
+  // Only allow deleting your own profile
+  if (profileId !== getActiveProfileId()) {
+    showError('Je kunt alleen je eigen profiel verwijderen.');
+    return;
+  }
+  if (!confirm('Profiel en alle bijbehorende data verwijderen? Dit kan niet ongedaan worden gemaakt.')) return;
   const profiles = loadProfiles().filter(p => p.id !== profileId);
   saveProfiles(profiles);
   localStorage.removeItem(profileId + '-portfolio');
   localStorage.removeItem(profileId + '-savings');
-  if (getActiveProfileId() === profileId) {
-    switchProfile('default');
-  }
-  renderProfilesList();
+  logout();
 }
 
 // Profile switcher dropdown
@@ -3506,11 +3621,6 @@ function showProfileSwitcher() {
   const active = getActiveProfileId();
   let html = '';
 
-  // Default profile
-  html += '<div class="profile-item' + (active === 'default' ? ' active' : '') + '" onclick="requestProfileSwitch(\'default\')">';
-  html += '<div class="profile-item-avatar">TJ</div>';
-  html += '<div>Standaard profiel</div></div>';
-
   profiles.forEach(p => {
     const av = p.avatar ? '<img src="' + p.avatar + '">' : p.initials;
     html += '<div class="profile-item' + (active === p.id ? ' active' : '') + '" onclick="requestProfileSwitch(\'' + p.id + '\')">';
@@ -3518,7 +3628,12 @@ function showProfileSwitcher() {
     html += '<div>' + p.name + '</div></div>';
   });
 
-  html += '<div class="profile-actions"><button class="btn btn-sm btn-primary" onclick="hideProfileDropdown();showCreateProfile();">➕ Nieuw profiel</button></div>';
+  html += '<div class="profile-actions" style="display:flex;gap:6px;">';
+  html += '<button class="btn btn-sm btn-primary" onclick="hideProfileDropdown();showCreateProfile();" style="flex:1;">➕ Nieuw profiel</button>';
+  if (isLoggedIn()) {
+    html += '<button class="btn btn-sm btn-secondary" onclick="hideProfileDropdown();logout();" style="flex:1;">🚪 Uitloggen</button>';
+  }
+  html += '</div>';
   dd.innerHTML = html;
   dd.style.display = 'block';
 
@@ -3536,7 +3651,6 @@ let pendingSwitchProfileId = null;
 function requestProfileSwitch(profileId) {
   hideProfileDropdown();
   if (profileId === getActiveProfileId()) return;
-  if (profileId === 'default') { switchProfile('default'); return; }
   // Ask for PIN
   pendingSwitchProfileId = profileId;
   const profiles = loadProfiles();
@@ -3677,6 +3791,16 @@ document.addEventListener('DOMContentLoaded', function() {
   initSearch();
   initUpload();
   initDarkMode();
+
+  // Validate active profile — if it doesn't exist, force logout
+  var storedId = localStorage.getItem(ACTIVE_PROFILE_KEY);
+  if (storedId) {
+    var profiles = loadProfiles();
+    if (!profiles.find(function(p) { return p.id === storedId; })) {
+      localStorage.removeItem(ACTIVE_PROFILE_KEY);
+    }
+  }
+
   updateStorageKeys();
   updateProfileUI();
   checkServerKey();
