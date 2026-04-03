@@ -1613,8 +1613,9 @@
       <!-- TICKER BAR -->
       <div id="news-ticker" class="ticker-bar">
         <div class="ticker-track">
-          <span id="ticker-text">Marktnieuws wordt geladen...</span>
+          <span id="ticker-text">Klik 🔄 om nieuws te laden</span>
         </div>
+        <button onclick="delete AI_CACHE['ticker'];fetchNewsTicker()" style="position:absolute;right:8px;top:4px;background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:12px;z-index:2;" title="Ververs nieuws">🔄</button>
       </div>
 
       <!-- PAGE CONTENT WRAPPER -->
@@ -2182,8 +2183,18 @@ updateClock();
 // 4. ANTHROPIC API HELPER
 // ------------------------------------------------------------
 const API_URL = '/api/claude';  // Will be proxied
-const MODEL = 'claude-sonnet-4-20250514';
+const MODEL = 'claude-haiku-4-5-20251001';
 const MAX_TOKENS = 4096;
+
+// AI response cache (30 min)
+const AI_CACHE = {};
+const CACHE_TTL = 30 * 60 * 1000;
+function getCached(key) {
+  const c = AI_CACHE[key];
+  if (c && Date.now() - c.time < CACHE_TTL) return c.data;
+  return null;
+}
+function setCache(key, data) { AI_CACHE[key] = { data, time: Date.now() }; }
 
 // CORS proxy with fallback
 async function fetchWithProxy(yahooUrl) {
@@ -2308,10 +2319,12 @@ let tickerInterval = null;
 
 async function fetchNewsTicker() {
   try {
-    const text = await callClaudeWithSearch([{
+    const cached = getCached('ticker');
+    const text = cached || await callClaudeWithSearch([{
       role: 'user',
-      content: 'Geef 5 actuele beursnieuwskoppen van vandaag in het Nederlands, elk maximaal 15 woorden. Eén per regel. Voeg voor elk bericht een sentiment-indicator toe: [POSITIEF], [NEGATIEF] of [NEUTRAAL]. Geen andere tekst.'
+      content: 'Geef 5 actuele beursnieuwskoppen in het Nederlands, max 15 woorden per kop. Eén per regel. Prefix: [POSITIEF], [NEGATIEF] of [NEUTRAAL]. Alleen de koppen.'
     }]);
+    if (!cached) setCache('ticker', text);
     const tickerEl = document.getElementById('ticker-text');
     if (tickerEl) {
       // Parse and colorize
@@ -2332,9 +2345,8 @@ async function fetchNewsTicker() {
   }
 }
 
-// Fetch news every 15 minutes
-setTimeout(fetchNewsTicker, 2000); // initial delay
-setInterval(fetchNewsTicker, 900000);
+// Ticker: only fetch on first load (from cache or API), refresh on click
+setTimeout(fetchNewsTicker, 3000);
 
 // ------------------------------------------------------------
 // 8. PORTFOLIO TABLE RENDERING
@@ -2443,10 +2455,13 @@ async function generatePortfolioAnalysis() {
   resultDiv.innerHTML = '<div class="loading-spinner"></div><p>AI analyse wordt gegenereerd...</p>';
   try {
     const summary = portfolio.map(p => `${p.name} (${p.ticker}): ${p.qty} stuks, aankoopprijs €${p.buyPrice}, huidige prijs €${p.currentPrice}, type: ${p.type}`).join('\n');
-    const text = await callClaudeWithSearch([{
+    const cacheKey = 'portfolio-analysis-' + summary.length;
+    const cached = getCached(cacheKey);
+    const text = cached || await callClaudeWithSearch([{
       role: 'user',
-      content: `Je bent een professionele Nederlandstalige beleggingsanalist. Analyseer dit portfolio grondig met actuele marktdata:\n\n${summary}\n\nGeef:\n1. Samenvatting van het portfolio\n2. Sterktes en zwaktes\n3. Sectorverdeling analyse\n4. Geografische spreiding\n5. Top 3 risico's\n6. Concrete aanbevelingen\n7. Vooruitzichten voor komende 6 maanden\n\nGebruik Nederlandse taal en euro-notatie.`
+      content: `Nederlandstalige beleggingsanalist. Analyseer dit portfolio met actuele marktdata:\n\n${summary}\n\nGeef: 1. Samenvatting 2. Sterktes/zwaktes 3. Sectorverdeling 4. Geografische spreiding 5. Top 3 risico's 6. Aanbevelingen 7. Vooruitzichten 6 maanden. Nederlands, euro-notatie.`
     }]);
+    if (!cached) setCache(cacheKey, text);
     resultDiv.innerHTML = '<h3>📊 AI Portfolio Analyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
   } catch (e) {
     resultDiv.innerHTML = '';
@@ -2736,10 +2751,13 @@ async function generateRiskAnalysis() {
   try {
     var summary = portfolio.map(function(p) { return p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks, type ' + p.type + ', waarde €' + (parseFloat(p.qty) * parseFloat(p.currentPrice)).toFixed(2); }).join('\n');
     var totalValue = portfolio.reduce(function(sum, p) { return sum + parseFloat(p.qty) * parseFloat(p.currentPrice); }, 0);
-    var text = await callClaudeWithSearch([{
+    var riskCacheKey = 'risk-' + summary.length;
+    var cachedRisk = getCached(riskCacheKey);
+    var text = cachedRisk || await callClaudeWithSearch([{
       role: 'user',
-      content: 'Je bent een Nederlandstalige risicoanalist. Analyseer dit beleggingsportfolio (totale waarde: €' + totalValue.toFixed(2) + '):\n\n' + summary + '\n\nGeef een uitgebreide risicoanalyse:\n1. Concentratierisico (per positie en sector)\n2. Volatiliteitsschatting\n3. Diversificatie-analyse (sectoren, regio\'s, activaklassen)\n4. Correlatie-risico\'s\n5. Marktrisico en macro-economische factoren\n6. Liquiditeitsrisico\n7. Valutarisico\n8. Concrete aanbevelingen om risico te verlagen\n\nGebruik actuele marktdata. Geef scores waar mogelijk (1-10). Schrijf in het Nederlands.'
+      content: 'Nederlandstalige risicoanalist. Portfolio (€' + totalValue.toFixed(2) + '):\n\n' + summary + '\n\nRisicoanalyse: 1. Concentratierisico 2. Volatiliteit 3. Diversificatie (sectoren/regio\'s) 4. Correlaties 5. Marktrisico 6. Liquiditeit 7. Valutarisico 8. Aanbevelingen. Scores 1-10. Nederlands.'
     }]);
+    if (!cachedRisk) setCache(riskCacheKey, text);
     resultDiv.innerHTML = '<h3>⚠️ Risicoanalyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
   } catch (e) {
     resultDiv.innerHTML = '';
@@ -2755,10 +2773,13 @@ async function generateESGReport() {
   resultDiv.innerHTML = '<div class="loading-spinner"></div><p>Duurzaamheidsrapport wordt gegenereerd...</p>';
   try {
     var summary = portfolio.map(function(p) { return p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks, type ' + p.type; }).join('\n');
-    var text = await callClaudeWithSearch([{
+    var esgCacheKey = 'esg-' + summary.length;
+    var cachedEsg = getCached(esgCacheKey);
+    var text = cachedEsg || await callClaudeWithSearch([{
       role: 'user',
-      content: 'Je bent een Nederlandstalige ESG-analist. Maak een duurzaamheidsrapport voor dit portfolio:\n\n' + summary + '\n\nGeef per positie:\n1. ESG-score (schatting op basis van bekende data, A+ tot F)\n2. CO₂-voetafdruk indicatie\n3. Bekende controverses of rode vlaggen\n4. Positieve duurzaamheidsinitiatieven\n\nGeef daarnaast een portfolio-breed overzicht:\n5. Gemiddelde ESG-score\n6. Totale duurzaamheidsbeoordeling\n7. Verbeteringsadvies: welke posities vervangen en waardoor\n\nGebruik actuele informatie. Schrijf in het Nederlands.'
+      content: 'Nederlandstalige ESG-analist. Portfolio:\n\n' + summary + '\n\nPer positie: ESG-score (A+ tot F), CO₂-voetafdruk, controverses, positieve initiatieven. Portfolio-breed: gemiddelde score, beoordeling, verbeteringsadvies. Nederlands.'
     }]);
+    if (!cachedEsg) setCache(esgCacheKey, text);
     resultDiv.innerHTML = '<h3>🌱 Duurzaamheidsrapport (ESG)</h3><div class="ai-text">' + formatAIText(text) + '</div>';
   } catch (e) {
     resultDiv.innerHTML = '';
