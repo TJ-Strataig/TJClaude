@@ -1855,6 +1855,13 @@
 
         <div class="card">
           <div class="card-body">
+            <div class="form-group" style="margin-bottom:16px;">
+              <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;">
+                <input type="checkbox" id="import-is-degiro" checked style="width:18px;height:18px;accent-color:var(--primary);">
+                <strong>Dit is een DEGIRO screenshot</strong>
+              </label>
+              <div class="form-hint" id="import-degiro-hint">Bestaande DEGIRO-posities worden vervangen door de nieuwe import. Handmatig toegevoegde posities en spaarrekeningen blijven behouden.</div>
+            </div>
             <div class="upload-area">
               <input type="file" id="file-input" accept="image/*" style="display:none;">
               <div class="upload-area-icon">📸</div>
@@ -2626,7 +2633,8 @@ function addPosition() {
     currency: document.getElementById('add-currency').value || selectedInstrument.currency || 'EUR', type: selectedInstrument.type || '',
     qty: qty, buyPrice: buyPrice, currentPrice: parseFloat(selectedInstrument.currentPrice),
     date: document.getElementById('add-date').value || new Date().toISOString().split('T')[0],
-    esg: '', notes: document.getElementById('add-notes').value || ''
+    esg: '', notes: document.getElementById('add-notes').value || '',
+    source: 'manual'
   });
   savePortfolio(portfolio);
   selectedInstrument = null;
@@ -2656,6 +2664,16 @@ function initUpload() {
   fileInput.addEventListener('change', function() {
     if (fileInput.files.length > 0) handleScreenshot(fileInput.files[0]);
   });
+  // Toggle hint text
+  var degiroCheck = document.getElementById('import-is-degiro');
+  var degiroHint = document.getElementById('import-degiro-hint');
+  if (degiroCheck && degiroHint) {
+    degiroCheck.addEventListener('change', function() {
+      degiroHint.textContent = degiroCheck.checked
+        ? 'Bestaande DEGIRO-posities worden vervangen door de nieuwe import. Handmatig toegevoegde posities en spaarrekeningen blijven behouden.'
+        : 'Nieuwe posities worden toegevoegd aan uw bestaande portfolio. Er wordt niets verwijderd.';
+    });
+  }
   console.log('Upload handler geïnitialiseerd');
 }
 
@@ -2719,9 +2737,17 @@ function toggleImportAll(masterCheckbox) {
 }
 
 function importSelectedPositions() {
+  var isDegiro = document.getElementById('import-is-degiro').checked;
   var portfolio = loadPortfolio();
+
+  // If DEGIRO import: remove all previous DEGIRO-imported positions (keep manual + other)
+  if (isDegiro) {
+    portfolio = portfolio.filter(function(p) { return p.source !== 'degiro-import'; });
+  }
+
   var checkboxes = document.querySelectorAll('.import-check:checked');
   var count = 0;
+  var sourceTag = isDegiro ? 'degiro-import' : 'other-import';
   checkboxes.forEach(function(cb) {
     var idx = parseInt(cb.dataset.idx);
     var fields = document.querySelectorAll('.import-field[data-idx="' + idx + '"]');
@@ -2731,7 +2757,9 @@ function importSelectedPositions() {
       name: pos.name || 'Onbekend', ticker: pos.ticker || '', isin: '', exchange: '',
       currency: pos.currency || 'EUR', type: pos.type || 'Aandeel', qty: parseFloat(pos.qty) || 0,
       buyPrice: parseFloat(pos.buyPrice) || 0, currentPrice: parseFloat(pos.currentPrice) || 0,
-      date: new Date().toISOString().split('T')[0], esg: '', notes: 'Geïmporteerd via screenshot'
+      date: new Date().toISOString().split('T')[0], esg: '',
+      notes: isDegiro ? 'DEGIRO import' : 'Geïmporteerd via screenshot',
+      source: sourceTag
     });
     count++;
   });
