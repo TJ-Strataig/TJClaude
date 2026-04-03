@@ -1539,6 +1539,8 @@
     <button class="tab-btn" data-tab="import" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">📸</span> Screenshot Import</button>
     <button class="tab-btn" data-tab="risk" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">⚠️</span> Risico Analyse</button>
     <button class="tab-btn" data-tab="esg" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🌱</span> Duurzaamheid</button>
+    <button class="tab-btn" data-tab="degiro" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🏦</span> DEGIRO Kernselectie</button>
+    <button class="tab-btn" data-tab="currency" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">💱</span> Valutarisico</button>
   </div>
 
   <!-- MAIN CONTAINER -->
@@ -1549,15 +1551,17 @@
       <div class="sidebar-nav">
         <div class="nav-group">
           <div class="nav-group-header">PORTFOLIO</div>
-          <div class="nav-item active"><span class="nav-icon">📊</span> Overzicht</div>
-          <div class="nav-item"><span class="nav-icon">📋</span> Transacties</div>
-          <div class="nav-item"><span class="nav-icon">👁</span> Watchlist</div>
+          <div class="nav-item active" onclick="switchTab('portfolio')"><span class="nav-icon">📊</span> Overzicht</div>
+          <div class="nav-item" onclick="switchTab('add')"><span class="nav-icon">➕</span> Positie Toevoegen</div>
+          <div class="nav-item" onclick="switchTab('import')"><span class="nav-icon">📸</span> Screenshot Import</div>
         </div>
         <div class="nav-group">
           <div class="nav-group-header">ANALYSE</div>
-          <div class="nav-item"><span class="nav-icon">⚠️</span> Risicoprofiel</div>
-          <div class="nav-item"><span class="nav-icon">🌱</span> Duurzaamheid</div>
-          <div class="nav-item"><span class="nav-icon">🤖</span> AI Advies</div>
+          <div class="nav-item" onclick="switchTab('risk')"><span class="nav-icon">⚠️</span> Risicoprofiel</div>
+          <div class="nav-item" onclick="switchTab('esg')"><span class="nav-icon">🌱</span> Duurzaamheid</div>
+          <div class="nav-item" onclick="switchTab('currency')"><span class="nav-icon">💱</span> Valutarisico</div>
+          <div class="nav-item" onclick="switchTab('advice')"><span class="nav-icon">🤖</span> AI Advies</div>
+          <div class="nav-item" onclick="switchTab('degiro')"><span class="nav-icon">🏦</span> DEGIRO Kernselectie</div>
         </div>
         <div class="nav-group">
           <div class="nav-group-header">INSTELLINGEN</div>
@@ -1567,7 +1571,7 @@
       </div>
 
       <div class="sidebar-market">
-        <div class="sidebar-market-title">MARKTDATA</div>
+        <div class="sidebar-market-title">MARKTDATA <span id="market-refresh-time" style="float:right;font-weight:400;text-transform:none;letter-spacing:0;color:var(--gray-400);">--:--</span></div>
         <div class="market-item">
           <span class="market-item-name">AEX</span>
           <span class="market-item-value" id="mkt-aex-price">--</span>
@@ -1885,6 +1889,60 @@
       </div>
       <!-- END PAGE: ESG -->
 
+      <!-- PAGE: DEGIRO KERNSELECTIE -->
+      <div id="page-degiro" class="page">
+        <div class="page-header">
+          <div class="page-title">DEGIRO Kernselectie Advies</div>
+          <div class="page-subtitle">AI-gestuurd aankoopadvies gebaseerd op wereldnieuws en marktsentiment</div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title">🏦 Uw inleg en doel</span></div>
+          <div class="card-body">
+            <div class="alert alert-info">De AI analyseert het laatste wereldnieuws, marktsentiment en de DEGIRO Kernselectie ETFs om een persoonlijk aankoopadvies te genereren met lage transactiekosten.</div>
+            <div class="two-col-grid">
+              <div class="form-group">
+                <label class="form-label required" for="degiro-amount">In te leggen bedrag (€)</label>
+                <input type="number" id="degiro-amount" class="form-control" placeholder="bijv. 500" min="0" step="50">
+              </div>
+              <div class="form-group">
+                <label class="form-label required" for="degiro-goal">Beleggingsdoel</label>
+                <select id="degiro-goal" class="form-control">
+                  <option value="vermogensopbouw">Vermogensopbouw (lange termijn)</option>
+                  <option value="pensioen">Pensioenopbouw</option>
+                  <option value="inkomen">Passief inkomen (dividend)</option>
+                  <option value="groei">Maximale groei</option>
+                  <option value="defensief">Defensief / kapitaalbehoud</option>
+                  <option value="spreiden">Maximaal spreiden</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="degiro-notes">Aanvullende wensen of opmerkingen</label>
+              <textarea id="degiro-notes" class="form-control" rows="2" placeholder="bijv. focus op duurzaamheid, geen opkomende markten, etc."></textarea>
+            </div>
+            <button class="btn btn-primary btn-lg" onclick="generateDegiroAdvice()">🏦 DEGIRO Kernselectie Advies Genereren</button>
+          </div>
+        </div>
+        <div id="degiro-result" class="ai-result"></div>
+      </div>
+      <!-- END PAGE: DEGIRO -->
+
+      <!-- PAGE: VALUTARISICO -->
+      <div id="page-currency" class="page">
+        <div class="page-header">
+          <div class="page-title">Valutarisico Analyse</div>
+          <div class="page-subtitle">Analyseer het valutarisico van uw portfolio en bekijk marktverwachtingen</div>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            <div class="alert alert-info">De AI analyseert uw portfolio op valuta-exposure, berekent het wisselkoersrisico en geeft verwachtingen voor de belangrijkste valutaparen.</div>
+            <button class="btn btn-primary btn-lg" onclick="generateCurrencyAnalysis()">💱 Valutarisico Analyse Genereren</button>
+          </div>
+        </div>
+        <div id="currency-result" class="ai-result"></div>
+      </div>
+      <!-- END PAGE: VALUTARISICO -->
+
       </div>
       <!-- END PAGE CONTENT -->
 
@@ -1921,6 +1979,12 @@
 // 1. PORTFOLIO STORAGE
 // ------------------------------------------------------------
 const STORAGE_KEY = 'meridian-portfolio';
+
+// Exchange rates (EUR per 1 unit foreign currency, defaults)
+let exchangeRates = {
+  USD: 1.08, GBP: 0.86, JPY: 162.5, CHF: 0.96,
+  CAD: 1.47, AUD: 1.66, SEK: 11.2, NOK: 11.6, DKK: 7.46
+};
 function loadPortfolio() { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }
 function savePortfolio(data) { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
 
@@ -1928,12 +1992,16 @@ function savePortfolio(data) { localStorage.setItem(STORAGE_KEY, JSON.stringify(
 // 2. TAB SWITCHING
 // ------------------------------------------------------------
 function switchTab(tabName) {
-  // Remove active from all command-bar buttons, add to clicked one
-  // Hide all .page divs, show #page-{tabName}
+  // Update command bar tabs
   document.querySelectorAll('.command-bar button').forEach(b => b.classList.remove('active'));
-  document.querySelector(`.command-bar button[data-tab="${tabName}"]`).classList.add('active');
+  const tabBtn = document.querySelector(`.command-bar button[data-tab="${tabName}"]`);
+  if (tabBtn) tabBtn.classList.add('active');
+  // Update sidebar nav items
+  document.querySelectorAll('.sidebar .nav-item').forEach(n => n.classList.remove('active'));
+  // Update pages
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-  document.getElementById('page-' + tabName).classList.add('active');
+  const page = document.getElementById('page-' + tabName);
+  if (page) page.classList.add('active');
 }
 
 // ------------------------------------------------------------
@@ -2049,6 +2117,19 @@ async function fetchMarketData() {
   }
 }
 
+// Update refresh timestamp
+function updateMarketRefreshTime() {
+  const el = document.getElementById('market-refresh-time');
+  if (el) el.textContent = new Date().toLocaleTimeString('nl-NL', {hour:'2-digit', minute:'2-digit'});
+}
+
+// Wrap fetchMarketData to update timestamp
+const _origFetchMarketData = fetchMarketData;
+fetchMarketData = async function() {
+  await _origFetchMarketData();
+  updateMarketRefreshTime();
+};
+
 // Fetch market data every 2 minutes
 fetchMarketData();
 setInterval(fetchMarketData, 120000);
@@ -2074,7 +2155,8 @@ async function fetchNewsTicker() {
         if (line.includes('[POSITIEF]')) cls = 'positive';
         else if (line.includes('[NEGATIEF]')) cls = 'negative';
         const clean = line.replace(/\[(POSITIEF|NEGATIEF|NEUTRAAL)\]/g, '').trim();
-        html += `<span class="ticker-item ${cls}"> ● ${clean} &nbsp;&nbsp;&nbsp;</span>`;
+        const searchQuery = encodeURIComponent(clean);
+        html += `<span class="ticker-item ${cls}" onclick="window.open('https://www.google.com/search?q=${searchQuery}+beurs+nieuws','_blank')" style="cursor:pointer;" title="Klik om meer te lezen"> ● ${clean} &nbsp;&nbsp;&nbsp;</span>`;
       });
       tickerEl.innerHTML = html + html; // duplicate for seamless scroll
     }
@@ -2103,8 +2185,6 @@ function renderPortfolio() {
     const cost = parseFloat(pos.qty) * parseFloat(pos.buyPrice);
     const returnPct = ((parseFloat(pos.currentPrice) - parseFloat(pos.buyPrice)) / parseFloat(pos.buyPrice) * 100);
     const returnAbs = value - cost;
-    totalValue += value;
-    totalCost += cost;
 
     // Risk score (simple: based on type and return volatility)
     let risk = 50;
@@ -2115,18 +2195,36 @@ function renderPortfolio() {
 
     const riskColor = risk > 70 ? '#d13438' : risk > 40 ? '#ff8c00' : '#107c10';
 
+    // Currency conversion
+    const currency = (pos.currency || 'EUR').toUpperCase();
+    const isEur = currency === 'EUR';
+    const rate = isEur ? 1 : (1 / (exchangeRates[currency] || 1));
+    const valueEur = value * rate;
+    const costEur = cost * rate;
+    const returnAbsEur = valueEur - costEur;
+    const returnPctEur = costEur > 0 ? ((valueEur - costEur) / costEur * 100) : 0;
+    totalValue += valueEur;
+    totalCost += costEur;
+
+    const priceDisplay = isEur
+      ? `€${parseFloat(pos.currentPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}`
+      : `${currency} ${parseFloat(pos.currentPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}<br><small>€${(parseFloat(pos.currentPrice) * rate).toLocaleString('nl-NL', {minimumFractionDigits: 2})}</small>`;
+    const buyDisplay = isEur
+      ? `€${parseFloat(pos.buyPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}`
+      : `${currency} ${parseFloat(pos.buyPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}<br><small>€${(parseFloat(pos.buyPrice) * rate).toLocaleString('nl-NL', {minimumFractionDigits: 2})}</small>`;
+
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td><strong>${pos.name}</strong></td>
       <td>${pos.ticker}</td>
       <td><span class="type-badge">${pos.type || '-'}</span></td>
       <td>${parseFloat(pos.qty).toLocaleString('nl-NL')}</td>
-      <td>€${parseFloat(pos.buyPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
-      <td>€${parseFloat(pos.currentPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
-      <td>€${value.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
-      <td class="${returnPct >= 0 ? 'positive' : 'negative'}">
-        ${returnPct >= 0 ? '+' : ''}${returnPct.toFixed(2)}%
-        <br><small>${returnAbs >= 0 ? '+' : ''}€${returnAbs.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</small>
+      <td>${buyDisplay}</td>
+      <td>${priceDisplay}</td>
+      <td>€${valueEur.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
+      <td class="${returnPctEur >= 0 ? 'positive' : 'negative'}">
+        ${returnPctEur >= 0 ? '+' : ''}${returnPctEur.toFixed(2)}%
+        <br><small>${returnAbsEur >= 0 ? '+' : ''}€${returnAbsEur.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</small>
       </td>
       <td>
         <div class="risk-bar"><div class="risk-fill" style="width:${risk}%;background:${riskColor}"></div></div>
@@ -2491,6 +2589,148 @@ async function generateESGReport() {
   } catch (e) {
     resultDiv.innerHTML = '';
     showError('Fout bij genereren ESG-rapport: ' + e.message);
+  }
+}
+
+async function fetchExchangeRates() {
+  const pairs = [
+    { ticker: 'EURUSD=X', currency: 'USD' },
+    { ticker: 'EURGBP=X', currency: 'GBP' },
+    { ticker: 'EURJPY=X', currency: 'JPY' },
+    { ticker: 'EURCHF=X', currency: 'CHF' },
+    { ticker: 'EURCAD=X', currency: 'CAD' },
+    { ticker: 'EURAUD=X', currency: 'AUD' },
+    { ticker: 'EURSEK=X', currency: 'SEK' },
+    { ticker: 'EURNOK=X', currency: 'NOK' },
+    { ticker: 'EURDKK=X', currency: 'DKK' }
+  ];
+  await Promise.allSettled(pairs.map(async ({ ticker, currency }) => {
+    try {
+      const url = `https://corsproxy.io/?https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?range=1d&interval=1m`;
+      const resp = await fetch(url);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const meta = data.chart.result[0].meta;
+      if (meta.regularMarketPrice > 0) {
+        exchangeRates[currency] = meta.regularMarketPrice;
+      }
+    } catch (e) { console.warn('Wisselkoers fout ' + currency + ':', e); }
+  }));
+  console.log('Wisselkoersen bijgewerkt:', exchangeRates);
+}
+
+// ============ REALTIME PORTFOLIO PRICES ============
+async function updatePortfolioPrices() {
+  try {
+    await fetchExchangeRates();
+    const portfolio = loadPortfolio();
+    if (!portfolio || portfolio.length === 0) return;
+    let updated = false;
+    await Promise.allSettled(portfolio.map(async (pos) => {
+      if (!pos.ticker) return;
+      try {
+        const url = `https://corsproxy.io/?https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(pos.ticker)}?range=1d&interval=1m`;
+        const resp = await fetch(url);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const meta = data.chart.result[0].meta;
+        if (meta.regularMarketPrice > 0) {
+          pos.currentPrice = meta.regularMarketPrice;
+          updated = true;
+        }
+      } catch (e) { console.warn('Prijs update fout ' + pos.ticker + ':', e); }
+    }));
+    if (updated) {
+      savePortfolio(portfolio);
+      renderPortfolio();
+    }
+  } catch (e) { console.error('updatePortfolioPrices fout:', e); }
+}
+
+// Run price updates every 2 minutes
+setTimeout(updatePortfolioPrices, 3000);
+setInterval(updatePortfolioPrices, 120000);
+
+// ============ DEGIRO KERNSELECTIE ADVIES ============
+async function generateDegiroAdvice() {
+  const amount = parseFloat(document.getElementById('degiro-amount').value);
+  const goalSelect = document.getElementById('degiro-goal');
+  const goalText = goalSelect.options[goalSelect.selectedIndex].text;
+  const notes = document.getElementById('degiro-notes').value.trim();
+  if (!amount || amount <= 0) { showError('Voer een geldig bedrag in.'); return; }
+  const resultDiv = document.getElementById('degiro-result');
+  resultDiv.innerHTML = '<div class="loading-spinner"></div> AI analyseert wereldnieuws en marktsentiment...';
+  try {
+    const text = await callClaudeWithSearch([{
+      role: 'user',
+      content: `Je bent een ervaren Nederlandse beleggingsadviseur gespecialiseerd in ETF-beleggen via DEGIRO.
+
+Een belegger wil €${amount.toFixed(2)} inleggen met als doel: ${goalText}.${notes ? '\nAanvullende wensen: ' + notes : ''}
+
+Gebruik je zoekfunctie om het ALLERLAATSTE wereldnieuws, actueel marktsentiment en economische ontwikkelingen op te halen. Zoek ook naar de actuele DEGIRO Kernselectie ETF-lijst.
+
+Geef een concreet aankoopadvies:
+
+1. **Actueel Marktoverzicht** – Belangrijkste nieuwsontwikkelingen en impact op markten
+2. **Aanbevolen DEGIRO Kernselectie ETFs** – 3 tot 5 ETFs (commissievrij bij DEGIRO). Per ETF: naam, ticker, allocatie % en exact bedrag (totaal = €${amount.toFixed(2)}), waarom het past bij het doel, risicoprofiel
+3. **Marktsentiment & Timing** – Is dit een goed instapmoment?
+4. **Diversificatie-analyse** – Geografische en sectorale spreiding
+5. **Conclusie & Actiepunten** – Concrete stappen
+
+Antwoord in het Nederlands. Wees specifiek met bedragen. Dit is informatief advies, geen persoonlijk beleggingsadvies.`
+    }]);
+    resultDiv.innerHTML = '<h3>🏦 DEGIRO Kernselectie Advies</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+  } catch (e) {
+    resultDiv.innerHTML = '';
+    showError('Fout bij genereren DEGIRO advies: ' + e.message);
+  }
+}
+
+// ============ VALUTARISICO ANALYSE ============
+async function generateCurrencyAnalysis() {
+  const portfolio = loadPortfolio();
+  if (portfolio.length === 0) { showError('Voeg eerst posities toe aan uw portfolio.'); return; }
+  const resultDiv = document.getElementById('currency-result');
+  resultDiv.innerHTML = '<div class="loading-spinner"></div> Valutarisico wordt geanalyseerd...';
+  try {
+    const currencyMap = {};
+    let totalValueEur = 0;
+    const lines = portfolio.map(p => {
+      const currency = (p.currency || 'EUR').toUpperCase();
+      const val = parseFloat(p.qty) * parseFloat(p.currentPrice);
+      const rate = currency === 'EUR' ? 1 : (1 / (exchangeRates[currency] || 1));
+      const valEur = val * rate;
+      currencyMap[currency] = (currencyMap[currency] || 0) + valEur;
+      totalValueEur += valEur;
+      return `- ${p.name} (${p.ticker}): ${p.qty} stuks, valuta: ${currency}, waarde: €${valEur.toFixed(2)}`;
+    });
+    const currencyLines = Object.entries(currencyMap).map(([c, v]) =>
+      `- ${c}: €${v.toFixed(2)} (${(v/totalValueEur*100).toFixed(1)}%)`
+    );
+    const text = await callClaudeWithSearch([{
+      role: 'user',
+      content: `Je bent een Nederlandstalige valutarisico-analist.
+
+Portfolio (totaal €${totalValueEur.toFixed(2)}):
+${lines.join('\n')}
+
+Valuta-exposure:
+${currencyLines.join('\n')}
+
+Analyseer:
+1. **Valuta-exposure overzicht** per munt met percentages
+2. **Wisselkoersrisico** – impact bij EUR-stijging van 5% en 10% per vreemde valuta
+3. **Actuele valutamarkt** – trends EUR/USD, EUR/GBP, EUR/JPY + verwachtingen
+4. **Centrale bank beleid** – ECB, Fed, BoE, BoJ impact
+5. **Hedging aanbevelingen** – valutagedekte ETFs, opties etc.
+6. **Conclusie & actiepunten**
+
+Gebruik actuele wisselkoersen en marktdata. Schrijf in het Nederlands.`
+    }]);
+    resultDiv.innerHTML = '<h3>💱 Valutarisico Analyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+  } catch (e) {
+    resultDiv.innerHTML = '';
+    showError('Fout bij valutarisico-analyse: ' + e.message);
   }
 }
 
