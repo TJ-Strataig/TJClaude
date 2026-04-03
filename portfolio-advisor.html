@@ -1541,6 +1541,8 @@
     <button class="tab-btn" data-tab="esg" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🌱</span> Duurzaamheid</button>
     <button class="tab-btn" data-tab="degiro" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🏦</span> DEGIRO Kernselectie</button>
     <button class="tab-btn" data-tab="currency" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">💱</span> Valutarisico</button>
+    <button class="tab-btn" data-tab="savings" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🏦</span> Spaarrekeningen</button>
+    <button class="tab-btn" data-tab="wealth" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">💎</span> Vermogen</button>
   </div>
 
   <!-- MAIN CONTAINER -->
@@ -1562,6 +1564,11 @@
           <div class="nav-item" onclick="switchTab('currency')"><span class="nav-icon">💱</span> Valutarisico</div>
           <div class="nav-item" onclick="switchTab('advice')"><span class="nav-icon">🤖</span> AI Advies</div>
           <div class="nav-item" onclick="switchTab('degiro')"><span class="nav-icon">🏦</span> DEGIRO Kernselectie</div>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-header">VERMOGEN</div>
+          <div class="nav-item" onclick="switchTab('savings')"><span class="nav-icon">🏦</span> Spaarrekeningen</div>
+          <div class="nav-item" onclick="switchTab('wealth')"><span class="nav-icon">💎</span> Totaaloverzicht</div>
         </div>
         <div class="nav-group">
           <div class="nav-group-header">INSTELLINGEN</div>
@@ -1794,14 +1801,29 @@
         <div id="add-form" class="card" style="display:none;">
           <div class="card-header"><span class="card-title">📝 Positie details</span></div>
           <div class="card-body">
-            <div class="two-col-grid">
+            <div class="three-col-grid">
               <div class="form-group">
                 <label class="form-label required" for="add-qty">Aantal</label>
                 <input type="number" id="add-qty" class="form-control" placeholder="bijv. 10" min="0" step="0.0001">
               </div>
               <div class="form-group">
-                <label class="form-label required" for="add-price">Aankoopprijs (€)</label>
+                <label class="form-label required" for="add-price">Aankoopprijs</label>
                 <input type="number" id="add-price" class="form-control" placeholder="Huidige prijs" min="0" step="0.01">
+              </div>
+              <div class="form-group">
+                <label class="form-label required" for="add-currency">Valuta</label>
+                <select id="add-currency" class="form-control">
+                  <option value="EUR">EUR — Euro</option>
+                  <option value="USD">USD — US Dollar</option>
+                  <option value="GBP">GBP — Brits Pond</option>
+                  <option value="CHF">CHF — Zwitserse Frank</option>
+                  <option value="JPY">JPY — Japanse Yen</option>
+                  <option value="CAD">CAD — Canadese Dollar</option>
+                  <option value="AUD">AUD — Australische Dollar</option>
+                  <option value="SEK">SEK — Zweedse Kroon</option>
+                  <option value="NOK">NOK — Noorse Kroon</option>
+                  <option value="DKK">DKK — Deense Kroon</option>
+                </select>
               </div>
             </div>
             <div class="two-col-grid">
@@ -1943,6 +1965,148 @@
       </div>
       <!-- END PAGE: VALUTARISICO -->
 
+      <!-- PAGE: SPAARREKENINGEN -->
+      <div id="page-savings" class="page">
+        <div class="page-header">
+          <div class="page-title">Spaarrekeningen</div>
+          <div class="page-subtitle">Beheer uw spaarrekeningen en bekijk verwacht rendement</div>
+        </div>
+
+        <div class="kpi-grid" style="grid-template-columns: repeat(2, 1fr);">
+          <div class="kpi-card">
+            <span class="kpi-card-icon">🏦</span>
+            <div class="kpi-card-label">Totaal Spaargeld</div>
+            <div class="kpi-card-value" id="savings-total">€0,00</div>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card-icon">📈</span>
+            <div class="kpi-card-label">Verwacht Rendement / Jaar</div>
+            <div class="kpi-card-value positive" id="savings-total-return">+€0,00</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span class="card-title">➕ Spaarrekening Toevoegen</span></div>
+          <div class="card-body">
+            <div class="three-col-grid">
+              <div class="form-group">
+                <label class="form-label required" for="savings-bank">Bank</label>
+                <input type="text" id="savings-bank" class="form-control" placeholder="bijv. ING, Raisin, Openbank">
+              </div>
+              <div class="form-group">
+                <label class="form-label required" for="savings-name">Naam rekening</label>
+                <input type="text" id="savings-name" class="form-control" placeholder="bijv. Spaarrekening, Deposito">
+              </div>
+              <div class="form-group">
+                <label class="form-label required" for="savings-balance">Saldo (€)</label>
+                <input type="number" id="savings-balance" class="form-control" placeholder="bijv. 25000" min="0" step="0.01">
+              </div>
+            </div>
+            <div class="two-col-grid">
+              <div class="form-group">
+                <label class="form-label required" for="savings-rate">Spaarrente (%)</label>
+                <input type="number" id="savings-rate" class="form-control" placeholder="bijv. 2.75" min="0" max="100" step="0.01">
+              </div>
+              <div class="form-group">
+                <label class="form-label required" for="savings-payout">Rente-uitkering</label>
+                <select id="savings-payout" class="form-control">
+                  <option value="maandelijks">Maandelijks</option>
+                  <option value="kwartaal">Per kwartaal</option>
+                  <option value="halfjaar">Halfjaarlijks</option>
+                  <option value="jaar">Jaarlijks</option>
+                </select>
+              </div>
+            </div>
+            <button class="btn btn-primary" onclick="addSavingsAccount()">➕ Spaarrekening Toevoegen</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span class="card-title">📋 Uw Spaarrekeningen</span></div>
+          <div class="card-body" style="padding:0;">
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Bank</th>
+                    <th>Rekening</th>
+                    <th>Saldo</th>
+                    <th>Rente</th>
+                    <th>Uitkering</th>
+                    <th>Rendement/jaar</th>
+                    <th>Samengesteld/jaar</th>
+                    <th>Actie</th>
+                  </tr>
+                </thead>
+                <tbody id="savings-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- END PAGE: SPAARREKENINGEN -->
+
+      <!-- PAGE: VERMOGENSOVERZICHT -->
+      <div id="page-wealth" class="page">
+        <div class="page-header">
+          <div class="page-title">Totaal Vermogensoverzicht</div>
+          <div class="page-subtitle">Compleet overzicht van uw beleggingen en spaargeld</div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card" style="border-left: 4px solid var(--primary);">
+            <span class="kpi-card-icon">💎</span>
+            <div class="kpi-card-label">Totaal Vermogen</div>
+            <div class="kpi-card-value" id="wealth-total">€0,00</div>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card-icon">📊</span>
+            <div class="kpi-card-label">Beleggingen</div>
+            <div class="kpi-card-value" id="wealth-investments">€0,00</div>
+            <div class="kpi-card-sub" id="wealth-investments-pct">0%</div>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card-icon">🏦</span>
+            <div class="kpi-card-label">Spaargeld</div>
+            <div class="kpi-card-value" id="wealth-savings">€0,00</div>
+            <div class="kpi-card-sub" id="wealth-savings-pct">0%</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span class="card-title">📊 Verdeling per Categorie</span></div>
+          <div class="card-body">
+            <div class="three-col-grid">
+              <div>
+                <div class="kpi-card-label">Aandelen</div>
+                <div style="font-size:18px;font-weight:700;" id="wealth-stocks">€0,00</div>
+              </div>
+              <div>
+                <div class="kpi-card-label">ETFs</div>
+                <div style="font-size:18px;font-weight:700;" id="wealth-etfs">€0,00</div>
+              </div>
+              <div>
+                <div class="kpi-card-label">Crypto</div>
+                <div style="font-size:18px;font-weight:700;" id="wealth-crypto">€0,00</div>
+              </div>
+              <div>
+                <div class="kpi-card-label">Obligaties</div>
+                <div style="font-size:18px;font-weight:700;" id="wealth-bonds">€0,00</div>
+              </div>
+              <div>
+                <div class="kpi-card-label">Overig</div>
+                <div style="font-size:18px;font-weight:700;" id="wealth-other">€0,00</div>
+              </div>
+              <div>
+                <div class="kpi-card-label">Spaargeld</div>
+                <div style="font-size:18px;font-weight:700;" id="wealth-savings-cat">€0,00</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- END PAGE: VERMOGENSOVERZICHT -->
+
       </div>
       <!-- END PAGE CONTENT -->
 
@@ -2021,6 +2185,24 @@ const API_URL = '/api/claude';  // Will be proxied
 const MODEL = 'claude-sonnet-4-20250514';
 const MAX_TOKENS = 4096;
 
+// CORS proxy with fallback
+async function fetchWithProxy(yahooUrl) {
+  const proxies = [
+    (u) => 'https://corsproxy.io/?' + u,
+    (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u)
+  ];
+  for (const proxy of proxies) {
+    try {
+      const resp = await fetch(proxy(yahooUrl));
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.chart && data.chart.result) return data;
+      }
+    } catch (e) { continue; }
+  }
+  throw new Error('Alle proxies gefaald');
+}
+
 async function callClaude(messages, tools = null) {
   const body = {
     model: MODEL,
@@ -2078,10 +2260,8 @@ async function fetchMarketData() {
 
   for (const item of symbols) {
     try {
-      const url = `https://corsproxy.io/?https://query1.finance.yahoo.com/v8/finance/chart/${item.symbol}?range=1d&interval=1m`;
-      const resp = await fetch(url);
-      if (!resp.ok) throw new Error('Fetch failed');
-      const data = await resp.json();
+      const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${item.symbol}?range=1d&interval=1m`;
+      const data = await fetchWithProxy(yahooUrl);
       const meta = data.chart.result[0].meta;
       const price = meta.regularMarketPrice;
       const prevClose = meta.chartPreviousClose || meta.previousClose;
@@ -2237,6 +2417,8 @@ function renderPortfolio() {
   }
   if (kpiCount) kpiCount.querySelector('.kpi-card-value').textContent = portfolio.length;
   if (kpiDay) kpiDay.querySelector('.kpi-card-value').textContent = '—'; // placeholder, would need intraday data
+  // Update wealth overview when portfolio changes
+  if (typeof renderWealthOverview === 'function') renderWealthOverview();
 }
 
 function removePosition(index) {
@@ -2393,6 +2575,9 @@ function selectInstrumentResult(r) {
   document.getElementById('add-price').value = parseFloat(r.currentPrice).toFixed(2);
   document.getElementById('add-qty').value = '';
   document.getElementById('add-date').value = new Date().toISOString().split('T')[0];
+  // Set currency dropdown to match instrument
+  var currSel = document.getElementById('add-currency');
+  if (currSel && r.currency) { currSel.value = r.currency.toUpperCase(); }
   document.getElementById('add-notes').value = '';
   updateAddPreview();
 }
@@ -2423,7 +2608,7 @@ function addPosition() {
   portfolio.push({
     name: selectedInstrument.name, ticker: selectedInstrument.ticker,
     isin: selectedInstrument.isin || '', exchange: selectedInstrument.exchange || '',
-    currency: selectedInstrument.currency || 'EUR', type: selectedInstrument.type || '',
+    currency: document.getElementById('add-currency').value || selectedInstrument.currency || 'EUR', type: selectedInstrument.type || '',
     qty: qty, buyPrice: buyPrice, currentPrice: parseFloat(selectedInstrument.currentPrice),
     date: document.getElementById('add-date').value || new Date().toISOString().split('T')[0],
     esg: '', notes: document.getElementById('add-notes').value || ''
@@ -2483,7 +2668,7 @@ async function handleScreenshot(file) {
       role: 'user',
       content: [
         { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
-        { type: 'text', text: 'Analyseer deze broker-screenshot (DEGIRO, Flatex, Saxo, IBKR of andere). Herken alle beleggingsposities. Let op Europese getalnotatie (komma als decimaal, punt als duizendtallen). Geef het resultaat als JSON array. Elk object moet bevatten: name (instrumentnaam), ticker (symbool indien zichtbaar, anders ""), type (Aandeel/ETF/Crypto/Obligatie/Fonds), qty (aantal als nummer), buyPrice (gemiddelde aankoopprijs als nummer, 0 als onbekend), currentPrice (huidige koers als nummer). Antwoord ALLEEN met de JSON array.' }
+        { type: 'text', text: 'Analyseer deze broker-screenshot (DEGIRO, Flatex, Saxo, IBKR of andere). Herken alle beleggingsposities. Let op Europese getalnotatie (komma als decimaal, punt als duizendtallen). Geef het resultaat als JSON array. Elk object moet bevatten: name (instrumentnaam), ticker (symbool indien zichtbaar, anders ""), type (Aandeel/ETF/Crypto/Obligatie/Fonds), qty (aantal als nummer), buyPrice (gemiddelde aankoopprijs als nummer, 0 als onbekend), currentPrice (huidige koers als nummer), currency (valuta van de belegging: EUR, USD, GBP, etc. - detecteer dit uit de screenshot of bepaal het op basis van de beurs/instrument). Antwoord ALLEEN met de JSON array.' }
       ]
     }]);
     var positions = [];
@@ -2493,12 +2678,14 @@ async function handleScreenshot(file) {
     statusDiv.innerHTML = '<p>✅ ' + positions.length + ' positie(s) herkend. Controleer en pas aan:</p>';
     var resultsDiv = document.getElementById('import-results');
     resultsDiv.style.display = 'block';
-    var html = '<table class="import-table"><thead><tr><th><input type="checkbox" id="import-select-all" onchange="toggleImportAll(this)" checked></th><th>Naam</th><th>Ticker</th><th>Type</th><th>Aantal</th><th>Aankoopprijs</th><th>Huidige Prijs</th></tr></thead><tbody>';
+    var html = '<table class="import-table"><thead><tr><th><input type="checkbox" id="import-select-all" onchange="toggleImportAll(this)" checked></th><th>Naam</th><th>Ticker</th><th>Type</th><th>Valuta</th><th>Aantal</th><th>Aankoopprijs</th><th>Huidige Prijs</th></tr></thead><tbody>';
     positions.forEach(function(p, i) {
       html += '<tr><td><input type="checkbox" class="import-check" data-idx="' + i + '" checked></td>';
       html += '<td><input type="text" value="' + (p.name || '') + '" class="import-field" data-idx="' + i + '" data-field="name"></td>';
       html += '<td><input type="text" value="' + (p.ticker || '') + '" class="import-field" data-idx="' + i + '" data-field="ticker"></td>';
       html += '<td><select class="import-field" data-idx="' + i + '" data-field="type"><option' + (p.type === 'Aandeel' ? ' selected' : '') + '>Aandeel</option><option' + (p.type === 'ETF' ? ' selected' : '') + '>ETF</option><option' + (p.type === 'Crypto' ? ' selected' : '') + '>Crypto</option><option' + (p.type === 'Obligatie' ? ' selected' : '') + '>Obligatie</option><option' + (p.type === 'Fonds' ? ' selected' : '') + '>Fonds</option></select></td>';
+      var cur = (p.currency || 'EUR').toUpperCase();
+      html += '<td><select class="import-field" data-idx="' + i + '" data-field="currency"><option' + (cur === 'EUR' ? ' selected' : '') + '>EUR</option><option' + (cur === 'USD' ? ' selected' : '') + '>USD</option><option' + (cur === 'GBP' ? ' selected' : '') + '>GBP</option><option' + (cur === 'CHF' ? ' selected' : '') + '>CHF</option><option' + (cur === 'JPY' ? ' selected' : '') + '>JPY</option><option' + (cur === 'CAD' ? ' selected' : '') + '>CAD</option><option' + (cur === 'AUD' ? ' selected' : '') + '>AUD</option><option' + (cur === 'SEK' ? ' selected' : '') + '>SEK</option><option' + (cur === 'NOK' ? ' selected' : '') + '>NOK</option><option' + (cur === 'DKK' ? ' selected' : '') + '>DKK</option></select></td>';
       html += '<td><input type="number" value="' + (parseFloat(p.qty) || 0) + '" class="import-field" data-idx="' + i + '" data-field="qty" step="any"></td>';
       html += '<td><input type="number" value="' + (parseFloat(p.buyPrice) || 0) + '" class="import-field" data-idx="' + i + '" data-field="buyPrice" step="0.01"></td>';
       html += '<td><input type="number" value="' + (parseFloat(p.currentPrice) || 0) + '" class="import-field" data-idx="' + i + '" data-field="currentPrice" step="0.01"></td></tr>';
@@ -2527,7 +2714,7 @@ function importSelectedPositions() {
     fields.forEach(function(f) { pos[f.dataset.field] = f.value; });
     portfolio.push({
       name: pos.name || 'Onbekend', ticker: pos.ticker || '', isin: '', exchange: '',
-      currency: 'EUR', type: pos.type || 'Aandeel', qty: parseFloat(pos.qty) || 0,
+      currency: pos.currency || 'EUR', type: pos.type || 'Aandeel', qty: parseFloat(pos.qty) || 0,
       buyPrice: parseFloat(pos.buyPrice) || 0, currentPrice: parseFloat(pos.currentPrice) || 0,
       date: new Date().toISOString().split('T')[0], esg: '', notes: 'Geïmporteerd via screenshot'
     });
@@ -2593,10 +2780,8 @@ async function fetchExchangeRates() {
   ];
   await Promise.allSettled(pairs.map(async ({ ticker, currency }) => {
     try {
-      const url = `https://corsproxy.io/?https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?range=1d&interval=1m`;
-      const resp = await fetch(url);
-      if (!resp.ok) return;
-      const data = await resp.json();
+      const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?range=1d&interval=1m`;
+      const data = await fetchWithProxy(yahooUrl);
       const meta = data.chart.result[0].meta;
       if (meta.regularMarketPrice > 0) {
         exchangeRates[currency] = meta.regularMarketPrice;
@@ -2616,10 +2801,8 @@ async function updatePortfolioPrices() {
     await Promise.allSettled(portfolio.map(async (pos) => {
       if (!pos.ticker) return;
       try {
-        const url = `https://corsproxy.io/?https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(pos.ticker)}?range=1d&interval=1m`;
-        const resp = await fetch(url);
-        if (!resp.ok) return;
-        const data = await resp.json();
+        const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(pos.ticker)}?range=1d&interval=1m`;
+        const data = await fetchWithProxy(yahooUrl);
         const meta = data.chart.result[0].meta;
         if (meta.regularMarketPrice > 0) {
           pos.currentPrice = meta.regularMarketPrice;
@@ -2721,10 +2904,121 @@ Gebruik actuele wisselkoersen en marktdata. Schrijf in het Nederlands.`
   }
 }
 
+// ============ SPAARREKENINGEN ============
+const SAVINGS_KEY = 'meridian-savings';
+function loadSavings() { return JSON.parse(localStorage.getItem(SAVINGS_KEY) || '[]'); }
+function saveSavings(data) { localStorage.setItem(SAVINGS_KEY, JSON.stringify(data)); }
+
+function addSavingsAccount() {
+  const bank = document.getElementById('savings-bank').value.trim();
+  const name = document.getElementById('savings-name').value.trim();
+  const balance = parseFloat(document.getElementById('savings-balance').value);
+  const rate = parseFloat(document.getElementById('savings-rate').value);
+  const payout = document.getElementById('savings-payout').value;
+  if (!bank) { showError('Vul de banknaam in.'); return; }
+  if (!name) { showError('Vul een naam voor de rekening in.'); return; }
+  if (!balance || balance < 0) { showError('Vul een geldig saldo in.'); return; }
+  if (isNaN(rate) || rate < 0) { showError('Vul een geldige rente in.'); return; }
+  const savings = loadSavings();
+  savings.push({ id: Date.now(), bank, name, balance, rate, payout, dateAdded: new Date().toISOString().split('T')[0] });
+  saveSavings(savings);
+  document.getElementById('savings-bank').value = '';
+  document.getElementById('savings-name').value = '';
+  document.getElementById('savings-balance').value = '';
+  document.getElementById('savings-rate').value = '';
+  document.getElementById('savings-payout').value = 'maandelijks';
+  renderSavings();
+  renderWealthOverview();
+}
+
+function removeSavingsAccount(id) {
+  if (!confirm('Weet u zeker dat u deze spaarrekening wilt verwijderen?')) return;
+  const savings = loadSavings();
+  const idx = savings.findIndex(s => s.id === id);
+  if (idx !== -1) savings.splice(idx, 1);
+  saveSavings(savings);
+  renderSavings();
+  renderWealthOverview();
+}
+
+function renderSavings() {
+  const savings = loadSavings();
+  const tbody = document.getElementById('savings-body');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+  let totalSavings = 0;
+  const payoutLabels = { 'maandelijks': 'Maandelijks', 'kwartaal': 'Per kwartaal', 'halfjaar': 'Halfjaarlijks', 'jaar': 'Jaarlijks' };
+  const payoutsPerYear = { 'maandelijks': 12, 'kwartaal': 4, 'halfjaar': 2, 'jaar': 1 };
+  savings.forEach(s => {
+    totalSavings += s.balance;
+    const annualReturn = s.balance * (s.rate / 100);
+    const n = payoutsPerYear[s.payout] || 1;
+    const compoundReturn = s.balance * Math.pow(1 + (s.rate / 100) / n, n) - s.balance;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${s.bank}</strong></td>
+      <td>${s.name}</td>
+      <td>€${s.balance.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
+      <td>${s.rate.toLocaleString('nl-NL', {minimumFractionDigits: 2})}%</td>
+      <td>${payoutLabels[s.payout] || s.payout}</td>
+      <td class="positive">+€${annualReturn.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
+      <td class="positive">+€${compoundReturn.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
+      <td><button class="btn-delete" onclick="removeSavingsAccount(${s.id})">🗑️</button></td>`;
+    tbody.appendChild(tr);
+  });
+  const totalEl = document.getElementById('savings-total');
+  if (totalEl) totalEl.textContent = '€' + totalSavings.toLocaleString('nl-NL', {minimumFractionDigits: 2});
+  const totalReturnEl = document.getElementById('savings-total-return');
+  if (totalReturnEl) {
+    const totalReturn = savings.reduce((sum, s) => sum + s.balance * (s.rate / 100), 0);
+    totalReturnEl.textContent = '+€' + totalReturn.toLocaleString('nl-NL', {minimumFractionDigits: 2});
+  }
+}
+
+// ============ VERMOGENSOVERZICHT ============
+function renderWealthOverview() {
+  const portfolio = loadPortfolio();
+  let investmentValue = 0;
+  let stockValue = 0, etfValue = 0, cryptoValue = 0, bondValue = 0, otherInvValue = 0;
+  portfolio.forEach(p => {
+    const val = parseFloat(p.qty) * parseFloat(p.currentPrice);
+    const currency = (p.currency || 'EUR').toUpperCase();
+    const rate = currency === 'EUR' ? 1 : (1 / (exchangeRates[currency] || 1));
+    const valEur = val * rate;
+    investmentValue += valEur;
+    const type = (p.type || '').toLowerCase();
+    if (type === 'aandeel') stockValue += valEur;
+    else if (type === 'etf') etfValue += valEur;
+    else if (type === 'crypto') cryptoValue += valEur;
+    else if (type === 'obligatie') bondValue += valEur;
+    else otherInvValue += valEur;
+  });
+  const savings = loadSavings();
+  const savingsValue = savings.reduce((sum, s) => sum + s.balance, 0);
+  const totalWealth = investmentValue + savingsValue;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = '€' + v.toLocaleString('nl-NL', {minimumFractionDigits: 2}); };
+  set('wealth-total', totalWealth);
+  set('wealth-investments', investmentValue);
+  set('wealth-savings', savingsValue);
+  set('wealth-stocks', stockValue);
+  set('wealth-etfs', etfValue);
+  set('wealth-crypto', cryptoValue);
+  set('wealth-bonds', bondValue);
+  set('wealth-other', otherInvValue);
+  set('wealth-savings-cat', savingsValue);
+  if (totalWealth > 0) {
+    const setPct = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = (v / totalWealth * 100).toFixed(1) + '%'; };
+    setPct('wealth-investments-pct', investmentValue);
+    setPct('wealth-savings-pct', savingsValue);
+  }
+}
+
 // ============ ADDITIONAL INIT ============
 document.addEventListener('DOMContentLoaded', function() {
   initSearch();
   initUpload();
+  renderSavings();
+  renderWealthOverview();
   var qtyInput = document.getElementById('add-qty');
   var priceInput = document.getElementById('add-price');
   if (qtyInput) qtyInput.addEventListener('input', updateAddPreview);
