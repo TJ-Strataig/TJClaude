@@ -1679,8 +1679,44 @@
           </div>
         </div>
 
-        <div class="button-row">
+        <div class="button-row" style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary btn-lg" onclick="generatePortfolioAnalysis()">🤖 AI Portfolio Analyse Genereren</button>
+          <button class="btn btn-danger" onclick="showDeleteModal()">🗑️ Portfolio Verwijderen</button>
+        </div>
+
+        <!-- DELETE MODAL -->
+        <div id="delete-modal" class="modal-overlay" style="display:none;">
+          <div class="modal-content">
+            <button class="modal-close" onclick="document.getElementById('delete-modal').style.display='none'">&times;</button>
+            <h2 style="margin-bottom:16px;">Portfolio Verwijderen</h2>
+            <p style="margin-bottom:16px;color:var(--gray-600);">Kies wat u wilt verwijderen. Selecteer één of meerdere opties:</p>
+            <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
+                <input type="checkbox" id="del-all" style="width:18px;height:18px;accent-color:#d13438;" onchange="toggleDeleteAll(this)">
+                <div><strong>Alles verwijderen</strong><br><small style="color:var(--gray-400);">Alle beleggingen en spaarrekeningen</small></div>
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
+                <input type="checkbox" id="del-degiro" class="del-item" style="width:18px;height:18px;accent-color:#d13438;">
+                <div><strong>DEGIRO posities</strong><br><small style="color:var(--gray-400);">Alle via DEGIRO screenshot geïmporteerde posities</small></div>
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
+                <input type="checkbox" id="del-manual" class="del-item" style="width:18px;height:18px;accent-color:#d13438;">
+                <div><strong>Handmatige posities</strong><br><small style="color:var(--gray-400);">Alle handmatig toegevoegde beleggingen</small></div>
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
+                <input type="checkbox" id="del-other" class="del-item" style="width:18px;height:18px;accent-color:#d13438;">
+                <div><strong>Overige broker-imports</strong><br><small style="color:var(--gray-400);">Alle via andere brokers geïmporteerde posities</small></div>
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
+                <input type="checkbox" id="del-savings" class="del-item" style="width:18px;height:18px;accent-color:#d13438;">
+                <div><strong>Spaarrekeningen</strong><br><small style="color:var(--gray-400);">Alle spaarrekeningen verwijderen</small></div>
+              </label>
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              <button class="btn btn-secondary" onclick="document.getElementById('delete-modal').style.display='none'">Annuleren</button>
+              <button class="btn btn-danger" onclick="executeDelete()">🗑️ Verwijderen</button>
+            </div>
+          </div>
         </div>
 
         <div id="portfolio-analysis-result" class="ai-result"></div>
@@ -2951,6 +2987,70 @@ Gebruik actuele wisselkoersen en marktdata. Schrijf in het Nederlands.`
     resultDiv.innerHTML = '';
     showError('Fout bij valutarisico-analyse: ' + e.message);
   }
+}
+
+// ============ PORTFOLIO VERWIJDEREN ============
+function showDeleteModal() {
+  // Reset checkboxes
+  document.getElementById('del-all').checked = false;
+  document.querySelectorAll('.del-item').forEach(function(c) { c.checked = false; c.disabled = false; });
+  document.getElementById('delete-modal').style.display = 'flex';
+}
+
+function toggleDeleteAll(cb) {
+  document.querySelectorAll('.del-item').forEach(function(c) {
+    c.checked = cb.checked;
+    c.disabled = cb.checked;
+  });
+}
+
+function executeDelete() {
+  var delAll = document.getElementById('del-all').checked;
+  var delDegiro = document.getElementById('del-degiro').checked;
+  var delManual = document.getElementById('del-manual').checked;
+  var delOther = document.getElementById('del-other').checked;
+  var delSavings = document.getElementById('del-savings').checked;
+
+  if (!delAll && !delDegiro && !delManual && !delOther && !delSavings) {
+    showError('Selecteer minstens één optie om te verwijderen.');
+    return;
+  }
+
+  var parts = [];
+  if (delAll) parts.push('alles');
+  else {
+    if (delDegiro) parts.push('DEGIRO posities');
+    if (delManual) parts.push('handmatige posities');
+    if (delOther) parts.push('overige imports');
+    if (delSavings) parts.push('spaarrekeningen');
+  }
+
+  if (!confirm('Weet u zeker dat u ' + parts.join(', ') + ' wilt verwijderen? Dit kan niet ongedaan worden gemaakt.')) return;
+
+  if (delAll) {
+    savePortfolio([]);
+    saveSavings([]);
+  } else {
+    if (delDegiro || delManual || delOther) {
+      var portfolio = loadPortfolio();
+      portfolio = portfolio.filter(function(p) {
+        var src = p.source || 'manual';
+        if (delDegiro && src === 'degiro-import') return false;
+        if (delManual && (src === 'manual' || !p.source)) return false;
+        if (delOther && src === 'other-import') return false;
+        return true;
+      });
+      savePortfolio(portfolio);
+    }
+    if (delSavings) {
+      saveSavings([]);
+    }
+  }
+
+  document.getElementById('delete-modal').style.display = 'none';
+  renderPortfolio();
+  renderSavings();
+  renderWealthOverview();
 }
 
 // ============ SPAARREKENINGEN ============
