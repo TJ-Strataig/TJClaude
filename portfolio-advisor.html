@@ -56,8 +56,8 @@
        ANIMATIONS
     ============================================= */
     @keyframes ticker-scroll {
-      0%   { transform: translateX(100%); }
-      100% { transform: translateX(-100%); }
+      0%   { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
     }
 
     @keyframes pulse-dot {
@@ -403,10 +403,10 @@
       line-height: 32px;
     }
     .ticker-track {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       white-space: nowrap;
-      animation: ticker-scroll 45s linear infinite;
+      animation: ticker-scroll 60s linear infinite;
       padding-left: 50px;
       font-size: 12.5px;
       gap: 0;
@@ -1694,7 +1694,7 @@
 
       <!-- TICKER BAR -->
       <div id="news-ticker" class="ticker-bar">
-        <div class="ticker-track">
+        <div class="ticker-track" style="animation:none;">
           <span id="ticker-text">Klik 🔄 om nieuws te laden</span>
         </div>
         <button onclick="delete AI_CACHE['ticker'];fetchNewsTicker()" style="position:absolute;right:8px;top:4px;background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:12px;z-index:2;" title="Ververs nieuws">🔄</button>
@@ -2586,6 +2586,9 @@ async function fetchNewsTicker() {
         html += `<span class="ticker-item ${cls}" onclick="window.open('https://www.google.com/search?q=${searchQuery}+beurs+nieuws','_blank')" style="cursor:pointer;" title="Klik om meer te lezen"> ● ${clean} &nbsp;&nbsp;&nbsp;</span>`;
       });
       tickerEl.innerHTML = html + html; // duplicate for seamless scroll
+      // Start animation now that content is loaded
+      const track = tickerEl.closest('.ticker-track');
+      if (track) track.style.animation = 'ticker-scroll 60s linear infinite';
     }
   } catch (e) {
     console.warn('Nieuws ticker fout:', e);
