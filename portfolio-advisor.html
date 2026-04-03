@@ -1571,7 +1571,7 @@
       </div>
 
       <div class="sidebar-market">
-        <div class="sidebar-market-title">MARKTDATA <span id="market-refresh-time" style="float:right;font-weight:400;text-transform:none;letter-spacing:0;color:var(--gray-400);">--:--</span></div>
+        <div class="sidebar-market-title">MARKTDATA <span style="float:right;font-weight:400;text-transform:none;letter-spacing:0;color:#10b981;">● realtime</span></div>
         <div class="market-item">
           <span class="market-item-name">AEX</span>
           <span class="market-item-value" id="mkt-aex-price">--</span>
@@ -2117,22 +2117,9 @@ async function fetchMarketData() {
   }
 }
 
-// Update refresh timestamp
-function updateMarketRefreshTime() {
-  const el = document.getElementById('market-refresh-time');
-  if (el) el.textContent = new Date().toLocaleTimeString('nl-NL', {hour:'2-digit', minute:'2-digit'});
-}
-
-// Wrap fetchMarketData to update timestamp
-const _origFetchMarketData = fetchMarketData;
-fetchMarketData = async function() {
-  await _origFetchMarketData();
-  updateMarketRefreshTime();
-};
-
-// Fetch market data every 2 minutes
+// Fetch market data every 15 seconds (realtime)
 fetchMarketData();
-setInterval(fetchMarketData, 120000);
+setInterval(fetchMarketData, 15000);
 
 // ------------------------------------------------------------
 // 7. NEWS TICKER
@@ -2647,9 +2634,9 @@ async function updatePortfolioPrices() {
   } catch (e) { console.error('updatePortfolioPrices fout:', e); }
 }
 
-// Run price updates every 2 minutes
+// Run portfolio price updates every 30 seconds
 setTimeout(updatePortfolioPrices, 3000);
-setInterval(updatePortfolioPrices, 120000);
+setInterval(updatePortfolioPrices, 30000);
 
 // ============ DEGIRO KERNSELECTIE ADVIES ============
 async function generateDegiroAdvice() {
