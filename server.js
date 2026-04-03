@@ -5,8 +5,12 @@ const PORT = process.env.PORT || 3000;
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static('.'));
 
+app.get('/api/check-key', (req, res) => {
+  res.json({ hasEnvKey: !!process.env.ANTHROPIC_API_KEY });
+});
+
 app.post('/api/claude', async (req, res) => {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = req.headers['x-api-key'] || process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     return res.status(500).json({ error: 'ANTHROPIC_API_KEY niet ingesteld. Start de server met: ANTHROPIC_API_KEY=sk-ant-... node server.js' });
   }
