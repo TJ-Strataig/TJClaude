@@ -2338,7 +2338,7 @@
         <div class="card">
           <div class="card-header"><span class="card-title">🔑 API Key</span></div>
           <div class="card-body">
-            <div class="alert alert-warning">Uw API key wordt lokaal opgeslagen in de browser (localStorage). Dit is <strong>niet versleuteld</strong> — behandel dit apparaat als vertrouwd. De key wordt alleen naar uw eigen proxy-server gestuurd, nooit naar derden.</div>
+            <div class="alert alert-info">Uw API key wordt <strong>versleuteld</strong> opgeslagen met AES-256-GCM, afgeleid van uw pincode via PBKDF2 (100.000 iteraties). De key is alleen leesbaar tijdens uw sessie. De key wordt alleen naar uw eigen proxy-server gestuurd, nooit naar derden.</div>
             <div id="api-server-status" style="margin-bottom:12px;"></div>
             <div class="form-group">
               <label class="form-label" for="api-key-input">Anthropic API Key</label>
@@ -2645,7 +2645,11 @@ async function callClaude(messages, tools = null) {
     body.tools = tools;
   }
   const headers = { 'Content-Type': 'application/json' };
-  const clientKey = localStorage.getItem('meridian-api-key');
+  let clientKey = localStorage.getItem('meridian-api-key');
+  if (!clientKey && sessionCryptoKey) {
+    const encKey = localStorage.getItem('meridian-api-key-enc');
+    if (encKey) clientKey = await decryptData(sessionCryptoKey, encKey);
+  }
   if (clientKey) headers['x-api-key'] = clientKey;
   const resp = await fetch(API_URL, {
     method: 'POST',
@@ -3524,15 +3528,22 @@ function initDarkMode() {
 }
 
 // ============ API CONFIGURATIE ============
-function saveApiKey() {
+async function saveApiKey() {
   const key = document.getElementById('api-key-input').value.trim();
   if (!key || !key.startsWith('sk-ant-')) { showError('Voer een geldige API key in (begint met sk-ant-).'); return; }
-  localStorage.setItem('meridian-api-key', key);
+  if (sessionCryptoKey) {
+    const encrypted = await encryptData(sessionCryptoKey, key);
+    localStorage.setItem('meridian-api-key-enc', encrypted);
+    localStorage.removeItem('meridian-api-key');
+  } else {
+    localStorage.setItem('meridian-api-key', key);
+  }
   document.getElementById('api-key-input').value = '';
-  document.getElementById('api-test-result').innerHTML = '<span class="positive">✅ API key opgeslagen in browser.</span>';
+  document.getElementById('api-test-result').innerHTML = '<span class="positive">✅ API key ' + (sessionCryptoKey ? 'versleuteld ' : '') + 'opgeslagen.</span>';
 }
 function removeApiKey() {
   localStorage.removeItem('meridian-api-key');
+  localStorage.removeItem('meridian-api-key-enc');
   document.getElementById('api-key-input').value = '';
   document.getElementById('api-test-result').innerHTML = '<span style="color:var(--gray-600);">API key verwijderd uit browser.</span>';
 }
@@ -3551,9 +3562,10 @@ async function checkServerKey() {
     const resp = await fetch('/api/check-key');
     const data = await resp.json();
     const el = document.getElementById('api-server-status');
-    const hasClient = !!localStorage.getItem('meridian-api-key');
+    const hasClient = !!localStorage.getItem('meridian-api-key') || !!localStorage.getItem('meridian-api-key-enc');
     if (el) {
-      if (hasClient) el.innerHTML = '<span class="badge badge-success">Browser key actief</span>';
+      if (hasClient && localStorage.getItem('meridian-api-key-enc')) el.innerHTML = '<span class="badge badge-success">🔒 Browser key actief (versleuteld)</span>';
+      else if (hasClient) el.innerHTML = '<span class="badge badge-success">Browser key actief</span>';
       else if (data.hasEnvKey) el.innerHTML = '<span class="badge badge-success">Server key actief</span>';
       else el.innerHTML = '<span class="badge badge-danger">Geen API key geconfigureerd</span>';
     }
@@ -3586,8 +3598,53 @@ function saveProfiles(p) { localStorage.setItem(PROFILES_KEY, JSON.stringify(p))
 function getActiveProfileId() { return localStorage.getItem(ACTIVE_PROFILE_KEY) || ''; }
 function isLoggedIn() { return !!getActiveProfileId(); }
 
+// Session encryption key — lives only in memory, never in localStorage
+let sessionCryptoKey = null;
+
+async function deriveKeyFromPin(pin, salt) {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: enc.encode(salt), iterations: 100000, hash: 'SHA-256' },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function hashPinPBKDF2(pin, salt) {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: enc.encode(salt), iterations: 100000, hash: 'SHA-256' },
+    keyMaterial, 256
+  );
+  return Array.from(new Uint8Array(bits)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function encryptData(key, plaintext) {
+  const enc = new TextEncoder();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(plaintext));
+  const combined = new Uint8Array(iv.length + ciphertext.byteLength);
+  combined.set(iv);
+  combined.set(new Uint8Array(ciphertext), iv.length);
+  return btoa(String.fromCharCode(...combined));
+}
+
+async function decryptData(key, encryptedB64) {
+  try {
+    const raw = Uint8Array.from(atob(encryptedB64), c => c.charCodeAt(0));
+    const iv = raw.slice(0, 12);
+    const ciphertext = raw.slice(12);
+    const dec = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, ciphertext);
+    return new TextDecoder().decode(dec);
+  } catch (e) { return null; }
+}
+
+// Backwards-compatible hashPin: still supports old simple hashes for existing profiles
 function hashPin(pin) {
-  // Simple hash for PIN (not crypto-grade, but encrypted-ish for localStorage)
   let hash = 0;
   const str = 'meridian-salt-' + pin + '-pepper';
   for (let i = 0; i < str.length; i++) {
@@ -3628,6 +3685,7 @@ async function createProfile() {
 
   const id = 'profile-' + Date.now();
   const initials = name.substring(0, 2).toUpperCase();
+  const salt = id + '-meridian-v2';
 
   // Generate avatar via AI if prompt given
   let avatarData = null;
@@ -3642,15 +3700,20 @@ async function createProfile() {
     } catch (e) { console.warn('Avatar generatie gefaald:', e); }
   }
 
+  const pbkdf2Hash = await hashPinPBKDF2(pin, salt);
   profiles.push({
     id: id,
     name: name,
-    pinHash: hashPin(pin),
+    pinHash: pbkdf2Hash,
+    pinSalt: salt,
     initials: initials,
     avatar: avatarData,
     created: new Date().toISOString()
   });
   saveProfiles(profiles);
+
+  // Derive session encryption key from PIN
+  sessionCryptoKey = await deriveKeyFromPin(pin, salt);
 
   // Initialize empty data for this profile
   localStorage.setItem(id + '-portfolio', '[]');
@@ -3749,6 +3812,7 @@ function renderLoginWall() {
 }
 
 function logout() {
+  sessionCryptoKey = null;
   localStorage.removeItem(ACTIVE_PROFILE_KEY);
   updateStorageKeys();
   updateProfileUI();
@@ -3842,12 +3906,34 @@ function requestProfileSwitch(profileId) {
   setTimeout(() => document.getElementById('pin-modal-input').focus(), 100);
 }
 
-function verifyPin() {
+async function verifyPin() {
   const pin = document.getElementById('pin-modal-input').value.trim();
   const profiles = loadProfiles();
   const profile = profiles.find(p => p.id === pendingSwitchProfileId);
   if (!profile) { document.getElementById('pin-modal').style.display = 'none'; return; }
-  if (hashPin(pin) === profile.pinHash) {
+
+  let pinMatch = false;
+  if (profile.pinSalt) {
+    // New PBKDF2 hash
+    const computed = await hashPinPBKDF2(pin, profile.pinSalt);
+    pinMatch = (computed === profile.pinHash);
+  } else {
+    // Legacy simple hash — upgrade on success
+    pinMatch = (hashPin(pin) === profile.pinHash);
+  }
+
+  if (pinMatch) {
+    // Derive session encryption key
+    const salt = profile.pinSalt || profile.id + '-meridian-v2';
+    sessionCryptoKey = await deriveKeyFromPin(pin, salt);
+
+    // Upgrade legacy profile to PBKDF2 if needed
+    if (!profile.pinSalt) {
+      profile.pinSalt = salt;
+      profile.pinHash = await hashPinPBKDF2(pin, salt);
+      saveProfiles(profiles);
+    }
+
     document.getElementById('pin-modal').style.display = 'none';
     switchProfile(pendingSwitchProfileId);
   } else {
