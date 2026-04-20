@@ -1628,6 +1628,7 @@
       }
     }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
@@ -1786,6 +1787,7 @@
                     <th>Naam</th>
                     <th>Ticker</th>
                     <th>Type</th>
+                    <th>Broker</th>
                     <th>Aantal</th>
                     <th>Aankoopprijs</th>
                     <th>Huidige Prijs</th>
@@ -1917,7 +1919,9 @@
                 <label><input type="checkbox" name="invest-type" value="etfs"> ETFs</label>
                 <label><input type="checkbox" name="invest-type" value="obligaties"> Obligaties</label>
                 <label><input type="checkbox" name="invest-type" value="crypto"> Crypto</label>
+                <label><input type="checkbox" name="invest-type" value="goud"> Goud</label>
                 <label><input type="checkbox" name="invest-type" value="grondstoffen"> Grondstoffen</label>
+                <label><input type="checkbox" name="invest-type" value="certificaten"> Certificaten</label>
               </div>
             </div>
             <div class="form-group">
@@ -1985,10 +1989,24 @@
                 </select>
               </div>
             </div>
-            <div class="two-col-grid">
+            <div class="three-col-grid">
               <div class="form-group">
                 <label class="form-label" for="add-date">Aankoopdatum</label>
                 <input type="date" id="add-date" class="form-control">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="add-broker">Broker / Platform</label>
+                <select id="add-broker" class="form-control">
+                  <option value="">— Selecteer —</option>
+                  <option value="DEGIRO">DEGIRO</option>
+                  <option value="Fidelity">Fidelity NetBenefits</option>
+                  <option value="Rabobank">Rabobank</option>
+                  <option value="Flatex">Flatex</option>
+                  <option value="Saxo">Saxo</option>
+                  <option value="IBKR">IBKR</option>
+                  <option value="Raisin">Raisin</option>
+                  <option value="Overig">Overig</option>
+                </select>
               </div>
               <div class="form-group">
                 <label class="form-label" for="add-notes">Notities</label>
@@ -2260,6 +2278,18 @@
                 <div style="font-size:18px;font-weight:700;" id="wealth-bonds">€0,00</div>
               </div>
               <div>
+                <div class="kpi-card-label">Goud / Grondstoffen</div>
+                <div style="font-size:18px;font-weight:700;" id="wealth-gold">€0,00</div>
+              </div>
+              <div>
+                <div class="kpi-card-label">RSU / Werkgever</div>
+                <div style="font-size:18px;font-weight:700;" id="wealth-rsu">€0,00</div>
+              </div>
+              <div>
+                <div class="kpi-card-label">Certificaten</div>
+                <div style="font-size:18px;font-weight:700;" id="wealth-cert">€0,00</div>
+              </div>
+              <div>
                 <div class="kpi-card-label">Overig</div>
                 <div style="font-size:18px;font-weight:700;" id="wealth-other">€0,00</div>
               </div>
@@ -2268,6 +2298,32 @@
                 <div style="font-size:18px;font-weight:700;" id="wealth-savings-cat">€0,00</div>
               </div>
             </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span class="card-title">🏦 Verdeling per Broker</span></div>
+          <div class="card-body">
+            <div id="wealth-broker-grid" class="three-col-grid"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span class="card-title">📈 Vermogensontwikkeling</span></div>
+          <div class="card-body">
+            <div class="chart-container"><canvas id="wealth-chart"></canvas></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span class="card-title">💾 Data Backup</span></div>
+          <div class="card-body">
+            <p style="color:var(--gray-600);margin-bottom:12px;font-size:13px;">Exporteer of importeer uw volledige profiel (portfolio + spaarrekeningen) als JSON-bestand.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="exportProfileJSON()">📤 Exporteer JSON</button>
+              <label class="btn btn-secondary" style="cursor:pointer;">📥 Importeer JSON <input type="file" accept=".json" onchange="importProfileJSON(this)" style="display:none;"></label>
+            </div>
+            <div id="backup-status" style="margin-top:8px;"></div>
           </div>
         </div>
       </div>
@@ -2282,7 +2338,7 @@
         <div class="card">
           <div class="card-header"><span class="card-title">🔑 API Key</span></div>
           <div class="card-body">
-            <div class="alert alert-info">Uw API key wordt versleuteld opgeslagen in de browser. De key wordt alleen naar uw eigen server gestuurd, nooit naar derden.</div>
+            <div class="alert alert-warning">Uw API key wordt lokaal opgeslagen in de browser (localStorage). Dit is <strong>niet versleuteld</strong> — behandel dit apparaat als vertrouwd. De key wordt alleen naar uw eigen proxy-server gestuurd, nooit naar derden.</div>
             <div id="api-server-status" style="margin-bottom:12px;"></div>
             <div class="form-group">
               <label class="form-label" for="api-key-input">Anthropic API Key</label>
@@ -2670,11 +2726,15 @@ function renderPortfolio() {
     const returnPct = ((parseFloat(pos.currentPrice) - parseFloat(pos.buyPrice)) / parseFloat(pos.buyPrice) * 100);
     const returnAbs = value - cost;
 
-    // Risk score (simple: based on type and return volatility)
     let risk = 50;
     if (pos.type === 'Crypto') risk = 85;
+    else if (pos.type === 'RSU') risk = 65;
     else if (pos.type === 'Aandeel') risk = 55;
+    else if (pos.type === 'Grondstof') risk = 50;
+    else if (pos.type === 'Goud') risk = 40;
     else if (pos.type === 'ETF') risk = 35;
+    else if (pos.type === 'Fonds') risk = 35;
+    else if (pos.type === 'Certificaat') risk = 25;
     else if (pos.type === 'Obligatie') risk = 20;
 
     const riskColor = risk > 70 ? '#d13438' : risk > 40 ? '#ff8c00' : '#107c10';
@@ -2702,6 +2762,7 @@ function renderPortfolio() {
       <td><strong>${pos.name}</strong></td>
       <td>${pos.ticker}</td>
       <td><span class="type-badge">${pos.type || '-'}</span></td>
+      <td>${pos.broker || '-'}</td>
       <td>${parseFloat(pos.qty).toLocaleString('nl-NL')}</td>
       <td>${buyDisplay}</td>
       <td>${priceDisplay}</td>
@@ -2860,7 +2921,7 @@ async function searchInstrument(query) {
   try {
     const text = await callClaudeWithSearch([{
       role: 'user',
-      content: 'Zoek het financieel instrument "' + query + '". Geef de resultaten als JSON array (maximaal 5 resultaten). Elk object moet hebben: name (bedrijfsnaam), ticker (symbool), exchange (beurs), isin (ISIN code indien bekend, anders ""), currency (EUR/USD/etc), type (Aandeel/ETF/Crypto/Obligatie), currentPrice (actuele koers als nummer), dayChange (dagverandering als percentage nummer), weekRange52 (string "laag - hoog"), marketCap (string), sector (string). Zoek de ACTUELE koers via het web. Antwoord ALLEEN met de JSON array, geen andere tekst. Als niets gevonden, antwoord met lege array [].'
+      content: 'Zoek het financieel instrument "' + query + '". Geef de resultaten als JSON array (maximaal 5 resultaten). Elk object moet hebben: name (bedrijfsnaam), ticker (symbool), exchange (beurs), isin (ISIN code indien bekend, anders ""), currency (EUR/USD/etc), type (Aandeel/ETF/Crypto/Obligatie/Goud/Grondstof/Certificaat/RSU), currentPrice (actuele koers als nummer), dayChange (dagverandering als percentage nummer), weekRange52 (string "laag - hoog"), marketCap (string), sector (string). Zoek de ACTUELE koers via het web. Antwoord ALLEEN met de JSON array, geen andere tekst. Als niets gevonden, antwoord met lege array [].'
     }]);
     let results = [];
     try {
@@ -2931,7 +2992,8 @@ function addPosition() {
     currency: document.getElementById('add-currency').value || selectedInstrument.currency || 'EUR', type: selectedInstrument.type || '',
     qty: qty, buyPrice: buyPrice, currentPrice: parseFloat(selectedInstrument.currentPrice),
     date: document.getElementById('add-date').value || new Date().toISOString().split('T')[0],
-    esg: '', notes: document.getElementById('add-notes').value || '',
+    notes: document.getElementById('add-notes').value || '',
+    broker: document.getElementById('add-broker').value || '',
     source: 'manual'
   });
   savePortfolio(portfolio);
@@ -2999,7 +3061,7 @@ async function handleScreenshot(file) {
       role: 'user',
       content: [
         { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
-        { type: 'text', text: 'Analyseer deze broker-screenshot (DEGIRO, Flatex, Saxo, IBKR of andere). Herken alle beleggingsposities. Let op Europese getalnotatie (komma als decimaal, punt als duizendtallen). Geef het resultaat als JSON array. Elk object moet bevatten: name (instrumentnaam), ticker (symbool indien zichtbaar, anders ""), type (Aandeel/ETF/Crypto/Obligatie/Fonds), qty (aantal als nummer), buyPrice (gemiddelde aankoopprijs als nummer, 0 als onbekend), currentPrice (huidige koers als nummer), currency (valuta van de belegging: EUR, USD, GBP, etc. - detecteer dit uit de screenshot of bepaal het op basis van de beurs/instrument). Antwoord ALLEEN met de JSON array.' }
+        { type: 'text', text: 'Analyseer deze broker-screenshot (DEGIRO, Flatex, Saxo, IBKR, Fidelity NetBenefits, Rabobank of andere). Herken alle beleggingsposities. Let op Europese getalnotatie (komma als decimaal, punt als duizendtallen). Geef het resultaat als JSON array. Elk object moet bevatten: name (instrumentnaam), ticker (symbool indien zichtbaar, anders ""), type (Aandeel/ETF/Crypto/Obligatie/Fonds/Goud/Grondstof/Certificaat/RSU — gebruik RSU voor werkgeversaandelen/restricted stock units, Certificaat voor Rabobank certificaten), qty (aantal als nummer), buyPrice (gemiddelde aankoopprijs als nummer, 0 als onbekend), currentPrice (huidige koers als nummer), currency (valuta: EUR, USD, GBP, etc.), broker (herken de broker uit de screenshot: DEGIRO/Fidelity/Rabobank/Flatex/Saxo/IBKR/Overig). Antwoord ALLEEN met de JSON array.' }
       ]
     }]);
     var positions = [];
@@ -3009,12 +3071,14 @@ async function handleScreenshot(file) {
     statusDiv.innerHTML = '<p>✅ ' + positions.length + ' positie(s) herkend. Controleer en pas aan:</p>';
     var resultsDiv = document.getElementById('import-results');
     resultsDiv.style.display = 'block';
-    var html = '<table class="import-table"><thead><tr><th><input type="checkbox" id="import-select-all" onchange="toggleImportAll(this)" checked></th><th>Naam</th><th>Ticker</th><th>Type</th><th>Valuta</th><th>Aantal</th><th>Aankoopprijs</th><th>Huidige Prijs</th></tr></thead><tbody>';
+    var html = '<table class="import-table"><thead><tr><th><input type="checkbox" id="import-select-all" onchange="toggleImportAll(this)" checked></th><th>Naam</th><th>Ticker</th><th>Type</th><th>Broker</th><th>Valuta</th><th>Aantal</th><th>Aankoopprijs</th><th>Huidige Prijs</th></tr></thead><tbody>';
     positions.forEach(function(p, i) {
       html += '<tr><td><input type="checkbox" class="import-check" data-idx="' + i + '" checked></td>';
       html += '<td><input type="text" value="' + (p.name || '') + '" class="import-field" data-idx="' + i + '" data-field="name"></td>';
       html += '<td><input type="text" value="' + (p.ticker || '') + '" class="import-field" data-idx="' + i + '" data-field="ticker"></td>';
-      html += '<td><select class="import-field" data-idx="' + i + '" data-field="type"><option' + (p.type === 'Aandeel' ? ' selected' : '') + '>Aandeel</option><option' + (p.type === 'ETF' ? ' selected' : '') + '>ETF</option><option' + (p.type === 'Crypto' ? ' selected' : '') + '>Crypto</option><option' + (p.type === 'Obligatie' ? ' selected' : '') + '>Obligatie</option><option' + (p.type === 'Fonds' ? ' selected' : '') + '>Fonds</option></select></td>';
+      html += '<td><select class="import-field" data-idx="' + i + '" data-field="type"><option' + (p.type === 'Aandeel' ? ' selected' : '') + '>Aandeel</option><option' + (p.type === 'ETF' ? ' selected' : '') + '>ETF</option><option' + (p.type === 'Crypto' ? ' selected' : '') + '>Crypto</option><option' + (p.type === 'Obligatie' ? ' selected' : '') + '>Obligatie</option><option' + (p.type === 'Fonds' ? ' selected' : '') + '>Fonds</option><option' + (p.type === 'Goud' ? ' selected' : '') + '>Goud</option><option' + (p.type === 'Grondstof' ? ' selected' : '') + '>Grondstof</option><option' + (p.type === 'Certificaat' ? ' selected' : '') + '>Certificaat</option><option' + (p.type === 'RSU' ? ' selected' : '') + '>RSU</option></select></td>';
+      var brk = (p.broker || '');
+      html += '<td><select class="import-field" data-idx="' + i + '" data-field="broker"><option value=""' + (!brk ? ' selected' : '') + '>—</option><option' + (brk === 'DEGIRO' ? ' selected' : '') + '>DEGIRO</option><option' + (brk === 'Fidelity' ? ' selected' : '') + '>Fidelity</option><option' + (brk === 'Rabobank' ? ' selected' : '') + '>Rabobank</option><option' + (brk === 'Flatex' ? ' selected' : '') + '>Flatex</option><option' + (brk === 'Saxo' ? ' selected' : '') + '>Saxo</option><option' + (brk === 'IBKR' ? ' selected' : '') + '>IBKR</option><option' + (brk === 'Raisin' ? ' selected' : '') + '>Raisin</option><option' + (brk === 'Overig' ? ' selected' : '') + '>Overig</option></select></td>';
       var cur = (p.currency || 'EUR').toUpperCase();
       html += '<td><select class="import-field" data-idx="' + i + '" data-field="currency"><option' + (cur === 'EUR' ? ' selected' : '') + '>EUR</option><option' + (cur === 'USD' ? ' selected' : '') + '>USD</option><option' + (cur === 'GBP' ? ' selected' : '') + '>GBP</option><option' + (cur === 'CHF' ? ' selected' : '') + '>CHF</option><option' + (cur === 'JPY' ? ' selected' : '') + '>JPY</option><option' + (cur === 'CAD' ? ' selected' : '') + '>CAD</option><option' + (cur === 'AUD' ? ' selected' : '') + '>AUD</option><option' + (cur === 'SEK' ? ' selected' : '') + '>SEK</option><option' + (cur === 'NOK' ? ' selected' : '') + '>NOK</option><option' + (cur === 'DKK' ? ' selected' : '') + '>DKK</option></select></td>';
       html += '<td><input type="number" value="' + (parseFloat(p.qty) || 0) + '" class="import-field" data-idx="' + i + '" data-field="qty" step="any"></td>';
@@ -3055,7 +3119,8 @@ function importSelectedPositions() {
       name: pos.name || 'Onbekend', ticker: pos.ticker || '', isin: '', exchange: '',
       currency: pos.currency || 'EUR', type: pos.type || 'Aandeel', qty: parseFloat(pos.qty) || 0,
       buyPrice: parseFloat(pos.buyPrice) || 0, currentPrice: parseFloat(pos.currentPrice) || 0,
-      date: new Date().toISOString().split('T')[0], esg: '',
+      date: new Date().toISOString().split('T')[0],
+      broker: pos.broker || (isDegiro ? 'DEGIRO' : ''),
       notes: isDegiro ? 'DEGIRO import' : 'Geïmporteerd via screenshot',
       source: sourceTag
     });
@@ -3098,12 +3163,12 @@ async function generateESGReport() {
   var resultDiv = document.getElementById('esg-result');
   resultDiv.innerHTML = '<div class="loading-spinner"></div><p>Duurzaamheidsrapport wordt gegenereerd...</p>';
   try {
-    var summary = portfolio.map(function(p) { return p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks, type ' + p.type; }).join('\n');
+    var summary = portfolio.map(function(p) { return p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks, type ' + p.type + ', broker ' + (p.broker || 'onbekend'); }).join('\n');
     var esgCacheKey = 'esg-' + summary.length;
     var cachedEsg = getCached(esgCacheKey);
     var text = cachedEsg || await callClaudeWithSearch([{
       role: 'user',
-      content: 'Nederlandstalige ESG-analist. Portfolio:\n\n' + summary + '\n\nPer positie: ESG-score (A+ tot F), CO₂-voetafdruk, controverses, positieve initiatieven. Portfolio-breed: gemiddelde score, beoordeling, verbeteringsadvies. Nederlands.'
+      content: 'Nederlandstalige ESG-analist. Zoek actuele ESG data op. Portfolio:\n\n' + summary + '\n\nGeef per positie: ESG-score (A+ tot F), CO₂-voetafdruk, controverses, positieve initiatieven. Voor ETFs: gebruik het ESG-beleid van het fonds. Portfolio-breed: gewogen gemiddelde score, beoordeling, concrete verbeteringsadviezen. Alles in het Nederlands.'
     }]);
     if (!cachedEsg) setCache(esgCacheKey, text);
     resultDiv.innerHTML = '<h3>🌱 Duurzaamheidsrapport (ESG)</h3><div class="ai-text">' + formatAIText(text) + '</div>';
@@ -3752,7 +3817,8 @@ function renderSavings() {
 function renderWealthOverview() {
   const portfolio = loadPortfolio();
   let investmentValue = 0;
-  let stockValue = 0, etfValue = 0, cryptoValue = 0, bondValue = 0, otherInvValue = 0;
+  let stockValue = 0, etfValue = 0, cryptoValue = 0, bondValue = 0, goldValue = 0, rsuValue = 0, certValue = 0, otherInvValue = 0;
+  const brokerTotals = {};
   portfolio.forEach(p => {
     const val = parseFloat(p.qty) * parseFloat(p.currentPrice);
     const currency = (p.currency || 'EUR').toUpperCase();
@@ -3764,10 +3830,19 @@ function renderWealthOverview() {
     else if (type === 'etf') etfValue += valEur;
     else if (type === 'crypto') cryptoValue += valEur;
     else if (type === 'obligatie') bondValue += valEur;
+    else if (type === 'goud' || type === 'grondstof') goldValue += valEur;
+    else if (type === 'rsu') rsuValue += valEur;
+    else if (type === 'certificaat') certValue += valEur;
     else otherInvValue += valEur;
+    const broker = p.broker || 'Onbekend';
+    brokerTotals[broker] = (brokerTotals[broker] || 0) + valEur;
   });
   const savings = loadSavings();
   const savingsValue = savings.reduce((sum, s) => sum + s.balance, 0);
+  savings.forEach(s => {
+    const bank = s.bank || 'Onbekend';
+    brokerTotals[bank] = (brokerTotals[bank] || 0) + s.balance;
+  });
   const totalWealth = investmentValue + savingsValue;
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = '€' + v.toLocaleString('nl-NL', {minimumFractionDigits: 2}); };
   set('wealth-total', totalWealth);
@@ -3777,6 +3852,9 @@ function renderWealthOverview() {
   set('wealth-etfs', etfValue);
   set('wealth-crypto', cryptoValue);
   set('wealth-bonds', bondValue);
+  set('wealth-gold', goldValue);
+  set('wealth-rsu', rsuValue);
+  set('wealth-cert', certValue);
   set('wealth-other', otherInvValue);
   set('wealth-savings-cat', savingsValue);
   if (totalWealth > 0) {
@@ -3784,6 +3862,132 @@ function renderWealthOverview() {
     setPct('wealth-investments-pct', investmentValue);
     setPct('wealth-savings-pct', savingsValue);
   }
+  // Broker grouping
+  const brokerGrid = document.getElementById('wealth-broker-grid');
+  if (brokerGrid) {
+    const sorted = Object.entries(brokerTotals).sort((a, b) => b[1] - a[1]);
+    if (sorted.length === 0) {
+      brokerGrid.innerHTML = '<p style="color:var(--gray-400);">Geen data.</p>';
+    } else {
+      brokerGrid.innerHTML = sorted.map(([name, val]) =>
+        '<div><div class="kpi-card-label">' + name + '</div><div style="font-size:18px;font-weight:700;">€' + val.toLocaleString('nl-NL', {minimumFractionDigits: 2}) + '</div>' +
+        (totalWealth > 0 ? '<div style="font-size:12px;color:var(--gray-500);">' + (val / totalWealth * 100).toFixed(1) + '%</div>' : '') + '</div>'
+      ).join('');
+    }
+  }
+  // Save snapshot for chart
+  saveWealthSnapshot(totalWealth, investmentValue, savingsValue);
+  renderWealthChart();
+}
+
+// ============ WEALTH SNAPSHOTS + CHART ============
+function getSnapshotKey() {
+  const pid = getActiveProfileId();
+  return pid ? pid + '-snapshots' : '__none__-snapshots';
+}
+function loadSnapshots() { return JSON.parse(localStorage.getItem(getSnapshotKey()) || '[]'); }
+function saveSnapshots(data) { localStorage.setItem(getSnapshotKey(), JSON.stringify(data)); }
+
+function saveWealthSnapshot(total, investments, savings) {
+  if (!isLoggedIn() || total <= 0) return;
+  const today = new Date().toISOString().split('T')[0];
+  const snaps = loadSnapshots();
+  const existing = snaps.findIndex(s => s.date === today);
+  const entry = { date: today, total: Math.round(total * 100) / 100, investments: Math.round(investments * 100) / 100, savings: Math.round(savings * 100) / 100 };
+  if (existing >= 0) snaps[existing] = entry;
+  else snaps.push(entry);
+  // Keep max 365 days
+  while (snaps.length > 365) snaps.shift();
+  saveSnapshots(snaps);
+}
+
+let wealthChartInstance = null;
+function renderWealthChart() {
+  const canvas = document.getElementById('wealth-chart');
+  if (!canvas || typeof Chart === 'undefined') return;
+  const snaps = loadSnapshots();
+  if (snaps.length < 2) {
+    canvas.parentElement.innerHTML = '<p style="color:var(--gray-400);text-align:center;padding:40px 0;">Minimaal 2 datapunten nodig. Grafiek wordt automatisch opgebouwd naarmate u de app gebruikt.</p>';
+    return;
+  }
+  if (wealthChartInstance) wealthChartInstance.destroy();
+  const isDark = document.body.classList.contains('dark');
+  const gridColor = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)';
+  const textColor = isDark ? '#c8c6c4' : '#605e5c';
+  wealthChartInstance = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: snaps.map(s => s.date),
+      datasets: [
+        { label: 'Totaal', data: snaps.map(s => s.total), borderColor: '#0078d4', backgroundColor: 'rgba(0,120,212,0.1)', fill: true, tension: 0.3, pointRadius: 2 },
+        { label: 'Beleggingen', data: snaps.map(s => s.investments), borderColor: '#107c10', backgroundColor: 'transparent', tension: 0.3, pointRadius: 1, borderDash: [4,2] },
+        { label: 'Spaargeld', data: snaps.map(s => s.savings), borderColor: '#ff8c00', backgroundColor: 'transparent', tension: 0.3, pointRadius: 1, borderDash: [4,2] }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: textColor } } },
+      scales: {
+        x: { ticks: { color: textColor, maxTicksLimit: 12 }, grid: { color: gridColor } },
+        y: { ticks: { color: textColor, callback: v => '€' + v.toLocaleString('nl-NL') }, grid: { color: gridColor } }
+      }
+    }
+  });
+}
+
+// ============ EXPORT / IMPORT JSON ============
+function exportProfileJSON() {
+  const portfolio = loadPortfolio();
+  const savings = loadSavings();
+  const snapshots = loadSnapshots();
+  const profiles = loadProfiles();
+  const pid = getActiveProfileId();
+  const profile = profiles.find(p => p.id === pid);
+  const data = {
+    version: 1,
+    exportDate: new Date().toISOString(),
+    profileName: profile ? profile.name : 'Onbekend',
+    portfolio: portfolio,
+    savings: savings,
+    snapshots: snapshots
+  };
+  const json = JSON.stringify(data, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'meridian-backup-' + (profile ? profile.name.replace(/\s+/g, '-').toLowerCase() : 'profiel') + '-' + new Date().toISOString().split('T')[0] + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  const el = document.getElementById('backup-status');
+  if (el) el.innerHTML = '<span class="positive">✅ Export succesvol gedownload.</span>';
+}
+
+function importProfileJSON(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data.version || !data.portfolio) throw new Error('Ongeldig bestandsformaat');
+      const portfolioCount = data.portfolio.length;
+      const savingsCount = (data.savings || []).length;
+      if (!confirm('Importeer ' + portfolioCount + ' posities en ' + savingsCount + ' spaarrekeningen van "' + (data.profileName || '?') + '"?\n\nDit VERVANGT alle huidige data in uw actieve profiel.')) return;
+      savePortfolio(data.portfolio);
+      saveSavings(data.savings || []);
+      if (data.snapshots) saveSnapshots(data.snapshots);
+      renderPortfolio();
+      renderSavings();
+      renderWealthOverview();
+      const el = document.getElementById('backup-status');
+      if (el) el.innerHTML = '<span class="positive">✅ Import succesvol: ' + portfolioCount + ' posities en ' + savingsCount + ' spaarrekeningen geladen.</span>';
+    } catch (err) {
+      showError('Import mislukt: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  input.value = '';
 }
 
 // ============ ADDITIONAL INIT ============
