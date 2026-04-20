@@ -2472,6 +2472,72 @@
     </div>
   </div>
 
+  <!-- MODAL: POSITIE BEWERKEN -->
+  <div id="edit-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-content" style="max-width:560px;">
+      <button class="modal-close" onclick="document.getElementById('edit-modal').style.display='none'">&times;</button>
+      <h2 style="margin-bottom:16px;">Positie Bewerken</h2>
+      <div class="two-col-grid">
+        <div class="form-group">
+          <label class="form-label">Naam</label>
+          <input type="text" id="edit-name" class="form-control">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Ticker</label>
+          <input type="text" id="edit-ticker" class="form-control">
+        </div>
+      </div>
+      <div class="three-col-grid">
+        <div class="form-group">
+          <label class="form-label">Type</label>
+          <select id="edit-type" class="form-control">
+            <option>Aandeel</option><option>ETF</option><option>Crypto</option><option>Obligatie</option><option>Fonds</option><option>Goud</option><option>Grondstof</option><option>Certificaat</option><option>RSU</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Broker</label>
+          <select id="edit-broker" class="form-control">
+            <option value="">—</option><option>DEGIRO</option><option>Fidelity</option><option>Rabobank</option><option>Flatex</option><option>Saxo</option><option>IBKR</option><option>Raisin</option><option>Overig</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Valuta</label>
+          <select id="edit-currency" class="form-control">
+            <option>EUR</option><option>USD</option><option>GBP</option><option>CHF</option><option>JPY</option><option>CAD</option><option>AUD</option><option>SEK</option><option>NOK</option><option>DKK</option>
+          </select>
+        </div>
+      </div>
+      <div class="three-col-grid">
+        <div class="form-group">
+          <label class="form-label">Aantal</label>
+          <input type="number" id="edit-qty" class="form-control" step="0.0001" min="0">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Aankoopprijs</label>
+          <input type="number" id="edit-buyprice" class="form-control" step="0.01" min="0">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Huidige Prijs</label>
+          <input type="number" id="edit-currentprice" class="form-control" step="0.01" min="0">
+        </div>
+      </div>
+      <div class="two-col-grid">
+        <div class="form-group">
+          <label class="form-label">Aankoopdatum</label>
+          <input type="date" id="edit-date" class="form-control">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Notities</label>
+          <input type="text" id="edit-notes" class="form-control">
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
+        <button class="btn btn-secondary" onclick="document.getElementById('edit-modal').style.display='none'">Annuleren</button>
+        <button class="btn btn-primary" onclick="savePositionEdit()">💾 Opslaan</button>
+      </div>
+    </div>
+  </div>
+
   <!-- PROFILE SWITCHER DROPDOWN -->
   <div id="profile-dropdown" class="profile-dropdown" style="display:none;"></div>
 
@@ -2775,7 +2841,10 @@ function renderPortfolio() {
         <div class="risk-bar"><div class="risk-fill" style="width:${risk}%;background:${riskColor}"></div></div>
         <small>${risk}/100</small>
       </td>
-      <td><button class="btn-delete" onclick="removePosition(${idx})">🗑️</button></td>
+      <td>
+        <button class="btn-edit" onclick="editPosition(${idx})" title="Bewerken" style="background:transparent;border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;font-size:14px;margin-right:4px;">✏️</button>
+        <button class="btn-delete" onclick="removePosition(${idx})" title="Verwijderen">🗑️</button>
+      </td>
     `;
     tbody.appendChild(tr);
   });
@@ -2804,6 +2873,52 @@ function removePosition(index) {
   const portfolio = loadPortfolio();
   portfolio.splice(index, 1);
   savePortfolio(portfolio);
+  renderPortfolio();
+}
+
+let editingPositionIndex = null;
+function editPosition(index) {
+  const portfolio = loadPortfolio();
+  const pos = portfolio[index];
+  if (!pos) return;
+  editingPositionIndex = index;
+  document.getElementById('edit-name').value = pos.name || '';
+  document.getElementById('edit-ticker').value = pos.ticker || '';
+  document.getElementById('edit-type').value = pos.type || 'Aandeel';
+  document.getElementById('edit-broker').value = pos.broker || '';
+  document.getElementById('edit-currency').value = (pos.currency || 'EUR').toUpperCase();
+  document.getElementById('edit-qty').value = pos.qty || 0;
+  document.getElementById('edit-buyprice').value = pos.buyPrice || 0;
+  document.getElementById('edit-currentprice').value = pos.currentPrice || 0;
+  document.getElementById('edit-date').value = pos.date || '';
+  document.getElementById('edit-notes').value = pos.notes || '';
+  document.getElementById('edit-modal').style.display = 'flex';
+}
+
+function savePositionEdit() {
+  if (editingPositionIndex === null) return;
+  const portfolio = loadPortfolio();
+  const pos = portfolio[editingPositionIndex];
+  if (!pos) { document.getElementById('edit-modal').style.display = 'none'; return; }
+  const qty = parseFloat(document.getElementById('edit-qty').value);
+  const buyPrice = parseFloat(document.getElementById('edit-buyprice').value);
+  const currentPrice = parseFloat(document.getElementById('edit-currentprice').value);
+  if (isNaN(qty) || qty < 0) { showError('Ongeldig aantal.'); return; }
+  if (isNaN(buyPrice) || buyPrice < 0) { showError('Ongeldige aankoopprijs.'); return; }
+  if (isNaN(currentPrice) || currentPrice < 0) { showError('Ongeldige huidige prijs.'); return; }
+  pos.name = document.getElementById('edit-name').value.trim() || pos.name;
+  pos.ticker = document.getElementById('edit-ticker').value.trim();
+  pos.type = document.getElementById('edit-type').value;
+  pos.broker = document.getElementById('edit-broker').value;
+  pos.currency = document.getElementById('edit-currency').value;
+  pos.qty = qty;
+  pos.buyPrice = buyPrice;
+  pos.currentPrice = currentPrice;
+  pos.date = document.getElementById('edit-date').value || pos.date;
+  pos.notes = document.getElementById('edit-notes').value;
+  savePortfolio(portfolio);
+  document.getElementById('edit-modal').style.display = 'none';
+  editingPositionIndex = null;
   renderPortfolio();
 }
 
