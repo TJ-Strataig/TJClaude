@@ -2039,10 +2039,10 @@
               <div class="form-hint" id="import-degiro-hint">Bestaande DEGIRO-posities worden vervangen door de nieuwe import. Handmatig toegevoegde posities en spaarrekeningen blijven behouden.</div>
             </div>
             <div class="upload-area">
-              <input type="file" id="file-input" accept="image/*" style="display:none;">
+              <input type="file" id="file-input" accept="image/*" multiple style="display:none;">
               <div class="upload-area-icon">📸</div>
-              <div class="upload-area-text">Sleep een screenshot hierheen of klik om te uploaden</div>
-              <div class="upload-area-hint">Ondersteunde formaten: PNG, JPG, JPEG, WEBP · Brokers: DEGIRO, Flatex, Saxo, IBKR</div>
+              <div class="upload-area-text">Sleep screenshot(s) hierheen of klik om te uploaden</div>
+              <div class="upload-area-hint">Meerdere screenshots tegelijk mogelijk · PNG, JPG, WEBP · DEGIRO portfolio + resultaten</div>
             </div>
           </div>
         </div>
@@ -3179,10 +3179,10 @@ function initUpload() {
   area.addEventListener('dragleave', function() { area.classList.remove('drag-over'); });
   area.addEventListener('drop', function(e) {
     e.preventDefault(); area.classList.remove('drag-over');
-    if (e.dataTransfer.files.length > 0) handleScreenshot(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files.length > 0) handleScreenshots(Array.from(e.dataTransfer.files));
   });
   fileInput.addEventListener('change', function() {
-    if (fileInput.files.length > 0) handleScreenshot(fileInput.files[0]);
+    if (fileInput.files.length > 0) handleScreenshots(Array.from(fileInput.files));
   });
   // Toggle hint text
   var degiroCheck = document.getElementById('import-is-degiro');
@@ -3206,32 +3206,29 @@ function fileToBase64(file) {
   });
 }
 
-async function handleScreenshot(file) {
-  console.log('handleScreenshot aangeroepen met:', file.name, file.type, file.size);
-  if (!file.type.startsWith('image/')) { showError('Upload een afbeelding (PNG, JPG, etc.)'); return; }
+async function handleScreenshots(files) {
+  var imageFiles = files.filter(function(f) { return f.type.startsWith('image/'); });
+  if (imageFiles.length === 0) { showError('Upload een of meer afbeeldingen (PNG, JPG, etc.)'); return; }
   var statusDiv = document.getElementById('import-status');
   statusDiv.style.display = 'block';
-  statusDiv.innerHTML = '<div class="loading-spinner"></div> Screenshot wordt geanalyseerd door AI...';
+  statusDiv.innerHTML = '<div class="loading-spinner"></div> ' + imageFiles.length + ' screenshot(s) worden geanalyseerd door AI...';
   document.getElementById('import-results').style.display = 'none';
   try {
-    var base64 = await fileToBase64(file);
-    console.log('Base64 klaar, lengte:', base64.length);
-    var mediaType = file.type;
-    var text = await callClaudeVision([{
-      role: 'user',
-      content: [
-        { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
-        { type: 'text', text: 'Analyseer deze broker-screenshot (DEGIRO, Flatex, Saxo, IBKR, Fidelity NetBenefits, Rabobank of andere). Herken alle beleggingsposities. Let op Europese getalnotatie (komma als decimaal, punt als duizendtallen). Geef het resultaat als JSON array. Elk object moet bevatten: name (instrumentnaam), ticker (symbool indien zichtbaar, anders ""), type (Aandeel/ETF/Crypto/Obligatie/Fonds/Goud/Grondstof/Certificaat/RSU — gebruik RSU voor werkgeversaandelen/restricted stock units, Certificaat voor Rabobank certificaten), qty (aantal als nummer), buyPrice (gemiddelde aankoopprijs als nummer, 0 als onbekend), currentPrice (huidige koers als nummer), currency (valuta: EUR, USD, GBP, etc.), broker (herken de broker uit de screenshot: DEGIRO/Fidelity/Rabobank/Flatex/Saxo/IBKR/Overig). Antwoord ALLEEN met de JSON array.' }
-      ]
-    }]);
+    var contentParts = [];
+    for (var i = 0; i < imageFiles.length; i++) {
+      var base64 = await fileToBase64(imageFiles[i]);
+      contentParts.push({ type: 'image', source: { type: 'base64', media_type: imageFiles[i].type, data: base64 } });
+    }
+    contentParts.push({ type: 'text', text: 'Analyseer deze broker-screenshot(s) (DEGIRO, Flatex, Saxo, IBKR, Fidelity NetBenefits, Rabobank of andere). Herken ALLE beleggingsposities uit ALLE afbeeldingen.\n\nBELANGRIJK voor DEGIRO screenshots:\n- Kolom "Product" = instrumentnaam\n- Kolom "Sym/ISIN" = ticker/symbool\n- Kolom "Aantal" = quantity\n- Kolom "Slotkoers" of "Koers" = currentPrice (huidige koers)\n- Kolom "Gem. prijs" of "Gemiddelde prijs" = buyPrice (aankoopprijs/kostprijs)\n- Kolom "Dagresultaat" = winst/verlies vandaag (sla op als dailyResult)\n- Kolom "Totaal resultaat" of "Resultaat" = totale winst/verlies (sla op als totalResult)\n- Kolom "Waarde" = huidige totaalwaarde van de positie\n- Let goed op Europese getalnotatie: komma = decimaal, punt = duizendtallen (bijv. 1.234,56 = 1234.56)\n- Negatieve resultaten staan vaak in rood en/of met een minteken\n\nGeef het resultaat als JSON array. Elk object moet bevatten:\n- name (instrumentnaam)\n- ticker (symbool indien zichtbaar, anders "")\n- type (Aandeel/ETF/Crypto/Obligatie/Fonds/Goud/Grondstof/Certificaat/RSU)\n- qty (aantal als nummer)\n- buyPrice (gemiddelde aankoopprijs als nummer, 0 als onbekend)\n- currentPrice (huidige koers als nummer)\n- currency (valuta: EUR, USD, GBP, etc.)\n- broker (DEGIRO/Fidelity/Rabobank/Flatex/Saxo/IBKR/Overig)\n- dailyResult (dagresultaat als nummer, 0 als onbekend)\n- totalResult (totaal resultaat als nummer, 0 als onbekend)\n- positionValue (waarde van de positie als nummer, 0 als onbekend)\n\nCombineer posities uit meerdere screenshots (geen duplicaten). Antwoord ALLEEN met de JSON array.' });
+    var text = await callClaudeVision([{ role: 'user', content: contentParts }]);
     var positions = [];
     try { var jsonMatch = text.match(/\[[\s\S]*\]/); if (jsonMatch) positions = JSON.parse(jsonMatch[0]); }
-    catch (parseErr) { throw new Error('Kon geen posities herkennen in de screenshot.'); }
-    if (positions.length === 0) { statusDiv.innerHTML = '<p>⚠️ Geen posities herkend. Probeer een duidelijkere afbeelding.</p>'; return; }
-    statusDiv.innerHTML = '<p>✅ ' + positions.length + ' positie(s) herkend. Controleer en pas aan:</p>';
+    catch (parseErr) { throw new Error('Kon geen posities herkennen in de screenshot(s).'); }
+    if (positions.length === 0) { statusDiv.innerHTML = '<p>⚠️ Geen posities herkend. Probeer duidelijkere afbeeldingen.</p>'; return; }
+    statusDiv.innerHTML = '<p>✅ ' + positions.length + ' positie(s) herkend uit ' + imageFiles.length + ' screenshot(s). Controleer en pas aan:</p>';
     var resultsDiv = document.getElementById('import-results');
     resultsDiv.style.display = 'block';
-    var html = '<table class="import-table"><thead><tr><th><input type="checkbox" id="import-select-all" onchange="toggleImportAll(this)" checked></th><th>Naam</th><th>Ticker</th><th>Type</th><th>Broker</th><th>Valuta</th><th>Aantal</th><th>Aankoopprijs</th><th>Huidige Prijs</th></tr></thead><tbody>';
+    var html = '<div style="overflow-x:auto;"><table class="import-table"><thead><tr><th><input type="checkbox" id="import-select-all" onchange="toggleImportAll(this)" checked></th><th>Naam</th><th>Ticker</th><th>Type</th><th>Broker</th><th>Valuta</th><th>Aantal</th><th>Gem. Prijs</th><th>Huidige Prijs</th><th>Dagresultaat</th><th>Totaal Resultaat</th></tr></thead><tbody>';
     positions.forEach(function(p, i) {
       html += '<tr><td><input type="checkbox" class="import-check" data-idx="' + i + '" checked></td>';
       html += '<td><input type="text" value="' + (p.name || '') + '" class="import-field" data-idx="' + i + '" data-field="name"></td>';
@@ -3243,14 +3240,18 @@ async function handleScreenshot(file) {
       html += '<td><select class="import-field" data-idx="' + i + '" data-field="currency"><option' + (cur === 'EUR' ? ' selected' : '') + '>EUR</option><option' + (cur === 'USD' ? ' selected' : '') + '>USD</option><option' + (cur === 'GBP' ? ' selected' : '') + '>GBP</option><option' + (cur === 'CHF' ? ' selected' : '') + '>CHF</option><option' + (cur === 'JPY' ? ' selected' : '') + '>JPY</option><option' + (cur === 'CAD' ? ' selected' : '') + '>CAD</option><option' + (cur === 'AUD' ? ' selected' : '') + '>AUD</option><option' + (cur === 'SEK' ? ' selected' : '') + '>SEK</option><option' + (cur === 'NOK' ? ' selected' : '') + '>NOK</option><option' + (cur === 'DKK' ? ' selected' : '') + '>DKK</option></select></td>';
       html += '<td><input type="number" value="' + (parseFloat(p.qty) || 0) + '" class="import-field" data-idx="' + i + '" data-field="qty" step="any"></td>';
       html += '<td><input type="number" value="' + (parseFloat(p.buyPrice) || 0) + '" class="import-field" data-idx="' + i + '" data-field="buyPrice" step="0.01"></td>';
-      html += '<td><input type="number" value="' + (parseFloat(p.currentPrice) || 0) + '" class="import-field" data-idx="' + i + '" data-field="currentPrice" step="0.01"></td></tr>';
+      html += '<td><input type="number" value="' + (parseFloat(p.currentPrice) || 0) + '" class="import-field" data-idx="' + i + '" data-field="currentPrice" step="0.01"></td>';
+      var dr = parseFloat(p.dailyResult) || 0;
+      html += '<td><input type="number" value="' + dr + '" class="import-field" data-idx="' + i + '" data-field="dailyResult" step="0.01" style="color:' + (dr >= 0 ? 'var(--success)' : 'var(--danger)') + '"></td>';
+      var tr = parseFloat(p.totalResult) || 0;
+      html += '<td><input type="number" value="' + tr + '" class="import-field" data-idx="' + i + '" data-field="totalResult" step="0.01" style="color:' + (tr >= 0 ? 'var(--success)' : 'var(--danger)') + '"></td></tr>';
     });
-    html += '</tbody></table><button class="btn-primary" onclick="importSelectedPositions()" style="margin-top:12px;">📥 Importeer Geselecteerde Posities</button>';
+    html += '</tbody></table></div><button class="btn-primary" onclick="importSelectedPositions()" style="margin-top:12px;">📥 Importeer Geselecteerde Posities</button>';
     resultsDiv.innerHTML = html;
     window._importPositions = positions;
   } catch (e) {
     statusDiv.innerHTML = '';
-    showError('Fout bij analyseren screenshot: ' + e.message);
+    showError('Fout bij analyseren screenshot(s): ' + e.message);
   }
 }
 
@@ -3279,6 +3280,8 @@ function importSelectedPositions() {
       name: pos.name || 'Onbekend', ticker: pos.ticker || '', isin: '', exchange: '',
       currency: pos.currency || 'EUR', type: pos.type || 'Aandeel', qty: parseFloat(pos.qty) || 0,
       buyPrice: parseFloat(pos.buyPrice) || 0, currentPrice: parseFloat(pos.currentPrice) || 0,
+      dailyResult: parseFloat(pos.dailyResult) || 0,
+      totalResult: parseFloat(pos.totalResult) || 0,
       date: new Date().toISOString().split('T')[0],
       broker: pos.broker || (isDegiro ? 'DEGIRO' : ''),
       notes: isDegiro ? 'DEGIRO import' : 'Geïmporteerd via screenshot',
