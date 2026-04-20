@@ -3007,9 +3007,6 @@ function savePositionEdit() {
 // ------------------------------------------------------------
 // 9. INIT
 // ------------------------------------------------------------
-document.addEventListener('DOMContentLoaded', () => {
-  renderPortfolio();
-});
 // ============ PORTFOLIO AI ANALYSIS ============
 async function generatePortfolioAnalysis() {
   const portfolio = loadPortfolio();
@@ -4408,6 +4405,7 @@ document.addEventListener('DOMContentLoaded', function() {
   updateProfileUI();
   checkServerKey();
   loadPrefs();
+  renderPortfolio();
   renderSavings();
   renderWealthOverview();
   var qtyInput = document.getElementById('add-qty');
