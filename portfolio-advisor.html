@@ -1950,6 +1950,43 @@
         </div>
 
         <div class="card">
+          <div class="card-header"><span class="card-title">🏦 Rabobank Certificaten — snelle invoer</span></div>
+          <div class="card-body">
+            <div class="alert alert-info" style="margin-bottom:12px;">Rabobank Certificaten worden doorgaans weergegeven als totaal-aankoopwaarde en totaal-huidige waarde (Rabobank toont niet per stuk). Vul die bedragen direct hieronder in — dan hoef je niet met aantallen en stukprijzen te rekenen.</div>
+            <div class="three-col-grid">
+              <div class="form-group">
+                <label class="form-label required" for="cert-name">Naam</label>
+                <input type="text" id="cert-name" class="form-control" placeholder="bijv. Rabobank Certificaten" value="Rabobank Certificaten">
+              </div>
+              <div class="form-group">
+                <label class="form-label required" for="cert-buyvalue">Aankoopwaarde (€)</label>
+                <input type="number" id="cert-buyvalue" class="form-control" placeholder="bijv. 10000" min="0" step="0.01">
+              </div>
+              <div class="form-group">
+                <label class="form-label required" for="cert-currentvalue">Huidige waarde (€)</label>
+                <input type="number" id="cert-currentvalue" class="form-control" placeholder="bijv. 10450" min="0" step="0.01">
+              </div>
+            </div>
+            <div class="three-col-grid">
+              <div class="form-group">
+                <label class="form-label" for="cert-qty">Aantal certificaten (optioneel)</label>
+                <input type="number" id="cert-qty" class="form-control" placeholder="bijv. 100" min="0" step="1">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cert-distribution">Jaarlijkse distributie (%)</label>
+                <input type="number" id="cert-distribution" class="form-control" placeholder="bijv. 6.5" min="0" max="100" step="0.01">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cert-date">Aankoopdatum</label>
+                <input type="date" id="cert-date" class="form-control">
+              </div>
+            </div>
+            <div id="cert-preview" class="add-preview" style="display:none;"></div>
+            <button class="btn btn-primary" onclick="addCertificaat()">✅ Certificaat Toevoegen</button>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-header"><span class="card-title">🔍 Instrument zoeken</span></div>
           <div class="card-body">
             <div class="search-container">
@@ -3139,6 +3176,76 @@ function updateAddPreview() {
   preview.innerHTML = html;
 }
 
+function addCertificaat() {
+  var name = document.getElementById('cert-name').value.trim() || 'Rabobank Certificaten';
+  var buyValue = parseFloat(document.getElementById('cert-buyvalue').value);
+  var currentValue = parseFloat(document.getElementById('cert-currentvalue').value);
+  var certQty = parseFloat(document.getElementById('cert-qty').value);
+  var distribution = parseFloat(document.getElementById('cert-distribution').value);
+  var date = document.getElementById('cert-date').value || new Date().toISOString().split('T')[0];
+  if (!buyValue || buyValue <= 0) { showError('Vul een geldige aankoopwaarde in.'); return; }
+  if (!currentValue || currentValue < 0) { showError('Vul een geldige huidige waarde in.'); return; }
+  var qty, buyPrice, currentPrice;
+  if (certQty && certQty > 0) {
+    qty = certQty;
+    buyPrice = buyValue / certQty;
+    currentPrice = currentValue / certQty;
+  } else {
+    qty = 1;
+    buyPrice = buyValue;
+    currentPrice = currentValue;
+  }
+  var notes = 'Aankoopwaarde €' + buyValue.toLocaleString('nl-NL', {minimumFractionDigits: 2}) +
+              ', huidige waarde €' + currentValue.toLocaleString('nl-NL', {minimumFractionDigits: 2});
+  if (distribution && distribution > 0) notes += ', distributie ' + distribution + '%/jaar';
+  var portfolio = loadPortfolio();
+  portfolio.push({
+    name: name, ticker: 'RABO-CERT', isin: '', exchange: 'Euronext Amsterdam',
+    currency: 'EUR', type: 'Certificaat',
+    qty: qty, buyPrice: buyPrice, currentPrice: currentPrice,
+    date: date, notes: notes, broker: 'Rabobank',
+    distributionYield: distribution || 0,
+    source: 'manual-certificaat'
+  });
+  savePortfolio(portfolio);
+  document.getElementById('cert-name').value = 'Rabobank Certificaten';
+  document.getElementById('cert-buyvalue').value = '';
+  document.getElementById('cert-currentvalue').value = '';
+  document.getElementById('cert-qty').value = '';
+  document.getElementById('cert-distribution').value = '';
+  document.getElementById('cert-date').value = '';
+  document.getElementById('cert-preview').style.display = 'none';
+  renderPortfolio();
+  switchTab('portfolio');
+}
+
+function updateCertPreview() {
+  var preview = document.getElementById('cert-preview');
+  if (!preview) return;
+  var buyValue = parseFloat(document.getElementById('cert-buyvalue').value);
+  var currentValue = parseFloat(document.getElementById('cert-currentvalue').value);
+  var certQty = parseFloat(document.getElementById('cert-qty').value);
+  var distribution = parseFloat(document.getElementById('cert-distribution').value);
+  if (!buyValue || !currentValue) { preview.style.display = 'none'; return; }
+  var resultAbs = currentValue - buyValue;
+  var resultPct = (resultAbs / buyValue) * 100;
+  var annualIncome = distribution ? currentValue * (distribution / 100) : 0;
+  var colorClass = resultAbs >= 0 ? 'positive' : 'negative';
+  var html = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;padding:12px;background:var(--surface-muted);border-radius:6px;margin:12px 0;">';
+  html += '<div><div style="font-size:12px;color:var(--text-muted);">Aankoopwaarde</div><div style="font-weight:600;">€' + buyValue.toLocaleString('nl-NL', {minimumFractionDigits: 2}) + '</div></div>';
+  html += '<div><div style="font-size:12px;color:var(--text-muted);">Huidige waarde</div><div style="font-weight:600;">€' + currentValue.toLocaleString('nl-NL', {minimumFractionDigits: 2}) + '</div></div>';
+  html += '<div><div style="font-size:12px;color:var(--text-muted);">Ongerealiseerd resultaat</div><div class="' + colorClass + '" style="font-weight:600;">' + (resultAbs >= 0 ? '+' : '') + '€' + resultAbs.toLocaleString('nl-NL', {minimumFractionDigits: 2}) + ' (' + (resultPct >= 0 ? '+' : '') + resultPct.toFixed(2) + '%)</div></div>';
+  if (certQty && certQty > 0) {
+    html += '<div><div style="font-size:12px;color:var(--text-muted);">Per certificaat (aankoop / nu)</div><div style="font-weight:600;">€' + (buyValue/certQty).toFixed(2) + ' / €' + (currentValue/certQty).toFixed(2) + '</div></div>';
+  }
+  if (annualIncome > 0) {
+    html += '<div><div style="font-size:12px;color:var(--text-muted);">Verwachte distributie/jaar</div><div class="positive" style="font-weight:600;">+€' + annualIncome.toLocaleString('nl-NL', {minimumFractionDigits: 2}) + '</div></div>';
+  }
+  html += '</div>';
+  preview.innerHTML = html;
+  preview.style.display = 'block';
+}
+
 function addPosition() {
   if (!selectedInstrument) { showError('Selecteer eerst een instrument.'); return; }
   var qty = parseFloat(document.getElementById('add-qty').value);
@@ -4283,6 +4390,10 @@ document.addEventListener('DOMContentLoaded', function() {
   initSearch();
   initUpload();
   initDarkMode();
+  ['cert-buyvalue','cert-currentvalue','cert-qty','cert-distribution'].forEach(function(id){
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('input', updateCertPreview);
+  });
 
   // Validate active profile — if it doesn't exist, force logout
   var storedId = localStorage.getItem(ACTIVE_PROFILE_KEY);
