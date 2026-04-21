@@ -16,32 +16,44 @@
 
     html, body {
       height: 100%;
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      font-family: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
       font-size: 14px;
-      color: #201f1e;
-      background: #f5f5f5;
+      color: #1a1a1a;
+      background: #f3f3f3;
+      -webkit-font-smoothing: antialiased;
     }
 
     :root {
-      --primary:        #0078d4;
-      --primary-dark:   #005a9e;
-      --primary-light:  #deecf9;
-      --suite-bar-bg:   #1b1a19;
+      /* Windows 11 / Fluent 2 accent palette */
+      --primary:        #0067c0;
+      --primary-dark:   #003e92;
+      --primary-hover:  #0057a9;
+      --primary-light:  #cfe4fb;
+      --suite-bar-bg:   #f9f9f9;
+      --suite-bar-fg:   #1a1a1a;
       --white:          #ffffff;
-      --gray-50:        #f9f9f9;
-      --gray-100:       #f3f2f1;
-      --gray-200:       #edebe9;
-      --gray-300:       #d1d1d1;
-      --gray-400:       #a19f9d;
-      --gray-600:       #605e5c;
-      --gray-800:       #323130;
-      --border:         #e1dfdd;
-      --shadow-sm:      0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06);
-      --shadow-md:      0 4px 6px rgba(0,0,0,0.07), 0 2px 4px rgba(0,0,0,0.05);
-      --shadow-lg:      0 10px 15px rgba(0,0,0,0.08), 0 4px 6px rgba(0,0,0,0.04);
+      --surface:        #ffffff;
+      --surface-2:      #fbfbfb;
+      --mica:           rgba(255,255,255,0.7);
+      --gray-50:        #fafafa;
+      --gray-100:       #f3f3f3;
+      --gray-200:       #ebebeb;
+      --gray-300:       #dcdcdc;
+      --gray-400:       #8a8886;
+      --gray-600:       #5d5b59;
+      --gray-800:       #1a1a1a;
+      --border:         rgba(0,0,0,0.08);
+      --border-strong:  rgba(0,0,0,0.15);
+      --shadow-sm:      0 1px 2px rgba(0,0,0,0.08);
+      --shadow-md:      0 4px 8px rgba(0,0,0,0.08), 0 0 2px rgba(0,0,0,0.06);
+      --shadow-lg:      0 8px 16px rgba(0,0,0,0.10), 0 0 2px rgba(0,0,0,0.06);
       --radius-sm:      4px;
       --radius-md:      8px;
-      --radius-lg:      12px;
+      --radius-lg:      8px;
+      --radius-xl:      12px;
+      --success:        #107c10;
+      --danger:         #c42b1c;
+      --warning:        #f7630c;
     }
 
     a {
@@ -75,71 +87,74 @@
     }
 
     /* =============================================
-       SUITE BAR (48px)
+       SUITE BAR (Win11 Mica-style title bar, 44px)
     ============================================= */
     .suite-bar {
-      height: 48px;
+      height: 44px;
       background: var(--suite-bar-bg);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 12px 0 8px;
+      padding: 0 12px 0 14px;
       position: sticky;
       top: 0;
       z-index: 200;
       flex-shrink: 0;
+      color: var(--suite-bar-fg);
     }
 
     .suite-bar-left {
       display: flex;
       align-items: center;
-      gap: 8px;
-    }
-
-    .waffle-btn {
-      width: 34px;
-      height: 34px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      color: #c8c6c4;
-      font-size: 18px;
-      transition: background 0.15s;
-      border: none;
-      background: transparent;
-    }
-    .waffle-btn:hover {
-      background: rgba(255,255,255,0.12);
+      gap: 10px;
     }
 
     .suite-app-name {
       display: flex;
       align-items: center;
-      gap: 6px;
-      color: #ffffff;
-      font-size: 15px;
+      gap: 8px;
+      color: var(--suite-bar-fg);
+      font-size: 14px;
       font-weight: 600;
       letter-spacing: -0.1px;
     }
     .suite-app-name .app-icon {
       color: var(--primary);
-      font-size: 18px;
+      font-size: 16px;
     }
 
     .suite-bar-right {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
     }
+
+    .suite-icon-btn {
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      color: var(--gray-800);
+      font-size: 15px;
+      transition: background 0.15s;
+      border: none;
+      background: transparent;
+    }
+    .suite-icon-btn:hover { background: rgba(0,0,0,0.06); }
+    body.dark .suite-icon-btn:hover { background: rgba(255,255,255,0.08); }
 
     /* Live indicator */
     .live-indicator {
       display: flex;
       align-items: center;
       gap: 6px;
-      color: #a9d18e;
+      color: var(--success);
       font-size: 12px;
       font-weight: 500;
     }
@@ -147,16 +162,16 @@
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: #10b981;
+      background: var(--success);
       animation: pulse-dot 2s ease-in-out infinite;
     }
 
     /* Clock */
     .suite-clock {
-      color: #c8c6c4;
+      color: var(--gray-600);
       font-size: 13px;
       font-variant-numeric: tabular-nums;
-      min-width: 44px;
+      min-width: 64px;
       text-align: right;
     }
 
@@ -175,68 +190,10 @@
       cursor: pointer;
       flex-shrink: 0;
       border: 2px solid transparent;
-      transition: border-color 0.15s;
+      transition: border-color 0.15s, box-shadow 0.15s;
     }
     .avatar:hover {
-      border-color: rgba(255,255,255,0.4);
-    }
-
-    /* =============================================
-       COMMAND BAR / TAB BAR (44px)
-    ============================================= */
-    .command-bar {
-      height: 44px;
-      background: var(--white);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: stretch;
-      padding: 0 8px;
-      position: sticky;
-      top: 48px;
-      z-index: 190;
-      flex-shrink: 0;
-      gap: 2px;
-    }
-
-    .tab-btn {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 0 14px;
-      border: none;
-      background: transparent;
-      cursor: pointer;
-      font-family: inherit;
-      font-size: 13.5px;
-      color: var(--gray-600);
-      border-bottom: 2px solid transparent;
-      margin-bottom: -1px;
-      border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-      transition: color 0.15s, background 0.15s;
-      white-space: nowrap;
-    }
-    .tab-btn:hover {
-      background: var(--gray-100);
-      color: var(--gray-800);
-    }
-    .tab-btn.active {
-      color: var(--primary);
-      border-bottom-color: var(--primary);
-      font-weight: 600;
-    }
-    .tab-btn .tab-icon {
-      font-size: 16px;
-      line-height: 1;
-    }
-
-    .command-bar-spacer {
-      flex: 1;
-    }
-
-    .command-bar-actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
+      box-shadow: 0 0 0 2px var(--primary-light);
     }
 
     /* =============================================
@@ -244,32 +201,97 @@
     ============================================= */
     .app-shell {
       display: flex;
-      height: calc(100vh - 48px - 44px);
+      height: calc(100vh - 44px);
       overflow: hidden;
     }
 
     /* =============================================
-       SIDEBAR (232px)
+       SIDEBAR (Win11 Navigation View — collapsible)
+       Collapsed: 52px (icons only)
+       Expanded: 260px (icons + labels)
     ============================================= */
     .sidebar {
-      width: 232px;
-      min-width: 232px;
-      background: var(--white);
+      width: 260px;
+      min-width: 260px;
+      background: var(--suite-bar-bg);
       border-right: 1px solid var(--border);
       display: flex;
       flex-direction: column;
-      overflow-y: auto;
-      overflow-x: hidden;
+      overflow: hidden;
       flex-shrink: 0;
+      transition: width 0.2s ease, min-width 0.2s ease;
+    }
+    .sidebar.collapsed {
+      width: 52px;
+      min-width: 52px;
+    }
+
+    .sidebar-toggle-row {
+      display: flex;
+      align-items: center;
+      padding: 8px 10px 4px;
+      gap: 6px;
+    }
+    .sidebar.collapsed .sidebar-toggle-row {
+      flex-direction: column;
+      padding: 8px 8px 4px;
+      gap: 4px;
+    }
+    .sidebar-toggle-btn {
+      width: 36px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      border-radius: var(--radius-sm);
+      font-size: 18px;
+      color: var(--gray-800);
+      transition: background 0.12s;
+      flex-shrink: 0;
+    }
+    .sidebar-toggle-btn:hover { background: rgba(0,0,0,0.05); }
+    body.dark .sidebar-toggle-btn:hover { background: rgba(255,255,255,0.08); }
+
+    .sidebar-refresh-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      padding: 7px 10px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      transition: background 0.15s;
+    }
+    .sidebar-refresh-btn:hover { background: var(--primary-hover); }
+    .sidebar.collapsed .sidebar-refresh-btn .refresh-label { display: none; }
+    .sidebar.collapsed .sidebar-refresh-btn {
+      padding: 7px 0;
+      justify-content: center;
+      width: 36px;
+      flex: 0 0 36px;
     }
 
     .sidebar-nav {
       flex: 1;
-      padding: 8px 0;
+      padding: 4px 8px 8px;
+      overflow-y: auto;
+      overflow-x: hidden;
     }
+    .sidebar-nav::-webkit-scrollbar { width: 6px; }
+    .sidebar-nav::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 3px; }
 
     .nav-group {
-      margin-bottom: 4px;
+      margin-bottom: 8px;
     }
 
     .nav-group-header {
@@ -278,37 +300,65 @@
       color: var(--gray-400);
       text-transform: uppercase;
       letter-spacing: 0.6px;
-      padding: 12px 16px 4px;
+      padding: 10px 10px 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      opacity: 1;
+      transition: opacity 0.15s;
+    }
+    .sidebar.collapsed .nav-group-header {
+      opacity: 0;
+      height: 8px;
+      padding: 4px 0 0;
     }
 
     .nav-item {
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 8px 16px;
+      gap: 12px;
+      padding: 8px 10px;
       cursor: pointer;
       font-size: 13.5px;
       color: var(--gray-800);
-      border-left: 3px solid transparent;
-      transition: background 0.12s, color 0.12s;
-      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-      margin: 1px 4px 1px 0;
+      position: relative;
+      transition: background 0.12s;
+      border-radius: var(--radius-sm);
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
     }
     .nav-item:hover {
-      background: var(--gray-100);
+      background: rgba(0,0,0,0.04);
     }
+    body.dark .nav-item:hover { background: rgba(255,255,255,0.06); }
     .nav-item.active {
-      background: var(--primary-light);
+      background: rgba(0,103,192,0.08);
       color: var(--primary);
-      border-left-color: var(--primary);
       font-weight: 600;
     }
+    body.dark .nav-item.active { background: rgba(76,194,255,0.12); }
+    .nav-item.active::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 8px;
+      bottom: 8px;
+      width: 3px;
+      border-radius: 2px;
+      background: var(--primary);
+    }
     .nav-item .nav-icon {
-      font-size: 16px;
-      width: 20px;
+      font-size: 18px;
+      width: 24px;
       text-align: center;
       flex-shrink: 0;
     }
+    .nav-item .nav-label {
+      opacity: 1;
+      transition: opacity 0.15s;
+    }
+    .sidebar.collapsed .nav-item .nav-label { opacity: 0; pointer-events: none; }
+    .sidebar.collapsed .nav-item { padding: 8px 6px; justify-content: center; }
     .nav-item .nav-badge {
       margin-left: auto;
       background: var(--primary);
@@ -325,7 +375,17 @@
     .sidebar-market {
       border-top: 1px solid var(--border);
       padding: 12px;
-      background: var(--gray-50);
+      background: rgba(0,0,0,0.02);
+      overflow: hidden;
+      transition: opacity 0.15s;
+    }
+    body.dark .sidebar-market { background: rgba(255,255,255,0.03); }
+    .sidebar.collapsed .sidebar-market {
+      opacity: 0;
+      pointer-events: none;
+      height: 0;
+      padding: 0;
+      border-top: none;
     }
     .sidebar-market-title {
       font-size: 11px;
@@ -374,11 +434,11 @@
     }
 
     /* =============================================
-       TICKER BAR (32px, blue)
+       TICKER BAR (32px, Win11 accent)
     ============================================= */
     .ticker-bar {
       height: 32px;
-      background: var(--primary);
+      background: linear-gradient(90deg, var(--primary-dark) 0%, var(--primary) 100%);
       color: var(--white);
       overflow: hidden;
       display: flex;
@@ -387,13 +447,13 @@
       position: relative;
     }
     .ticker-bar::before {
-      content: 'LIVE';
+      content: 'VANDAAG';
       position: absolute;
       left: 0;
       top: 0;
       height: 100%;
-      background: var(--primary-dark);
-      padding: 0 10px;
+      background: rgba(0,0,0,0.25);
+      padding: 0 12px;
       display: flex;
       align-items: center;
       font-size: 10px;
@@ -469,17 +529,17 @@
     }
 
     .kpi-card {
-      background: var(--white);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
       padding: 20px;
-      box-shadow: var(--shadow-sm);
-      transition: box-shadow 0.15s, transform 0.15s;
+      transition: box-shadow 0.2s, transform 0.15s, background 0.15s;
       animation: fade-in 0.3s ease-out;
+      position: relative;
     }
     .kpi-card:hover {
-      box-shadow: var(--shadow-md);
-      transform: translateY(-1px);
+      background: var(--surface-2);
+      box-shadow: var(--shadow-sm);
     }
     .kpi-card-label {
       font-size: 12px;
@@ -522,21 +582,20 @@
        CARD / PANEL
     ============================================= */
     .card {
-      background: var(--white);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
-      box-shadow: var(--shadow-sm);
-      margin-bottom: 20px;
+      margin-bottom: 16px;
       overflow: hidden;
       animation: fade-in 0.3s ease-out;
     }
     .card-header {
-      padding: 16px 20px;
+      padding: 14px 20px;
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      background: var(--white);
+      background: transparent;
     }
     .card-title {
       font-size: 15px;
@@ -559,21 +618,20 @@
       font-size: 13.5px;
     }
     .data-table thead th {
-      padding: 10px 14px;
+      padding: 12px 16px;
       text-align: left;
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 600;
-      color: var(--gray-400);
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      border-bottom: 2px solid var(--border);
-      background: var(--gray-50);
+      color: var(--gray-600);
+      letter-spacing: 0.2px;
+      border-bottom: 1px solid var(--border);
+      background: transparent;
       white-space: nowrap;
       cursor: pointer;
       user-select: none;
     }
     .data-table thead th:hover {
-      background: var(--gray-200);
+      background: rgba(0,0,0,0.03);
       color: var(--gray-800);
     }
     .data-table thead th.sort-asc::after  { content: ' ↑'; color: var(--primary); }
@@ -583,10 +641,13 @@
       transition: background 0.1s;
     }
     .data-table tbody tr:nth-child(even) {
-      background: #f9f9f9;
+      background: transparent;
     }
     .data-table tbody tr:hover {
-      background: var(--primary-light) !important;
+      background: rgba(0,103,192,0.06) !important;
+    }
+    body.dark .data-table tbody tr:hover {
+      background: rgba(76,194,255,0.08) !important;
     }
     .data-table tbody td {
       padding: 10px 14px;
@@ -637,13 +698,14 @@
       border-radius: var(--radius-sm);
       font-family: inherit;
       font-size: 13.5px;
-      font-weight: 600;
+      font-weight: 500;
       cursor: pointer;
-      transition: background 0.15s, box-shadow 0.15s, border-color 0.15s;
+      transition: background 0.15s, box-shadow 0.15s, border-color 0.15s, transform 0.1s;
       border: 1px solid transparent;
       white-space: nowrap;
       text-decoration: none;
     }
+    .btn:active:not(:disabled) { transform: scale(0.98); }
     .btn:disabled {
       opacity: 0.5;
       cursor: not-allowed;
@@ -652,22 +714,22 @@
     .btn-primary {
       background: var(--primary);
       color: var(--white);
-      border-color: var(--primary);
+      border-color: transparent;
+      box-shadow: inset 0 -1px 0 rgba(0,0,0,0.12);
     }
     .btn-primary:hover:not(:disabled) {
-      background: var(--primary-dark);
-      border-color: var(--primary-dark);
-      box-shadow: var(--shadow-sm);
+      background: var(--primary-hover);
     }
 
     .btn-secondary {
-      background: var(--white);
-      color: var(--primary);
-      border-color: var(--primary);
+      background: var(--surface);
+      color: var(--gray-800);
+      border-color: var(--border-strong);
     }
     .btn-secondary:hover:not(:disabled) {
-      background: var(--primary-light);
+      background: rgba(0,0,0,0.04);
     }
+    body.dark .btn-secondary:hover:not(:disabled) { background: rgba(255,255,255,0.06); }
 
     .btn-ghost {
       background: transparent;
@@ -1222,34 +1284,6 @@
     .positive { color: #107c10; }
     .negative { color: #d13438; }
 
-    .waffle-menu {
-      display: grid;
-      grid-template-columns: repeat(3, 6px);
-      gap: 3px;
-      padding: 8px;
-      cursor: pointer;
-      border-radius: var(--radius-sm);
-    }
-    .waffle-menu:hover { background: rgba(255,255,255,0.12); }
-    .waffle-menu span {
-      width: 6px; height: 6px;
-      background: #c8c6c4;
-      border-radius: 1px;
-    }
-
-    .app-name {
-      color: #fff;
-      font-size: 15px;
-      font-weight: 600;
-    }
-    .app-name::first-letter { color: var(--primary); }
-
-    .suite-clock {
-      color: #c8c6c4;
-      font-size: 13px;
-      font-variant-numeric: tabular-nums;
-    }
-
     .status-dot {
       width: 8px; height: 8px;
       border-radius: 50%;
@@ -1486,24 +1520,32 @@
        DARK MODE
     ============================================= */
     body.dark {
-      --white: #1e1e1e;
-      --gray-50: #252525;
-      --gray-100: #2d2d2d;
-      --gray-200: #3a3a3a;
+      --primary: #4cc2ff;
+      --primary-dark: #0067c0;
+      --primary-hover: #62cdff;
+      --primary-light: rgba(76,194,255,0.15);
+      --suite-bar-bg: #202020;
+      --suite-bar-fg: #f5f5f5;
+      --white: #2b2b2b;
+      --surface: #2b2b2b;
+      --surface-2: #323232;
+      --mica: rgba(32,32,32,0.7);
+      --gray-50: #2b2b2b;
+      --gray-100: #333;
+      --gray-200: #3c3c3c;
       --gray-300: #4a4a4a;
-      --gray-400: #888;
-      --gray-600: #bbb;
-      --gray-800: #e0e0e0;
-      --border: #3a3a3a;
-      --primary-light: #1a3a5c;
-      --shadow-sm: 0 1px 3px rgba(0,0,0,0.3);
-      --shadow-md: 0 4px 6px rgba(0,0,0,0.3);
-      --shadow-lg: 0 10px 15px rgba(0,0,0,0.4);
-      color: #e0e0e0;
-      background: #121212;
+      --gray-400: #a0a0a0;
+      --gray-600: #c8c8c8;
+      --gray-800: #f5f5f5;
+      --border: rgba(255,255,255,0.08);
+      --border-strong: rgba(255,255,255,0.15);
+      --shadow-sm: 0 1px 3px rgba(0,0,0,0.5);
+      --shadow-md: 0 4px 6px rgba(0,0,0,0.6);
+      --shadow-lg: 0 10px 15px rgba(0,0,0,0.7);
+      color: #f5f5f5;
+      background: #1a1a1a;
     }
-    body.dark .suite-bar { background: #0d0d0d; }
-    body.dark .main-content { background: #121212; }
+    body.dark .main-content { background: #1a1a1a; }
     body.dark .data-table tbody tr:nth-child(even) { background: #252525; }
     body.dark .data-table tbody tr:hover { background: var(--primary-light) !important; }
     body.dark .ai-text { background: #1e1e1e; }
@@ -1526,7 +1568,7 @@
     /* Login wall overlay */
     #login-wall {
       position: fixed;
-      top: 48px; left: 0; right: 0; bottom: 0;
+      top: 44px; left: 0; right: 0; bottom: 0;
       background: var(--gray-100);
       z-index: 300;
       display: flex;
@@ -1562,9 +1604,9 @@
     /* Profile switcher */
     .profile-dropdown {
       position: absolute;
-      top: 48px;
+      top: 44px;
       right: 12px;
-      background: var(--white);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
       box-shadow: var(--shadow-lg);
@@ -1604,8 +1646,16 @@
     ============================================= */
     @media (max-width: 900px) {
       .sidebar {
+        width: 52px;
+        min-width: 52px;
+      }
+      .sidebar .nav-label,
+      .sidebar .nav-group-header,
+      .sidebar .refresh-label,
+      .sidebar-market {
         display: none;
       }
+      .sidebar .nav-item { padding: 8px 6px; justify-content: center; }
     }
 
     @media (max-width: 600px) {
@@ -1619,13 +1669,6 @@
       .page-content {
         padding: 16px;
       }
-      .command-bar {
-        overflow-x: auto;
-      }
-      .tab-btn {
-        padding: 0 10px;
-        font-size: 12.5px;
-      }
     }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -1635,36 +1678,13 @@
   <!-- SUITE BAR -->
   <div class="suite-bar">
     <div class="suite-bar-left">
-      <div class="waffle-menu">
-        <span></span><span></span><span></span>
-        <span></span><span></span><span></span>
-        <span></span><span></span><span></span>
-      </div>
-      <span class="app-name">◆ Meridian · Portfolio Intelligence</span>
+      <span class="suite-app-name"><span class="app-icon">◆</span> Meridian · Portfolio Intelligence</span>
     </div>
     <div class="suite-bar-right">
       <span class="live-indicator"><span class="live-dot"></span> Live</span>
       <span class="suite-clock" id="clock"></span>
-      <button id="dark-mode-btn" onclick="toggleDarkMode()" style="background:transparent;border:none;cursor:pointer;font-size:18px;padding:4px 8px;border-radius:4px;color:#c8c6c4;" title="Donkere/lichte modus">🌙</button>
-      <div class="avatar" id="profile-avatar" onclick="showProfileSwitcher()" style="cursor:pointer;" title="Profiel wisselen">TJ</div>
-    </div>
-  </div>
-
-  <!-- COMMAND BAR -->
-  <div class="command-bar">
-    <button class="tab-btn active" data-tab="portfolio" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">📊</span> Portfolio Overzicht</button>
-    <button class="tab-btn" data-tab="advice" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🤖</span> AI Advies</button>
-    <button class="tab-btn" data-tab="add" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">➕</span> Positie Toevoegen</button>
-    <button class="tab-btn" data-tab="import" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">📸</span> Screenshot Import</button>
-    <button class="tab-btn" data-tab="risk" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">⚠️</span> Risico Analyse</button>
-    <button class="tab-btn" data-tab="esg" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🌱</span> Duurzaamheid</button>
-    <button class="tab-btn" data-tab="degiro" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🏦</span> DEGIRO Kernselectie</button>
-    <button class="tab-btn" data-tab="currency" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">💱</span> Valutarisico</button>
-    <button class="tab-btn" data-tab="savings" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">🏦</span> Spaarrekeningen</button>
-    <button class="tab-btn" data-tab="wealth" onclick="switchTab(this.dataset.tab)"><span class="tab-icon">💎</span> Vermogen</button>
-    <div class="command-bar-spacer"></div>
-    <div class="command-bar-actions">
-      <button id="refresh-all-btn" class="btn btn-sm btn-primary" onclick="refreshAll()" title="Ververs alle koersen en wisselkoersen" style="font-size:12px;padding:4px 12px;display:flex;align-items:center;gap:4px;">🔄 Ververs Koersen</button>
+      <button id="dark-mode-btn" class="suite-icon-btn" onclick="toggleDarkMode()" title="Donkere/lichte modus">🌙</button>
+      <div class="avatar" id="profile-avatar" onclick="showProfileSwitcher()" title="Profiel wisselen">TJ</div>
     </div>
   </div>
 
@@ -1672,31 +1692,38 @@
   <div class="app-shell">
 
     <!-- SIDEBAR -->
-    <div class="sidebar">
+    <div class="sidebar" id="sidebar">
+      <div class="sidebar-toggle-row">
+        <button class="sidebar-toggle-btn" onclick="toggleSidebar()" title="Menu in-/uitklappen">☰</button>
+        <button class="sidebar-refresh-btn" onclick="refreshAll()" title="Ververs alle koersen en wisselkoersen">
+          <span style="font-size:14px;">🔄</span>
+          <span class="refresh-label">Ververs Koersen</span>
+        </button>
+      </div>
       <div class="sidebar-nav">
         <div class="nav-group">
-          <div class="nav-group-header">PORTFOLIO</div>
-          <div class="nav-item active" onclick="switchTab('portfolio')"><span class="nav-icon">📊</span> Overzicht</div>
-          <div class="nav-item" onclick="switchTab('add')"><span class="nav-icon">➕</span> Positie Toevoegen</div>
-          <div class="nav-item" onclick="switchTab('import')"><span class="nav-icon">📸</span> Screenshot Import</div>
+          <div class="nav-group-header">Portfolio</div>
+          <div class="nav-item active" data-tab="portfolio" onclick="switchTab('portfolio')" title="Overzicht"><span class="nav-icon">📊</span><span class="nav-label">Overzicht</span></div>
+          <div class="nav-item" data-tab="add" onclick="switchTab('add')" title="Positie Toevoegen"><span class="nav-icon">➕</span><span class="nav-label">Positie Toevoegen</span></div>
+          <div class="nav-item" data-tab="import" onclick="switchTab('import')" title="Screenshot Import"><span class="nav-icon">📸</span><span class="nav-label">Screenshot Import</span></div>
         </div>
         <div class="nav-group">
-          <div class="nav-group-header">ANALYSE</div>
-          <div class="nav-item" onclick="switchTab('risk')"><span class="nav-icon">⚠️</span> Risicoprofiel</div>
-          <div class="nav-item" onclick="switchTab('esg')"><span class="nav-icon">🌱</span> Duurzaamheid</div>
-          <div class="nav-item" onclick="switchTab('currency')"><span class="nav-icon">💱</span> Valutarisico</div>
-          <div class="nav-item" onclick="switchTab('advice')"><span class="nav-icon">🤖</span> AI Advies</div>
-          <div class="nav-item" onclick="switchTab('degiro')"><span class="nav-icon">🏦</span> DEGIRO Kernselectie</div>
+          <div class="nav-group-header">Analyse</div>
+          <div class="nav-item" data-tab="risk" onclick="switchTab('risk')" title="Risicoprofiel"><span class="nav-icon">⚠️</span><span class="nav-label">Risicoprofiel</span></div>
+          <div class="nav-item" data-tab="esg" onclick="switchTab('esg')" title="Duurzaamheid"><span class="nav-icon">🌱</span><span class="nav-label">Duurzaamheid</span></div>
+          <div class="nav-item" data-tab="currency" onclick="switchTab('currency')" title="Valutarisico"><span class="nav-icon">💱</span><span class="nav-label">Valutarisico</span></div>
+          <div class="nav-item" data-tab="advice" onclick="switchTab('advice')" title="AI Advies"><span class="nav-icon">🤖</span><span class="nav-label">AI Advies</span></div>
+          <div class="nav-item" data-tab="degiro" onclick="switchTab('degiro')" title="DEGIRO Kernselectie"><span class="nav-icon">🏦</span><span class="nav-label">DEGIRO Kernselectie</span></div>
         </div>
         <div class="nav-group">
-          <div class="nav-group-header">VERMOGEN</div>
-          <div class="nav-item" onclick="switchTab('savings')"><span class="nav-icon">🏦</span> Spaarrekeningen</div>
-          <div class="nav-item" onclick="switchTab('wealth')"><span class="nav-icon">💎</span> Totaaloverzicht</div>
+          <div class="nav-group-header">Vermogen</div>
+          <div class="nav-item" data-tab="savings" onclick="switchTab('savings')" title="Spaarrekeningen"><span class="nav-icon">🏦</span><span class="nav-label">Spaarrekeningen</span></div>
+          <div class="nav-item" data-tab="wealth" onclick="switchTab('wealth')" title="Totaaloverzicht"><span class="nav-icon">💎</span><span class="nav-label">Totaaloverzicht</span></div>
         </div>
         <div class="nav-group">
-          <div class="nav-group-header">INSTELLINGEN</div>
-          <div class="nav-item" onclick="switchTab('apiconfig')"><span class="nav-icon">🔑</span> API Configuratie</div>
-          <div class="nav-item" onclick="switchTab('settings')"><span class="nav-icon">⚙️</span> Voorkeuren</div>
+          <div class="nav-group-header">Instellingen</div>
+          <div class="nav-item" data-tab="apiconfig" onclick="switchTab('apiconfig')" title="API Configuratie"><span class="nav-icon">🔑</span><span class="nav-label">API Configuratie</span></div>
+          <div class="nav-item" data-tab="settings" onclick="switchTab('settings')" title="Voorkeuren"><span class="nav-icon">⚙️</span><span class="nav-label">Voorkeuren</span></div>
         </div>
       </div>
 
@@ -1738,7 +1765,7 @@
         <div class="ticker-track" style="animation:none;">
           <span id="ticker-text">Klik 🔄 om nieuws te laden</span>
         </div>
-        <button onclick="delete AI_CACHE['ticker'];fetchNewsTicker()" style="position:absolute;right:8px;top:4px;background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:12px;z-index:2;" title="Ververs nieuws">🔄</button>
+        <button onclick="Object.keys(AI_CACHE).filter(k=>k.startsWith('ticker')).forEach(k=>delete AI_CACHE[k]);fetchNewsTicker()" style="position:absolute;right:8px;top:4px;background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:12px;z-index:2;" title="Ververs nieuws">🔄</button>
       </div>
 
       <!-- PAGE CONTENT WRAPPER -->
@@ -1851,7 +1878,11 @@
       <!-- PAGE: AI ADVIES -->
       <div id="page-advice" class="page">
 
-        <h2>Kies uw AI Beleggingsadviseur</h2>
+        <div class="page-header">
+          <div class="page-title">AI Beleggingsstijlen</div>
+          <div class="page-subtitle">Educatieve analyses in de stijl van bekende investeerders — geen persoonlijk advies</div>
+        </div>
+        <h2 style="margin-bottom:16px;">Kies een beleggingsfilosofie om te illustreren</h2>
 
         <div class="investor-grid">
 
@@ -2656,16 +2687,32 @@ function switchTab(tabName) {
     updateProfileUI(); // Show login wall
     return;
   }
-  // Update command bar tabs
-  document.querySelectorAll('.command-bar button').forEach(b => b.classList.remove('active'));
-  const tabBtn = document.querySelector(`.command-bar button[data-tab="${tabName}"]`);
-  if (tabBtn) tabBtn.classList.add('active');
   // Update sidebar nav items
   document.querySelectorAll('.sidebar .nav-item').forEach(n => n.classList.remove('active'));
+  const navItem = document.querySelector(`.sidebar .nav-item[data-tab="${tabName}"]`);
+  if (navItem) navItem.classList.add('active');
   // Update pages
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   const page = document.getElementById('page-' + tabName);
   if (page) page.classList.add('active');
+  // Scroll page content to top when switching tabs
+  const pageContent = document.querySelector('.page-content');
+  if (pageContent) pageContent.scrollTop = 0;
+}
+
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  if (!sidebar) return;
+  sidebar.classList.toggle('collapsed');
+  try { localStorage.setItem('meridian-sidebar-collapsed', sidebar.classList.contains('collapsed') ? '1' : '0'); } catch (e) {}
+}
+
+function restoreSidebarState() {
+  try {
+    if (localStorage.getItem('meridian-sidebar-collapsed') === '1') {
+      document.getElementById('sidebar').classList.add('collapsed');
+    }
+  } catch (e) {}
 }
 
 // ------------------------------------------------------------
@@ -2825,12 +2872,16 @@ let tickerInterval = null;
 
 async function fetchNewsTicker() {
   try {
-    const cached = getCached('ticker');
+    const today = new Date();
+    const todayStr = today.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const isoDate = today.toISOString().slice(0, 10);
+    const cacheKey = 'ticker_' + isoDate;
+    const cached = getCached(cacheKey);
     const text = cached || await callClaudeWithSearch([{
       role: 'user',
-      content: 'Geef 5 actuele beursnieuwskoppen in het Nederlands, max 15 woorden per kop. Eén per regel. Prefix: [POSITIEF], [NEGATIEF] of [NEUTRAAL]. Alleen de koppen.'
+      content: `Geef uitsluitend beursnieuwskoppen die VANDAAG (${todayStr}, ISO ${isoDate}) zijn gepubliceerd. Zoek op het web en gebruik alleen bronnen met een publicatiedatum van vandaag. Negeer ouder nieuws volledig. Maximaal 5 koppen in het Nederlands, max 15 woorden per kop. Eén kop per regel. Prefix elke regel met [POSITIEF], [NEGATIEF] of [NEUTRAAL]. Geef alleen de koppen terug, geen inleiding, geen bronvermelding, geen datum.`
     }]);
-    if (!cached) setCache('ticker', text);
+    if (!cached) setCache(cacheKey, text);
     const tickerEl = document.getElementById('ticker-text');
     if (tickerEl) {
       // Parse and colorize
@@ -3044,11 +3095,11 @@ function formatAIText(text) {
 // ============ INVESTOR SELECTION & AI ADVICE ============
 let selectedInvestor = null;
 const investorInfo = {
-  buffett: { name: 'Warren Buffett', philosophy: 'Waarde-beleggen, lange termijn, sterke moats, lage schulden', style: 'Je bent Warren Buffett. Adviseer op basis van waarde-beleggen: zoek ondergewaardeerde bedrijven met sterke concurrentievoordelen, voorspelbare kasstromen en competent management. Vermijd speculatie, denk op 10+ jaar termijn.' },
-  lynch: { name: 'Peter Lynch', philosophy: 'Investeer in wat je kent, groei tegen redelijke prijs', style: 'Je bent Peter Lynch. Adviseer op basis van GARP (Growth at Reasonable Price): zoek bedrijven die je begrijpt, met sterke groei maar redelijke waardering. Categoriseer in slow growers, stalwarts, fast growers, cyclicals, turnarounds en asset plays.' },
-  dalio: { name: 'Ray Dalio', philosophy: 'Alle-weer portfolio, macro-economisch, risicopariteit', style: 'Je bent Ray Dalio. Adviseer op basis van het All Weather Portfolio concept: diversifieer over activaklassen die in verschillende economische seizoenen presteren. Focus op risicopariteit en correlaties.' },
-  wood: { name: 'Cathie Wood', philosophy: 'Disruptieve innovatie, exponentiële groei, 5-jaar horizon', style: 'Je bent Cathie Wood. Adviseer op basis van disruptieve innovatie: zoek bedrijven in AI, robotica, blockchain, genomica en energieopslag die exponentieel kunnen groeien. Accepteer hogere volatiliteit voor hoger rendement.' },
-  soros: { name: 'George Soros', philosophy: 'Reflexiviteit, macro-trends, contrair denken', style: 'Je bent George Soros. Adviseer op basis van reflexiviteitstheorie en macro-economische trends: identificeer marktinefficiënties, wees contrair wanneer de markt overdrijft. Focus op valuta-, rente- en geopolitieke trends.' }
+  buffett: { name: 'Warren Buffett', philosophy: 'Waarde-beleggen, lange termijn, sterke moats, lage schulden', style: 'de waarde-beleggingsmethode van Warren Buffett — focus op ondergewaardeerde bedrijven met duurzame concurrentievoordelen (moats), voorspelbare kasstromen, competent management en een horizon van 10+ jaar. Speculatie wordt vermeden.' },
+  lynch: { name: 'Peter Lynch', philosophy: 'Investeer in wat je kent, groei tegen redelijke prijs', style: 'de GARP-methodiek (Growth at Reasonable Price) van Peter Lynch — zoek begrijpelijke bedrijven met sterke groei en redelijke waardering, gecategoriseerd als slow growers, stalwarts, fast growers, cyclicals, turnarounds of asset plays.' },
+  dalio: { name: 'Ray Dalio', philosophy: 'Alle-weer portfolio, macro-economisch, risicopariteit', style: 'het All Weather Portfolio-concept van Ray Dalio — diversificatie over activaklassen die in verschillende economische seizoenen presteren, met nadruk op risicopariteit en correlaties.' },
+  wood: { name: 'Cathie Wood', philosophy: 'Disruptieve innovatie, exponentiële groei, 5-jaar horizon', style: 'de disruptieve-innovatie benadering van Cathie Wood — focus op AI, robotica, blockchain, genomica en energieopslag met exponentieel groeipotentieel en hogere volatiliteit.' },
+  soros: { name: 'George Soros', philosophy: 'Reflexiviteit, macro-trends, contrair denken', style: 'de reflexiviteitstheorie en macro-benadering van George Soros — identificeer marktinefficiënties, contrair denken bij overdrijvingen, focus op valuta-, rente- en geopolitieke trends.' }
 };
 
 function selectInvestor(el) {
@@ -3079,17 +3130,30 @@ async function generateAdvice() {
   const info = investorInfo[selectedInvestor];
   const portfolio = loadPortfolio();
   const portfolioSummary = portfolio.length > 0
-    ? 'Huidig portfolio:\n' + portfolio.map(p => '- ' + p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks à €' + p.currentPrice).join('\n')
-    : 'De belegger heeft nog geen bestaand portfolio.';
+    ? 'Bestaand portfolio van de gebruiker:\n' + portfolio.map(p => '- ' + p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks à €' + p.currentPrice + ' — type ' + (p.type || 'onbekend')).join('\n')
+    : 'Geen bestaand portfolio aanwezig.';
   try {
-    const text = await callClaudeWithSearch([{
-      role: 'user',
-      content: info.style + '\n\nEen belegger vraagt jouw advies:\n- Te beleggen bedrag: €' + amount + '\n- Tijdshorizon: ' + horizon + '\n- Gewenste types: ' + types.join(', ') + '\n- ESG-voorkeur: ' + esgPref + '\n' + portfolioSummary + '\n\nGeef een uitgebreid, gepersonaliseerd beleggingsadvies in het Nederlands met:\n1. Jouw visie op de huidige markt\n2. Concrete beleggingsvoorstellen met percentages\n3. Waarom elk voorstel past bij jouw filosofie\n4. Risico\'s en waar je op moet letten\n5. Tijdlijn en wanneer te heroverwegen\n\nGebruik actuele marktinformatie.'
-    }]);
-    resultDiv.innerHTML = '<h3>💡 Advies van ' + info.name + '</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+    const prompt = 'Je bent een educatieve financiële schrijver die beleggingsstrategieën van beroemde investeerders illustreert voor leerdoeleinden. Dit is geen persoonlijk financieel advies — de gebruiker begrijpt dat dit een educatieve illustratie is van hoe een bepaalde beleggingsstijl een portfolio zou kunnen benaderen.\n\n' +
+      'STIJL: Illustreer ' + info.style + '\n\n' +
+      'CASUS (fictief scenario ter illustratie):\n' +
+      '- Te alloceren bedrag: €' + amount + '\n' +
+      '- Tijdshorizon: ' + horizon + '\n' +
+      '- Gewenste activaklassen: ' + types.join(', ') + '\n' +
+      '- ESG-voorkeur: ' + esgPref + '\n' +
+      portfolioSummary + '\n\n' +
+      'OPDRACHT: Schrijf een uitgebreide educatieve analyse in het Nederlands die toont HOE deze beleggingsfilosofie tegen het scenario aankijkt. Structureer als volgt:\n' +
+      '1. Marktcontext — hoe deze stijl de huidige markt ziet (gebruik actuele data)\n' +
+      '2. Illustratieve allocatie-voorbeelden met percentages en concrete instrumenten/ETFs/aandelen die passen bij de filosofie\n' +
+      '3. Redenering per keuze — waarom dit past bij de filosofie\n' +
+      '4. Risico-overwegingen en aandachtspunten die bij deze stijl horen\n' +
+      '5. Heroverwegingspunten en evaluatiemomenten\n\n' +
+      'Eindig met een korte disclaimer dat dit educatief materiaal is dat een beleggingsstijl illustreert, en geen persoonlijk financieel advies vervangt. De gebruiker beslist zelf over eventuele beleggingskeuzes, eventueel met een erkend financieel adviseur.\n\n' +
+      'Schrijf concreet en informatief — vermijd generieke disclaimers halverwege de tekst. Gebruik actuele marktinformatie waar relevant.';
+    const text = await callClaudeWithSearch([{ role: 'user', content: prompt }]);
+    resultDiv.innerHTML = '<h3>💡 Educatieve analyse in de stijl van ' + info.name + '</h3><div class="ai-text">' + formatAIText(text) + '</div>';
   } catch (e) {
     resultDiv.innerHTML = '';
-    showError('Fout bij genereren advies: ' + e.message);
+    showError('Fout bij genereren analyse: ' + e.message);
   }
 }
 
@@ -4387,6 +4451,7 @@ document.addEventListener('DOMContentLoaded', function() {
   initSearch();
   initUpload();
   initDarkMode();
+  restoreSidebarState();
   ['cert-buyvalue','cert-currentvalue','cert-qty','cert-distribution'].forEach(function(id){
     var el = document.getElementById(id);
     if (el) el.addEventListener('input', updateCertPreview);
