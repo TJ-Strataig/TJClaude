@@ -2171,7 +2171,7 @@
           <span class="status-dot" id="mkt-btc-status"></span>
         </div>
       </div>
-    </div>
+    </nav>
     <!-- END SIDEBAR -->
 
     <!-- CONTENT AREA -->
@@ -2724,12 +2724,13 @@
           <div class="page-subtitle">Compleet overzicht van uw beleggingen en spaargeld</div>
         </div>
 
+        <!-- Hero: expressive total wealth (oversized typography moment) -->
+        <div class="card" style="padding:28px 32px;margin-bottom:20px;background:linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);">
+          <div class="hero-label">Totaal vermogen</div>
+          <div class="hero-amount" id="wealth-total">€0,00</div>
+        </div>
+
         <div class="kpi-grid">
-          <div class="kpi-card" style="border-left: 4px solid var(--primary);">
-            <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12l4 6-10 13L2 9z"/><path d="M12 22V9"/><path d="m2 9 10 0 10 0"/></svg></span>
-            <div class="kpi-card-label">Totaal Vermogen</div>
-            <div class="kpi-card-value" id="wealth-total">€0,00</div>
-          </div>
           <div class="kpi-card">
             <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg></span>
             <div class="kpi-card-label">Beleggingen</div>
@@ -3187,6 +3188,41 @@ document.addEventListener('click', function(e) {
   }
 });
 
+// ============ NUMBER COUNT-UP ANIMATIONS ============
+// Honors prefers-reduced-motion; idempotent via data-val cache.
+const _prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function _animateNumber(el, target, formatFn, dur) {
+  if (!el) return;
+  dur = dur || 600;
+  const startRaw = parseFloat(el.dataset.val);
+  const start = isFinite(startRaw) ? startRaw : target; // first render: no animation, just set
+  const t0 = performance.now();
+  if (_prefersReducedMotion || start === target) {
+    el.textContent = formatFn(target);
+    el.dataset.val = target;
+    return;
+  }
+  const easeOut = x => 1 - Math.pow(1 - x, 3);
+  function frame(now) {
+    const p = Math.min(1, (now - t0) / dur);
+    const v = start + (target - start) * easeOut(p);
+    el.textContent = formatFn(v);
+    if (p < 1) requestAnimationFrame(frame);
+    else el.dataset.val = target;
+  }
+  requestAnimationFrame(frame);
+}
+function animateCurrency(el, value) {
+  _animateNumber(el, value, v => '€' + v.toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+}
+function animatePercent(el, value) {
+  _animateNumber(el, value, v => (v >= 0 ? '+' : '') + v.toFixed(2) + '%');
+}
+function animateInteger(el, value) {
+  _animateNumber(el, value, v => Math.round(v).toLocaleString('nl-NL'));
+}
+
 function toggleSidebar() {
   const sidebar = document.getElementById('sidebar');
   if (!sidebar) return;
@@ -3403,6 +3439,28 @@ function renderPortfolio() {
   const tbody = document.getElementById('portfolio-body');
   if (!tbody) return;
 
+  // Empty state when no positions
+  if (portfolio.length === 0) {
+    const colspan = 14;
+    tbody.innerHTML = '<tr><td colspan="' + colspan + '" style="padding:0;border:none;">'
+      + '<div class="empty-state">'
+      + '  <div class="empty-state-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg></div>'
+      + '  <div class="empty-state-title">Nog geen posities</div>'
+      + '  <div class="empty-state-text">Voeg een aandeel, ETF of certificaat toe, of importeer een screenshot van uw broker.</div>'
+      + '  <div style="display:inline-flex;gap:8px;">'
+      + '    <button class="btn btn-primary btn-sm" onclick="switchTab(\'add\')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span>Positie toevoegen</span></button>'
+      + '    <button class="btn btn-secondary btn-sm" onclick="switchTab(\'import\')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span>Screenshot importeren</span></button>'
+      + '  </div>'
+      + '</div></td></tr>';
+    // Clear KPIs
+    const kp = document.querySelectorAll('.kpi-card .kpi-card-value');
+    if (kp[0]) kp[0].textContent = '€0,00';
+    if (kp[1]) kp[1].textContent = '—';
+    if (kp[2]) kp[2].textContent = '0,00%';
+    if (kp[3]) kp[3].textContent = '0';
+    return;
+  }
+
   let totalValue = 0, totalCost = 0, dayChange = 0;
 
   tbody.innerHTML = '';
@@ -3481,13 +3539,14 @@ function renderPortfolio() {
   const kpiReturn = document.getElementById('kpi-return');
   const kpiCount = document.getElementById('kpi-count');
 
-  if (kpiTotal) kpiTotal.querySelector('.kpi-card-value').textContent = '€' + totalValue.toLocaleString('nl-NL', {minimumFractionDigits: 2});
+  if (kpiTotal) animateCurrency(kpiTotal.querySelector('.kpi-card-value'), totalValue);
   if (kpiReturn) {
     const el = kpiReturn.querySelector('.kpi-card-value');
-    el.textContent = (totalReturn >= 0 ? '+' : '') + totalReturn.toFixed(2) + '%';
-    el.className = 'kpi-card-value ' + (totalReturn >= 0 ? 'positive' : 'negative');
+    animatePercent(el, totalReturn);
+    el.classList.remove('positive', 'negative');
+    el.classList.add(totalReturn >= 0 ? 'positive' : 'negative');
   }
-  if (kpiCount) kpiCount.querySelector('.kpi-card-value').textContent = portfolio.length;
+  if (kpiCount) animateInteger(kpiCount.querySelector('.kpi-card-value'), portfolio.length);
   if (kpiDay) kpiDay.querySelector('.kpi-card-value').textContent = '—'; // placeholder, would need intraday data
   // Update wealth overview when portfolio changes
   if (typeof renderWealthOverview === 'function') renderWealthOverview();
@@ -3555,7 +3614,7 @@ async function generatePortfolioAnalysis() {
   const portfolio = loadPortfolio();
   if (portfolio.length === 0) { showError('Voeg eerst posities toe aan uw portfolio.'); return; }
   const resultDiv = document.getElementById('portfolio-analysis-result');
-  resultDiv.innerHTML = '<div class="loading-spinner"></div><p>AI analyse wordt gegenereerd...</p>';
+  resultDiv.innerHTML = '<div class="loading-center" role="status" aria-live="polite"><div class="spinner spinner-lg" aria-hidden="true"></div><span style="color:var(--text-tertiary);font-size:13px;">AI-analyse wordt gegenereerd</span></div><div style="margin-top:18px;"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line" style="width:85%;"></div><div class="skeleton skeleton-line" style="width:72%;"></div></div>';
   try {
     const summary = portfolio.map(p => `${p.name} (${p.ticker}): ${p.qty} stuks, aankoopprijs €${p.buyPrice}, huidige prijs €${p.currentPrice}, type: ${p.type}`).join('\n');
     const cacheKey = 'portfolio-analysis-' + summary.length;
@@ -3618,7 +3677,7 @@ async function generateAdvice() {
   if (!amount || parseFloat(amount) <= 0) { showError('Vul een geldig beleggingsbedrag in.'); return; }
   if (types.length === 0) { showError('Selecteer minstens één beleggingstype.'); return; }
   const resultDiv = document.getElementById('advice-result');
-  resultDiv.innerHTML = '<div class="loading-spinner"></div><p>Uw persoonlijke advies wordt gegenereerd...</p>';
+  resultDiv.innerHTML = '<div class="loading-center" role="status" aria-live="polite"><div class="spinner spinner-lg" aria-hidden="true"></div><span style="color:var(--text-tertiary);font-size:13px;">Uw persoonlijke advies wordt gegenereerd</span></div><div style="margin-top:18px;"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line" style="width:85%;"></div></div>';
   const info = investorInfo[selectedInvestor];
   const portfolio = loadPortfolio();
   const portfolioSummary = portfolio.length > 0
@@ -3961,7 +4020,7 @@ async function generateRiskAnalysis() {
   var portfolio = loadPortfolio();
   if (portfolio.length === 0) { showError('Voeg eerst posities toe aan uw portfolio.'); return; }
   var resultDiv = document.getElementById('risk-result');
-  resultDiv.innerHTML = '<div class="loading-spinner"></div><p>Risicoanalyse wordt gegenereerd...</p>';
+  resultDiv.innerHTML = '<div class="loading-center" role="status" aria-live="polite"><div class="spinner spinner-lg" aria-hidden="true"></div><span style="color:var(--text-tertiary);font-size:13px;">Risico-analyse wordt gegenereerd</span></div><div style="margin-top:18px;"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line" style="width:80%;"></div></div>';
   try {
     var summary = portfolio.map(function(p) { return p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks, type ' + p.type + ', waarde €' + (parseFloat(p.qty) * parseFloat(p.currentPrice)).toFixed(2); }).join('\n');
     var totalValue = portfolio.reduce(function(sum, p) { return sum + parseFloat(p.qty) * parseFloat(p.currentPrice); }, 0);
@@ -3984,7 +4043,7 @@ async function generateESGReport() {
   var portfolio = loadPortfolio();
   if (portfolio.length === 0) { showError('Voeg eerst posities toe aan uw portfolio.'); return; }
   var resultDiv = document.getElementById('esg-result');
-  resultDiv.innerHTML = '<div class="loading-spinner"></div><p>Duurzaamheidsrapport wordt gegenereerd...</p>';
+  resultDiv.innerHTML = '<div class="loading-center" role="status" aria-live="polite"><div class="spinner spinner-lg" aria-hidden="true"></div><span style="color:var(--text-tertiary);font-size:13px;">Duurzaamheidsrapport wordt gegenereerd</span></div><div style="margin-top:18px;"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div>';
   try {
     var summary = portfolio.map(function(p) { return p.name + ' (' + p.ticker + '): ' + p.qty + ' stuks, type ' + p.type + ', broker ' + (p.broker || 'onbekend'); }).join('\n');
     var esgCacheKey = 'esg-' + summary.length;
@@ -4793,7 +4852,7 @@ function renderWealthOverview() {
     brokerTotals[bank] = (brokerTotals[bank] || 0) + s.balance;
   });
   const totalWealth = investmentValue + savingsValue;
-  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = '€' + v.toLocaleString('nl-NL', {minimumFractionDigits: 2}); };
+  const set = (id, v) => { const el = document.getElementById(id); if (el) animateCurrency(el, v); };
   set('wealth-total', totalWealth);
   set('wealth-investments', investmentValue);
   set('wealth-savings', savingsValue);
