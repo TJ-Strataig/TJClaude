@@ -3152,7 +3152,8 @@
       <h1 style="display:inline-flex;align-items:center;gap:10px;justify-content:center;"><span style="color:var(--accent);display:inline-flex;"><svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 L22 8 L12 14 L2 8 Z"/><path d="M2 16 L12 22 L22 16"/><path d="M2 12 L12 18 L22 12" opacity="0.55"/></svg></span>Meridian</h1>
       <p>Selecteer een profiel om in te loggen</p>
       <div id="login-wall-profiles"></div>
-      <button class="btn btn-primary" onclick="showCreateProfile()" style="width:100%;justify-content:center;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nieuw profiel aanmaken</span></button>
+      <button class="btn btn-primary" onclick="showCreateProfile()" style="width:100%;justify-content:center;margin-bottom:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nieuw profiel aanmaken</span></button>
+      <button class="btn btn-secondary" onclick="createDemoProfile()" style="width:100%;justify-content:center;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg><span>Probeer demo-account</span></button>
     </div>
   </div>
 
@@ -4575,6 +4576,147 @@ function switchProfile(profileId) {
   hideProfileDropdown();
 }
 
+// ============ DEMO PROFILE ============
+function createDemoProfile() {
+  const profiles = loadProfiles();
+  // If a demo profile already exists, just switch to it (refresh data)
+  let demo = profiles.find(p => p.isDemo);
+  const id = demo ? demo.id : ('profile-demo-' + Date.now());
+
+  if (!demo) {
+    profiles.push({
+      id: id,
+      name: 'Demo Account',
+      pinHash: '',
+      pinSalt: '',
+      initials: 'DA',
+      avatar: null,
+      isDemo: true,
+      created: new Date().toISOString()
+    });
+    saveProfiles(profiles);
+  }
+
+  const today = new Date();
+  const isoToday = today.toISOString().split('T')[0];
+  const dateOffset = (days) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - days);
+    return d.toISOString().split('T')[0];
+  };
+
+  // Varied portfolio: ETFs, stocks, commodities, crypto, bonds, certificate
+  const portfolio = [
+    // World ETF — core holding
+    { name: 'iShares Core MSCI World UCITS ETF', ticker: 'IWDA', isin: 'IE00B4L5Y983', exchange: 'Euronext Amsterdam',
+      currency: 'EUR', type: 'ETF', qty: 120, buyPrice: 78.40, currentPrice: 92.85,
+      date: dateOffset(420), notes: 'Wereldwijd gespreide kern-ETF', broker: 'DEGIRO', source: 'demo' },
+    // S&P 500 ETF
+    { name: 'Vanguard S&P 500 UCITS ETF', ticker: 'VUSA', isin: 'IE00B3XXRP09', exchange: 'Euronext Amsterdam',
+      currency: 'EUR', type: 'ETF', qty: 45, buyPrice: 71.20, currentPrice: 88.40,
+      date: dateOffset(380), notes: 'Amerikaanse large-cap exposure', broker: 'DEGIRO', source: 'demo' },
+    // Emerging markets ETF
+    { name: 'iShares Core MSCI Emerging Markets IMI', ticker: 'EMIM', isin: 'IE00BKM4GZ66', exchange: 'Euronext Amsterdam',
+      currency: 'EUR', type: 'ETF', qty: 200, buyPrice: 28.10, currentPrice: 30.65,
+      date: dateOffset(310), notes: 'Opkomende markten diversificatie', broker: 'DEGIRO', source: 'demo' },
+    // Stock — ASML
+    { name: 'ASML Holding NV', ticker: 'ASML', isin: 'NL0010273215', exchange: 'Euronext Amsterdam',
+      currency: 'EUR', type: 'Aandeel', qty: 5, buyPrice: 612.50, currentPrice: 685.20,
+      date: dateOffset(280), notes: 'Halfgeleider lithografie', broker: 'DEGIRO', source: 'demo' },
+    // Stock — Apple
+    { name: 'Apple Inc.', ticker: 'AAPL', isin: 'US0378331005', exchange: 'NASDAQ',
+      currency: 'USD', type: 'Aandeel', qty: 25, buyPrice: 165.30, currentPrice: 218.45,
+      date: dateOffset(540), notes: 'Long-term tech holding', broker: 'DEGIRO', source: 'demo' },
+    // Stock — Microsoft
+    { name: 'Microsoft Corporation', ticker: 'MSFT', isin: 'US5949181045', exchange: 'NASDAQ',
+      currency: 'USD', type: 'Aandeel', qty: 18, buyPrice: 295.10, currentPrice: 418.60,
+      date: dateOffset(620), notes: 'Cloud + AI exposure', broker: 'DEGIRO', source: 'demo' },
+    // Stock — Shell
+    { name: 'Shell plc', ticker: 'SHEL', isin: 'GB00BP6MXD84', exchange: 'Euronext Amsterdam',
+      currency: 'EUR', type: 'Aandeel', qty: 80, buyPrice: 26.50, currentPrice: 31.20,
+      date: dateOffset(220), notes: 'Energie + dividend', broker: 'DEGIRO', source: 'demo' },
+    // Stock — Unilever
+    { name: 'Unilever PLC', ticker: 'UNA', isin: 'GB00B10RZP78', exchange: 'Euronext Amsterdam',
+      currency: 'EUR', type: 'Aandeel', qty: 60, buyPrice: 47.80, currentPrice: 52.15,
+      date: dateOffset(190), notes: 'Defensieve consumentengoederen', broker: 'DEGIRO', source: 'demo' },
+    // Commodity — Gold
+    { name: 'iShares Physical Gold ETC', ticker: 'SGLN', isin: 'IE00B4ND3602', exchange: 'Euronext Amsterdam',
+      currency: 'EUR', type: 'Grondstof', qty: 150, buyPrice: 32.40, currentPrice: 38.90,
+      date: dateOffset(360), notes: 'Inflatie-hedge fysiek goud', broker: 'DEGIRO', source: 'demo' },
+    // Commodity — Silver
+    { name: 'WisdomTree Physical Silver', ticker: 'PHAG', isin: 'JE00B1VS3333', exchange: 'Euronext Amsterdam',
+      currency: 'USD', type: 'Grondstof', qty: 200, buyPrice: 22.15, currentPrice: 24.80,
+      date: dateOffset(150), notes: 'Industrieel + edelmetaal', broker: 'DEGIRO', source: 'demo' },
+    // Bond ETF
+    { name: 'iShares Core Euro Government Bond', ticker: 'IEGA', isin: 'IE00B4WXJJ64', exchange: 'Euronext Amsterdam',
+      currency: 'EUR', type: 'Obligatie', qty: 100, buyPrice: 124.60, currentPrice: 121.30,
+      date: dateOffset(240), notes: 'Eurozone staatsobligaties', broker: 'DEGIRO', source: 'demo' },
+    // Crypto — Bitcoin
+    { name: 'Bitcoin', ticker: 'BTC-EUR', isin: '', exchange: 'Crypto',
+      currency: 'EUR', type: 'Crypto', qty: 0.35, buyPrice: 28500, currentPrice: 58400,
+      date: dateOffset(480), notes: 'Lange termijn allocatie', broker: 'Bitvavo', source: 'demo' },
+    // Rabobank Certificaten
+    { name: 'Rabobank Certificaten', ticker: 'RABO-CERT', isin: '', exchange: 'Euronext Amsterdam',
+      currency: 'EUR', type: 'Certificaat', qty: 100, buyPrice: 25.50, currentPrice: 26.80,
+      date: dateOffset(330), notes: 'Aankoopwaarde €2.550,00, huidige waarde €2.680,00, distributie 6,5%/jaar',
+      broker: 'Rabobank', distributionYield: 6.5, source: 'demo' }
+  ];
+  localStorage.setItem(id + '-portfolio', JSON.stringify(portfolio));
+
+  // Varied savings accounts
+  const savings = [
+    { id: 1001, bank: 'ING',             name: 'Oranje Spaarrekening',  balance: 15000, rate: 1.50, payout: 'maandelijks', dateAdded: dateOffset(420) },
+    { id: 1002, bank: 'Bunq',            name: 'Easy Savings',          balance: 8500,  rate: 2.46, payout: 'maandelijks', dateAdded: dateOffset(280) },
+    { id: 1003, bank: 'Trade Republic',  name: 'Kasrekening',           balance: 12000, rate: 4.00, payout: 'maandelijks', dateAdded: dateOffset(180) },
+    { id: 1004, bank: 'ASN Bank',        name: 'Spaarrekening Plus',    balance: 25000, rate: 1.85, payout: 'jaarlijks',   dateAdded: dateOffset(560) },
+    { id: 1005, bank: 'Openbank',        name: 'Welkomstrekening',      balance: 4500,  rate: 2.75, payout: 'maandelijks', dateAdded: dateOffset(95)  }
+  ];
+  localStorage.setItem(id + '-savings', JSON.stringify(savings));
+
+  // Compute current total wealth (rough EUR conversion: USD ≈ 0.92 EUR)
+  const fx = { EUR: 1, USD: 0.92, GBP: 1.17 };
+  let investmentsNow = 0;
+  portfolio.forEach(p => {
+    const rate = fx[p.currency] || 1;
+    investmentsNow += p.qty * p.currentPrice * rate;
+  });
+  const savingsNow = savings.reduce((s, a) => s + a.balance, 0);
+  const totalNow = investmentsNow + savingsNow;
+
+  // Generate 90 days of snapshots with realistic growth + volatility
+  const snapshots = [];
+  const startTotal = totalNow * 0.86; // start ~14% lower than today
+  const startInvestments = investmentsNow * 0.78;
+  const startSavings = savingsNow * 0.94;
+  const days = 90;
+  // Use a deterministic pseudo-random for repeatability
+  let seed = 42;
+  const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+
+  for (let i = 0; i <= days; i++) {
+    const t = i / days;
+    // Smooth growth curve with daily volatility
+    const trendInv = startInvestments + (investmentsNow - startInvestments) * t;
+    const trendSav = startSavings + (savingsNow - startSavings) * t;
+    const noiseInv = (rnd() - 0.45) * investmentsNow * 0.012;
+    const inv = Math.max(0, trendInv + noiseInv);
+    const sav = trendSav;
+    const tot = inv + sav;
+    snapshots.push({
+      date: dateOffset(days - i),
+      total:       Math.round(tot * 100) / 100,
+      investments: Math.round(inv * 100) / 100,
+      savings:     Math.round(sav * 100) / 100
+    });
+  }
+  localStorage.setItem(id + '-snapshots', JSON.stringify(snapshots));
+
+  // Switch to the demo profile (no PIN, no crypto session)
+  sessionCryptoKey = null;
+  switchProfile(id);
+  switchTab('portfolio');
+}
+
 function updateStorageKeys() {
   const pid = getActiveProfileId();
   if (!pid) {
@@ -4730,10 +4872,16 @@ let pendingSwitchProfileId = null;
 function requestProfileSwitch(profileId) {
   hideProfileDropdown();
   if (profileId === getActiveProfileId()) return;
-  // Ask for PIN
-  pendingSwitchProfileId = profileId;
   const profiles = loadProfiles();
   const profile = profiles.find(p => p.id === profileId);
+  // Demo profiles skip PIN entirely
+  if (profile && profile.isDemo) {
+    sessionCryptoKey = null;
+    switchProfile(profileId);
+    return;
+  }
+  // Ask for PIN
+  pendingSwitchProfileId = profileId;
   document.getElementById('pin-modal-title').textContent = profile ? profile.name : 'Profiel';
   document.getElementById('pin-modal-input').value = '';
   document.getElementById('pin-modal-error').textContent = '';
