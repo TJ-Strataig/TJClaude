@@ -2175,10 +2175,10 @@
     <!-- END SIDEBAR -->
 
     <!-- CONTENT AREA -->
-    <div class="main-content">
+    <main class="main-content" role="main">
 
       <!-- TICKER BAR -->
-      <div id="news-ticker" class="ticker-bar" role="marquee" aria-label="Vandaag's beursnieuws">
+      <div id="news-ticker" class="ticker-bar" role="region" aria-label="Beursnieuws van vandaag">
         <div class="ticker-track" style="animation:none;">
           <span id="ticker-text" style="color:var(--text-tertiary);">Klik om nieuws van vandaag te laden.</span>
         </div>
@@ -2255,30 +2255,30 @@
         </div>
 
         <!-- DELETE MODAL -->
-        <div id="delete-modal" class="modal-overlay" style="display:none;">
+        <div id="delete-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
           <div class="modal-content">
             <button class="modal-close" onclick="document.getElementById('delete-modal').style.display='none'">&times;</button>
             <h2 style="margin-bottom:16px;">Portfolio Verwijderen</h2>
             <p style="margin-bottom:16px;color:var(--gray-600);">Kies wat u wilt verwijderen. Selecteer één of meerdere opties:</p>
             <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;">
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
-                <input type="checkbox" id="del-all" style="width:18px;height:18px;accent-color:#d13438;" onchange="toggleDeleteAll(this)">
+                <input type="checkbox" id="del-all" style="width:18px;height:18px;accent-color:var(--value-negative);" onchange="toggleDeleteAll(this)">
                 <div><strong>Alles verwijderen</strong><br><small style="color:var(--gray-400);">Alle beleggingen en spaarrekeningen</small></div>
               </label>
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
-                <input type="checkbox" id="del-degiro" class="del-item" style="width:18px;height:18px;accent-color:#d13438;">
+                <input type="checkbox" id="del-degiro" class="del-item" style="width:18px;height:18px;accent-color:var(--value-negative);">
                 <div><strong>DEGIRO posities</strong><br><small style="color:var(--gray-400);">Alle via DEGIRO screenshot geïmporteerde posities</small></div>
               </label>
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
-                <input type="checkbox" id="del-manual" class="del-item" style="width:18px;height:18px;accent-color:#d13438;">
+                <input type="checkbox" id="del-manual" class="del-item" style="width:18px;height:18px;accent-color:var(--value-negative);">
                 <div><strong>Handmatige posities</strong><br><small style="color:var(--gray-400);">Alle handmatig toegevoegde beleggingen</small></div>
               </label>
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
-                <input type="checkbox" id="del-other" class="del-item" style="width:18px;height:18px;accent-color:#d13438;">
+                <input type="checkbox" id="del-other" class="del-item" style="width:18px;height:18px;accent-color:var(--value-negative);">
                 <div><strong>Overige broker-imports</strong><br><small style="color:var(--gray-400);">Alle via andere brokers geïmporteerde posities</small></div>
               </label>
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);">
-                <input type="checkbox" id="del-savings" class="del-item" style="width:18px;height:18px;accent-color:#d13438;">
+                <input type="checkbox" id="del-savings" class="del-item" style="width:18px;height:18px;accent-color:var(--value-negative);">
                 <div><strong>Spaarrekeningen</strong><br><small style="color:var(--gray-400);">Alle spaarrekeningen verwijderen</small></div>
               </label>
             </div>
@@ -2921,37 +2921,41 @@
       </div>
       <!-- END PAGE CONTENT -->
 
-    </div>
+    </main>
     <!-- END MAIN CONTENT -->
 
   </div>
   <!-- END APP SHELL -->
 
   <!-- MODAL: INVESTOR INFO -->
-  <div id="investor-modal" class="modal-overlay" style="display:none;">
+  <div id="investor-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="investor-modal-title">
     <div class="modal-content">
-      <button class="modal-close" onclick="document.getElementById('investor-modal').style.display='none'">&times;</button>
-      <h2 id="modal-title"></h2>
-      <div id="modal-body"></div>
+      <div class="modal-header">
+        <h2 id="investor-modal-title" class="modal-title" style="margin:0;"></h2>
+        <button class="modal-close" onclick="document.getElementById('investor-modal').style.display='none'" aria-label="Sluiten">&times;</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
     </div>
   </div>
 
   <!-- MODAL: ERROR -->
-  <div id="error-modal" class="modal-overlay" style="display:none;">
+  <div id="error-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="error-modal-title">
     <div class="modal-content">
-      <button class="modal-close" onclick="document.getElementById('error-modal').style.display='none'">&times;</button>
-      <h2>Fout</h2>
-      <p id="error-text"></p>
+      <div class="modal-header">
+        <h2 id="error-modal-title" class="modal-title" style="margin:0;">Fout</h2>
+        <button class="modal-close" onclick="document.getElementById('error-modal').style.display='none'" aria-label="Sluiten">&times;</button>
+      </div>
+      <div class="modal-body"><p id="error-text"></p></div>
     </div>
   </div>
 
   <!-- MODAL: PIN INVOER -->
-  <div id="pin-modal" class="modal-overlay" style="display:none;">
+  <div id="pin-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
     <div class="modal-content" style="max-width:360px;text-align:center;">
       <h2 id="pin-modal-title" style="margin-bottom:8px;">Profiel Ontgrendelen</h2>
       <p style="color:var(--gray-600);margin-bottom:16px;" id="pin-modal-sub">Voer de 6-cijferige pincode in</p>
       <input type="password" id="pin-modal-input" class="form-control" maxlength="6" inputmode="numeric" pattern="[0-9]*" style="text-align:center;font-size:24px;letter-spacing:8px;margin-bottom:12px;">
-      <div id="pin-modal-error" style="color:#d13438;font-size:13px;margin-bottom:8px;"></div>
+      <div id="pin-modal-error" style="color:var(--value-negative);font-size:13px;margin-bottom:8px;"></div>
       <div style="display:flex;gap:8px;justify-content:center;">
         <button class="btn btn-secondary" onclick="document.getElementById('pin-modal').style.display='none'">Annuleren</button>
         <button class="btn btn-primary" onclick="verifyPin()">Ontgrendelen</button>
@@ -2960,10 +2964,13 @@
   </div>
 
   <!-- MODAL: POSITIE BEWERKEN -->
-  <div id="edit-modal" class="modal-overlay" style="display:none;">
+  <div id="edit-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
     <div class="modal-content" style="max-width:560px;">
-      <button class="modal-close" onclick="document.getElementById('edit-modal').style.display='none'">&times;</button>
-      <h2 style="margin-bottom:16px;">Positie Bewerken</h2>
+      <div class="modal-header">
+        <h2 id="edit-modal-title" class="modal-title" style="margin:0;">Positie bewerken</h2>
+        <button class="modal-close" onclick="document.getElementById('edit-modal').style.display='none'" aria-label="Sluiten">&times;</button>
+      </div>
+      <div class="modal-body" style="padding:22px 24px;">
       <div class="two-col-grid">
         <div class="form-group">
           <label class="form-label">Naam</label>
@@ -3018,7 +3025,8 @@
           <input type="text" id="edit-notes" class="form-control">
         </div>
       </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
+      </div>
+      <div class="modal-footer">
         <button class="btn btn-secondary" onclick="document.getElementById('edit-modal').style.display='none'">Annuleren</button>
         <button class="btn btn-primary" onclick="savePositionEdit()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>Opslaan</span></button>
       </div>
@@ -3026,10 +3034,13 @@
   </div>
 
   <!-- SAVINGS EDIT MODAL -->
-  <div id="savings-edit-modal" class="modal-overlay" style="display:none;">
+  <div id="savings-edit-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="savings-edit-modal-title">
     <div class="modal-content" style="max-width:560px;">
-      <button class="modal-close" onclick="document.getElementById('savings-edit-modal').style.display='none'">&times;</button>
-      <h2 style="margin-bottom:16px;">Spaarrekening Bewerken</h2>
+      <div class="modal-header">
+        <h2 id="savings-edit-modal-title" class="modal-title" style="margin:0;">Spaarrekening bewerken</h2>
+        <button class="modal-close" onclick="document.getElementById('savings-edit-modal').style.display='none'" aria-label="Sluiten">&times;</button>
+      </div>
+      <div class="modal-body" style="padding:22px 24px;">
       <div class="two-col-grid">
         <div class="form-group">
           <label class="form-label">Bank</label>
@@ -3059,7 +3070,8 @@
           </select>
         </div>
       </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
+      </div>
+      <div class="modal-footer">
         <button class="btn btn-secondary" onclick="document.getElementById('savings-edit-modal').style.display='none'">Annuleren</button>
         <button class="btn btn-primary" onclick="saveSavingsEdit()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>Opslaan</span></button>
       </div>
@@ -3075,7 +3087,7 @@
       <h1 style="display:inline-flex;align-items:center;gap:10px;justify-content:center;"><span style="color:var(--accent);display:inline-flex;"><svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 L22 8 L12 14 L2 8 Z"/><path d="M2 16 L12 22 L22 16"/><path d="M2 12 L12 18 L22 12" opacity="0.55"/></svg></span>Meridian</h1>
       <p>Selecteer een profiel om in te loggen</p>
       <div id="login-wall-profiles"></div>
-      <button class="btn btn-primary" onclick="showCreateProfile()" style="width:100%;">➕ Nieuw profiel aanmaken</button>
+      <button class="btn btn-primary" onclick="showCreateProfile()" style="width:100%;justify-content:center;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nieuw profiel aanmaken</span></button>
     </div>
   </div>
 
@@ -3107,9 +3119,15 @@ function switchTab(tabName) {
     return;
   }
   // Update sidebar nav items
-  document.querySelectorAll('.sidebar .nav-item').forEach(n => n.classList.remove('active'));
+  document.querySelectorAll('.sidebar .nav-item').forEach(function(n) {
+    n.classList.remove('active');
+    n.removeAttribute('aria-current');
+  });
   const navItem = document.querySelector(`.sidebar .nav-item[data-tab="${tabName}"]`);
-  if (navItem) navItem.classList.add('active');
+  if (navItem) {
+    navItem.classList.add('active');
+    navItem.setAttribute('aria-current', 'page');
+  }
   // Update pages
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   const page = document.getElementById('page-' + tabName);
@@ -3118,6 +3136,56 @@ function switchTab(tabName) {
   const pageContent = document.querySelector('.page-content');
   if (pageContent) pageContent.scrollTop = 0;
 }
+
+// ============ ACCESSIBILITY: ESC closes modals, focus-trap ============
+function closeAllModals() {
+  document.querySelectorAll('.modal-overlay').forEach(function(m) {
+    if (m.style.display !== 'none') m.style.display = 'none';
+  });
+  var dd = document.getElementById('profile-dropdown');
+  if (dd && dd.style.display !== 'none') dd.style.display = 'none';
+}
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    // Only close topmost visible modal
+    var visible = Array.from(document.querySelectorAll('.modal-overlay'))
+      .filter(function(m) { return m.style.display !== 'none' && getComputedStyle(m).display !== 'none'; });
+    if (visible.length) {
+      visible[visible.length - 1].style.display = 'none';
+      e.preventDefault();
+    } else {
+      var dd = document.getElementById('profile-dropdown');
+      if (dd && dd.style.display !== 'none') { dd.style.display = 'none'; e.preventDefault(); }
+    }
+    return;
+  }
+  // Simple focus-trap for the topmost modal on Tab
+  if (e.key === 'Tab') {
+    var visible = Array.from(document.querySelectorAll('.modal-overlay'))
+      .filter(function(m) { return m.style.display !== 'none' && getComputedStyle(m).display !== 'none'; });
+    if (!visible.length) return;
+    var modal = visible[visible.length - 1];
+    var focusables = modal.querySelectorAll(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    );
+    focusables = Array.from(focusables).filter(function(el) { return !el.disabled && el.offsetParent !== null; });
+    if (!focusables.length) return;
+    var first = focusables[0], last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      last.focus(); e.preventDefault();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      first.focus(); e.preventDefault();
+    }
+  }
+});
+
+// Close modal on backdrop click (but not when clicking modal content)
+document.addEventListener('click', function(e) {
+  if (e.target.classList && e.target.classList.contains('modal-overlay')) {
+    e.target.style.display = 'none';
+  }
+});
 
 function toggleSidebar() {
   const sidebar = document.getElementById('sidebar');
@@ -3355,7 +3423,12 @@ function renderPortfolio() {
     else if (pos.type === 'Certificaat') risk = 25;
     else if (pos.type === 'Obligatie') risk = 20;
 
-    const riskColor = risk > 70 ? '#d13438' : risk > 40 ? '#ff8c00' : '#107c10';
+    const _css = getComputedStyle(document.documentElement);
+    const riskColor = risk > 70
+      ? (_css.getPropertyValue('--value-negative').trim() || '#D84343')
+      : risk > 40
+        ? (_css.getPropertyValue('--status-warning').trim() || '#C48412')
+        : (_css.getPropertyValue('--value-positive').trim() || '#1C9B5E');
 
     // Currency conversion
     const currency = (pos.currency || 'EUR').toUpperCase();
@@ -3531,7 +3604,7 @@ function selectInvestor(el) {
 function showInvestorModal(event, investorKey) {
   event.stopPropagation();
   const info = investorInfo[investorKey];
-  document.getElementById('modal-title').textContent = info.name;
+  document.getElementById('investor-modal-title').textContent = info.name;
   document.getElementById('modal-body').innerHTML = '<p><strong>Beleggingsfilosofie:</strong> ' + info.philosophy + '</p><p><strong>Adviesstijl:</strong> ' + info.style.substring(info.style.indexOf('.') + 2) + '</p>';
   document.getElementById('investor-modal').style.display = 'flex';
 }
@@ -4783,29 +4856,63 @@ function renderWealthChart() {
   if (!canvas || typeof Chart === 'undefined') return;
   const snaps = loadSnapshots();
   if (snaps.length < 2) {
-    canvas.parentElement.innerHTML = '<p style="color:var(--gray-400);text-align:center;padding:40px 0;">Minimaal 2 datapunten nodig. Grafiek wordt automatisch opgebouwd naarmate u de app gebruikt.</p>';
+    canvas.parentElement.innerHTML = '<p style="color:var(--text-tertiary);text-align:center;padding:48px 0;font-size:13px;">Minimaal 2 datapunten nodig. De grafiek wordt automatisch opgebouwd naarmate u de app gebruikt.</p>';
     return;
   }
   if (wealthChartInstance) wealthChartInstance.destroy();
+
+  // Read live design tokens from the DOM so chart follows the theme
+  const css = getComputedStyle(document.documentElement);
+  const tokenColor = (name, fallback) => (css.getPropertyValue(name).trim() || fallback);
   const isDark = document.body.classList.contains('dark');
-  const gridColor = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)';
-  const textColor = isDark ? '#c8c6c4' : '#605e5c';
+
+  const accent     = tokenColor('--accent', '#6891FF');
+  const positive   = tokenColor('--value-positive', '#4FCB89');
+  const warning    = tokenColor('--status-warning', '#F2B744');
+  const textColor  = tokenColor('--text-secondary', isDark ? '#A8AEBB' : '#525861');
+  const gridColor  = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+  const accentFill = isDark ? 'rgba(104,145,255,0.12)' : 'rgba(48,86,211,0.08)';
+
   wealthChartInstance = new Chart(canvas, {
     type: 'line',
     data: {
       labels: snaps.map(s => s.date),
       datasets: [
-        { label: 'Totaal', data: snaps.map(s => s.total), borderColor: '#0078d4', backgroundColor: 'rgba(0,120,212,0.1)', fill: true, tension: 0.3, pointRadius: 2 },
-        { label: 'Beleggingen', data: snaps.map(s => s.investments), borderColor: '#107c10', backgroundColor: 'transparent', tension: 0.3, pointRadius: 1, borderDash: [4,2] },
-        { label: 'Spaargeld', data: snaps.map(s => s.savings), borderColor: '#ff8c00', backgroundColor: 'transparent', tension: 0.3, pointRadius: 1, borderDash: [4,2] }
+        { label: 'Totaal',      data: snaps.map(s => s.total),       borderColor: accent,   backgroundColor: accentFill, fill: true,   tension: 0.35, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2 },
+        { label: 'Beleggingen', data: snaps.map(s => s.investments), borderColor: positive, backgroundColor: 'transparent', tension: 0.35, pointRadius: 0, pointHoverRadius: 3, borderWidth: 1.5, borderDash: [4,3] },
+        { label: 'Spaargeld',   data: snaps.map(s => s.savings),     borderColor: warning,  backgroundColor: 'transparent', tension: 0.35, pointRadius: 0, pointHoverRadius: 3, borderWidth: 1.5, borderDash: [4,3] }
       ]
     },
     options: {
       responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: textColor } } },
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          position: 'top', align: 'end',
+          labels: { color: textColor, boxWidth: 12, boxHeight: 12, padding: 14, font: { size: 12, family: css.getPropertyValue('--font-sans').trim() || 'Inter, system-ui, sans-serif' } }
+        },
+        tooltip: {
+          backgroundColor: tokenColor('--surface', isDark ? '#12141A' : '#FFFFFF'),
+          titleColor: tokenColor('--text', isDark ? '#F0F1F3' : '#0A0B0D'),
+          bodyColor: textColor,
+          borderColor: tokenColor('--border-strong', isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.10)'),
+          borderWidth: 1, padding: 10, cornerRadius: 8, displayColors: true,
+          titleFont: { size: 12, weight: '600' },
+          bodyFont: { size: 12, family: 'JetBrains Mono, SF Mono, ui-monospace, monospace' },
+          callbacks: {
+            label: ctx => ctx.dataset.label + ': €' + ctx.parsed.y.toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          }
+        }
+      },
       scales: {
-        x: { ticks: { color: textColor, maxTicksLimit: 12 }, grid: { color: gridColor } },
-        y: { ticks: { color: textColor, callback: v => '€' + v.toLocaleString('nl-NL') }, grid: { color: gridColor } }
+        x: {
+          ticks: { color: textColor, maxTicksLimit: 8, font: { size: 11 } },
+          grid:  { color: gridColor, drawBorder: false }
+        },
+        y: {
+          ticks: { color: textColor, font: { size: 11, family: 'JetBrains Mono, SF Mono, ui-monospace, monospace' }, callback: v => '€' + Math.round(v).toLocaleString('nl-NL') },
+          grid:  { color: gridColor, drawBorder: false }
+        }
       }
     }
   });
