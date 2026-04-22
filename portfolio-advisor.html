@@ -1163,6 +1163,8 @@
       .modal-overlay { background: rgba(0,0,0,0.75); backdrop-filter: none; }
     }
     .modal-overlay.hidden { display: none; }
+    /* PIN modal must sit above the login wall (z-index: 100) */
+    #pin-modal { z-index: 110; }
     .modal {
       background: var(--surface);
       border: 1px solid var(--border-strong);
