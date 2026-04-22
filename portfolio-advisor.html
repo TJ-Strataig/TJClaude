@@ -2045,59 +2045,107 @@
 <body>
 
   <!-- SUITE BAR -->
-  <div class="suite-bar">
+  <header class="suite-bar" role="banner">
     <div class="suite-bar-left">
-      <span class="suite-app-name"><span class="app-icon">◆</span> Meridian · Portfolio Intelligence</span>
+      <span class="suite-app-name">
+        <span class="app-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 L22 8 L12 14 L2 8 Z"/><path d="M2 16 L12 22 L22 16"/><path d="M2 12 L12 18 L22 12" opacity="0.55"/></svg></span>
+        <span class="app-name-pri">Meridian</span>
+        <span class="app-name-sep">·</span>
+        <span class="app-name-sec">Portfolio Intelligence</span>
+      </span>
     </div>
     <div class="suite-bar-right">
-      <span class="live-indicator"><span class="live-dot"></span> Live</span>
-      <span class="suite-clock" id="clock"></span>
-      <button id="dark-mode-btn" class="suite-icon-btn" onclick="toggleDarkMode()" title="Donkere/lichte modus">🌙</button>
-      <div class="avatar" id="profile-avatar" onclick="showProfileSwitcher()" title="Profiel wisselen">TJ</div>
+      <span class="live-indicator" aria-label="Live data"><span class="live-dot" aria-hidden="true"></span> Live</span>
+      <span class="suite-clock" id="clock" aria-label="Huidige tijd"></span>
+      <button id="dark-mode-btn" class="suite-icon-btn" onclick="toggleDarkMode()" title="Donkere/lichte modus" aria-label="Donkere/lichte modus">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <button class="avatar" id="profile-avatar" onclick="showProfileSwitcher()" title="Profiel wisselen" aria-label="Profiel wisselen">TJ</button>
     </div>
-  </div>
+  </header>
 
   <!-- MAIN CONTAINER -->
   <div class="app-shell">
 
     <!-- SIDEBAR -->
-    <div class="sidebar" id="sidebar">
+    <nav class="sidebar" id="sidebar" aria-label="Hoofdnavigatie">
       <div class="sidebar-toggle-row">
-        <button class="sidebar-toggle-btn" onclick="toggleSidebar()" title="Menu in-/uitklappen">☰</button>
-        <button class="sidebar-refresh-btn" onclick="refreshAll()" title="Ververs alle koersen en wisselkoersen">
-          <span style="font-size:14px;">🔄</span>
-          <span class="refresh-label">Ververs Koersen</span>
+        <button class="sidebar-toggle-btn" onclick="toggleSidebar()" title="Menu in-/uitklappen" aria-label="Menu in-/uitklappen">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+        </button>
+        <button class="sidebar-refresh-btn" onclick="refreshAll()" title="Ververs alle koersen en wisselkoersen" aria-label="Ververs koersen">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+          <span class="refresh-label">Ververs koersen</span>
         </button>
       </div>
       <div class="sidebar-nav">
         <div class="nav-group">
           <div class="nav-group-header">Portfolio</div>
-          <div class="nav-item active" data-tab="portfolio" onclick="switchTab('portfolio')" title="Overzicht"><span class="nav-icon">📊</span><span class="nav-label">Overzicht</span></div>
-          <div class="nav-item" data-tab="add" onclick="switchTab('add')" title="Positie Toevoegen"><span class="nav-icon">➕</span><span class="nav-label">Positie Toevoegen</span></div>
-          <div class="nav-item" data-tab="import" onclick="switchTab('import')" title="Screenshot Import"><span class="nav-icon">📸</span><span class="nav-label">Screenshot Import</span></div>
+          <button class="nav-item active" data-tab="portfolio" onclick="switchTab('portfolio')" title="Overzicht" aria-label="Overzicht">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg></span>
+            <span class="nav-label">Overzicht</span>
+          </button>
+          <button class="nav-item" data-tab="add" onclick="switchTab('add')" title="Positie Toevoegen" aria-label="Positie toevoegen">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            <span class="nav-label">Positie toevoegen</span>
+          </button>
+          <button class="nav-item" data-tab="import" onclick="switchTab('import')" title="Screenshot Import" aria-label="Screenshot importeren">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></span>
+            <span class="nav-label">Screenshot import</span>
+          </button>
         </div>
         <div class="nav-group">
           <div class="nav-group-header">Analyse</div>
-          <div class="nav-item" data-tab="risk" onclick="switchTab('risk')" title="Risicoprofiel"><span class="nav-icon">⚠️</span><span class="nav-label">Risicoprofiel</span></div>
-          <div class="nav-item" data-tab="esg" onclick="switchTab('esg')" title="Duurzaamheid"><span class="nav-icon">🌱</span><span class="nav-label">Duurzaamheid</span></div>
-          <div class="nav-item" data-tab="currency" onclick="switchTab('currency')" title="Valutarisico"><span class="nav-icon">💱</span><span class="nav-label">Valutarisico</span></div>
-          <div class="nav-item" data-tab="advice" onclick="switchTab('advice')" title="AI Advies"><span class="nav-icon">🤖</span><span class="nav-label">AI Advies</span></div>
-          <div class="nav-item" data-tab="degiro" onclick="switchTab('degiro')" title="DEGIRO Kernselectie"><span class="nav-icon">🏦</span><span class="nav-label">DEGIRO Kernselectie</span></div>
+          <button class="nav-item" data-tab="risk" onclick="switchTab('risk')" title="Risicoprofiel" aria-label="Risicoprofiel">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v5"/><path d="M12 16v.01"/></svg></span>
+            <span class="nav-label">Risicoprofiel</span>
+          </button>
+          <button class="nav-item" data-tab="esg" onclick="switchTab('esg')" title="Duurzaamheid" aria-label="Duurzaamheid">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6"/></svg></span>
+            <span class="nav-label">Duurzaamheid</span>
+          </button>
+          <button class="nav-item" data-tab="currency" onclick="switchTab('currency')" title="Valutarisico" aria-label="Valutarisico">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg></span>
+            <span class="nav-label">Valutarisico</span>
+          </button>
+          <button class="nav-item" data-tab="advice" onclick="switchTab('advice')" title="AI Advies" aria-label="AI beleggingsstijlen">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/><path d="M5 3v4M3 5h4M19 17v4M17 19h4"/></svg></span>
+            <span class="nav-label">AI beleggingsstijlen</span>
+          </button>
+          <button class="nav-item" data-tab="degiro" onclick="switchTab('degiro')" title="DEGIRO Kernselectie" aria-label="DEGIRO kernselectie">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg></span>
+            <span class="nav-label">DEGIRO kernselectie</span>
+          </button>
         </div>
         <div class="nav-group">
           <div class="nav-group-header">Vermogen</div>
-          <div class="nav-item" data-tab="savings" onclick="switchTab('savings')" title="Spaarrekeningen"><span class="nav-icon">🏦</span><span class="nav-label">Spaarrekeningen</span></div>
-          <div class="nav-item" data-tab="wealth" onclick="switchTab('wealth')" title="Totaaloverzicht"><span class="nav-icon">💎</span><span class="nav-label">Totaaloverzicht</span></div>
+          <button class="nav-item" data-tab="savings" onclick="switchTab('savings')" title="Spaarrekeningen" aria-label="Spaarrekeningen">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5H5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="M3 10v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10"/><circle cx="12" cy="16" r="2"/></svg></span>
+            <span class="nav-label">Spaarrekeningen</span>
+          </button>
+          <button class="nav-item" data-tab="wealth" onclick="switchTab('wealth')" title="Totaaloverzicht" aria-label="Totaaloverzicht">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg></span>
+            <span class="nav-label">Totaaloverzicht</span>
+          </button>
         </div>
         <div class="nav-group">
           <div class="nav-group-header">Instellingen</div>
-          <div class="nav-item" data-tab="apiconfig" onclick="switchTab('apiconfig')" title="API Configuratie"><span class="nav-icon">🔑</span><span class="nav-label">API Configuratie</span></div>
-          <div class="nav-item" data-tab="settings" onclick="switchTab('settings')" title="Voorkeuren"><span class="nav-icon">⚙️</span><span class="nav-label">Voorkeuren</span></div>
+          <button class="nav-item" data-tab="apiconfig" onclick="switchTab('apiconfig')" title="API Configuratie" aria-label="API configuratie">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="15" r="4"/><path d="m10.85 12.15 10-10"/><path d="m18 6 4 4"/><path d="m15 9 4 4"/></svg></span>
+            <span class="nav-label">API configuratie</span>
+          </button>
+          <button class="nav-item" data-tab="settings" onclick="switchTab('settings')" title="Voorkeuren" aria-label="Voorkeuren">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+            <span class="nav-label">Voorkeuren</span>
+          </button>
         </div>
       </div>
 
       <div class="sidebar-market">
-        <div class="sidebar-market-title">MARKTDATA <span style="float:right;font-weight:400;text-transform:none;letter-spacing:0;color:#10b981;">● realtime</span></div>
+        <div class="sidebar-market-title">
+          <span>Marktdata</span>
+          <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--value-positive);display:inline-flex;align-items:center;gap:4px;"><span class="live-dot" style="width:5px;height:5px;"></span>Realtime</span>
+        </div>
         <div class="market-item">
           <span class="market-item-name">AEX</span>
           <span class="market-item-value" id="mkt-aex-price">--</span>
@@ -2130,11 +2178,13 @@
     <div class="main-content">
 
       <!-- TICKER BAR -->
-      <div id="news-ticker" class="ticker-bar">
+      <div id="news-ticker" class="ticker-bar" role="marquee" aria-label="Vandaag's beursnieuws">
         <div class="ticker-track" style="animation:none;">
-          <span id="ticker-text">Klik 🔄 om nieuws te laden</span>
+          <span id="ticker-text" style="color:var(--text-tertiary);">Klik om nieuws van vandaag te laden.</span>
         </div>
-        <button onclick="Object.keys(AI_CACHE).filter(k=>k.startsWith('ticker')).forEach(k=>delete AI_CACHE[k]);fetchNewsTicker()" style="position:absolute;right:8px;top:4px;background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:12px;z-index:2;" title="Ververs nieuws">🔄</button>
+        <button onclick="Object.keys(AI_CACHE).filter(k=>k.startsWith('ticker')).forEach(k=>delete AI_CACHE[k]);fetchNewsTicker()" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:var(--surface-2);border:1px solid var(--border-strong);color:var(--text-secondary);border-radius:var(--radius-sm);padding:3px 6px;cursor:pointer;font-size:12px;z-index:2;display:inline-flex;align-items:center;" title="Ververs nieuws" aria-label="Ververs nieuws">
+          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+        </button>
       </div>
 
       <!-- PAGE CONTENT WRAPPER -->
@@ -2150,22 +2200,22 @@
 
         <div class="kpi-grid">
           <div class="kpi-card" id="kpi-total">
-            <span class="kpi-card-icon">💰</span>
+            <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></span>
             <div class="kpi-card-label">Totale Waarde</div>
             <div class="kpi-card-value">€0,00</div>
           </div>
           <div class="kpi-card" id="kpi-day">
-            <span class="kpi-card-icon">📈</span>
+            <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg></span>
             <div class="kpi-card-label">Dagrendement</div>
             <div class="kpi-card-value">—</div>
           </div>
           <div class="kpi-card" id="kpi-return">
-            <span class="kpi-card-icon">📊</span>
+            <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg></span>
             <div class="kpi-card-label">Totaal Rendement</div>
             <div class="kpi-card-value">0,00%</div>
           </div>
           <div class="kpi-card" id="kpi-count">
-            <span class="kpi-card-icon">📁</span>
+            <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v4H3z"/><path d="M5 7v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7"/><path d="M10 12h4"/></svg></span>
             <div class="kpi-card-label">Posities</div>
             <div class="kpi-card-value">0</div>
           </div>
@@ -2173,7 +2223,7 @@
 
         <div class="card">
           <div class="card-header">
-            <span class="card-title">📋 Posities</span>
+            <span class="card-title">Posities</span>
           </div>
           <div class="card-body" style="padding:0;">
             <div class="table-wrapper">
@@ -2200,8 +2250,8 @@
         </div>
 
         <div class="button-row" style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-primary btn-lg" onclick="generatePortfolioAnalysis()">🤖 AI Portfolio Analyse Genereren</button>
-          <button class="btn btn-danger" onclick="showDeleteModal()">🗑️ Portfolio Verwijderen</button>
+          <button class="btn btn-primary btn-lg" onclick="generatePortfolioAnalysis()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg><span>AI Portfolio Analyse genereren</span></button>
+          <button class="btn btn-danger" onclick="showDeleteModal()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg><span>Portfolio verwijderen</span></button>
         </div>
 
         <!-- DELETE MODAL -->
@@ -2234,7 +2284,7 @@
             </div>
             <div style="display:flex;gap:8px;justify-content:flex-end;">
               <button class="btn btn-secondary" onclick="document.getElementById('delete-modal').style.display='none'">Annuleren</button>
-              <button class="btn btn-danger" onclick="executeDelete()">🗑️ Verwijderen</button>
+              <button class="btn btn-danger" onclick="executeDelete()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg><span>Verwijderen</span></button>
             </div>
           </div>
         </div>
@@ -2298,7 +2348,7 @@
         </div>
 
         <div id="advice-form" style="display:none;" class="card">
-          <div class="card-header"><span class="card-title">📝 Uw beleggingsprofiel</span></div>
+          <div class="card-header"><span class="card-title">Uw beleggingsprofiel</span></div>
           <div class="card-body">
             <div class="form-group">
               <label class="form-label required" for="invest-amount">Beleggingsbedrag (€)</label>
@@ -2332,7 +2382,7 @@
                 <option value="strikt">Strikt ESG</option>
               </select>
             </div>
-            <button class="btn btn-primary btn-lg" onclick="generateAdvice()">💡 Genereer Persoonlijk Advies</button>
+            <button class="btn btn-primary btn-lg" onclick="generateAdvice()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M2 12a10 10 0 1 1 20 0c0 2.7-1.06 5.15-2.8 6.96L19 20H5l-.2-1.04A10 10 0 0 1 2 12z"/></svg><span>Genereer persoonlijk advies</span></button>
           </div>
         </div>
 
@@ -2350,7 +2400,7 @@
         </div>
 
         <div class="card">
-          <div class="card-header"><span class="card-title">🏦 Rabobank Certificaten — snelle invoer</span></div>
+          <div class="card-header"><span class="card-title">Rabobank Certificaten — snelle invoer</span></div>
           <div class="card-body">
             <div class="alert alert-info" style="margin-bottom:12px;">Rabobank Certificaten worden doorgaans weergegeven als totaal-aankoopwaarde en totaal-huidige waarde (Rabobank toont niet per stuk). Vul die bedragen direct hieronder in — dan hoef je niet met aantallen en stukprijzen te rekenen.</div>
             <div class="three-col-grid">
@@ -2387,7 +2437,7 @@
         </div>
 
         <div class="card">
-          <div class="card-header"><span class="card-title">🔍 Instrument zoeken</span></div>
+          <div class="card-header"><span class="card-title">Instrument zoeken</span></div>
           <div class="card-body">
             <div class="search-container">
               <input type="text" id="search-input" class="form-control" placeholder="Zoek op naam, ticker of ISIN... (bijv. ASML, Apple, Bitcoin)">
@@ -2399,7 +2449,7 @@
         <div id="instrument-card" class="card" style="display:none;"></div>
 
         <div id="add-form" class="card" style="display:none;">
-          <div class="card-header"><span class="card-title">📝 Positie details</span></div>
+          <div class="card-header"><span class="card-title">Positie details</span></div>
           <div class="card-body">
             <div class="three-col-grid">
               <div class="form-group">
@@ -2477,7 +2527,7 @@
             </div>
             <div class="upload-area">
               <input type="file" id="file-input" accept="image/*" multiple style="display:none;">
-              <div class="upload-area-icon">📸</div>
+              <div class="upload-area-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></div>
               <div class="upload-area-text">Sleep screenshot(s) hierheen of klik om te uploaden</div>
               <div class="upload-area-hint">Meerdere screenshots tegelijk mogelijk · PNG, JPG, WEBP · DEGIRO portfolio + resultaten</div>
             </div>
@@ -2503,7 +2553,7 @@
             <div class="alert alert-info">
               De AI analyseert uw portfolio op concentratierisico, volatiliteit, correlaties, sector- en regiospreiding, en geeft concrete aanbevelingen.
             </div>
-            <button class="btn btn-primary btn-lg" onclick="generateRiskAnalysis()">🔍 Risico Analyse Genereren</button>
+            <button class="btn btn-primary btn-lg" onclick="generateRiskAnalysis()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><span>Risico-analyse genereren</span></button>
           </div>
         </div>
         <div id="risk-result" class="ai-result"></div>
@@ -2524,7 +2574,7 @@
             <div class="alert alert-info">
               Ontvang per positie een ESG-score, CO2-voetafdruk, bekende controverses en verbeteringsadvies.
             </div>
-            <button class="btn btn-primary btn-lg" onclick="generateESGReport()">🌱 ESG Rapport Genereren</button>
+            <button class="btn btn-primary btn-lg" onclick="generateESGReport()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6"/></svg><span>ESG-rapport genereren</span></button>
           </div>
         </div>
         <div id="esg-result" class="ai-result"></div>
@@ -2539,7 +2589,7 @@
           <div class="page-subtitle">AI-gestuurd aankoopadvies gebaseerd op wereldnieuws en marktsentiment</div>
         </div>
         <div class="card">
-          <div class="card-header"><span class="card-title">🏦 Uw inleg en doel</span></div>
+          <div class="card-header"><span class="card-title">Uw inleg en doel</span></div>
           <div class="card-body">
             <div class="alert alert-info">De AI analyseert het laatste wereldnieuws, marktsentiment en de DEGIRO Kernselectie ETFs om een persoonlijk aankoopadvies te genereren met lage transactiekosten.</div>
             <div class="two-col-grid">
@@ -2563,7 +2613,7 @@
               <label class="form-label" for="degiro-notes">Aanvullende wensen of opmerkingen</label>
               <textarea id="degiro-notes" class="form-control" rows="2" placeholder="bijv. focus op duurzaamheid, geen opkomende markten, etc."></textarea>
             </div>
-            <button class="btn btn-primary btn-lg" onclick="generateDegiroAdvice()">🏦 DEGIRO Kernselectie Advies Genereren</button>
+            <button class="btn btn-primary btn-lg" onclick="generateDegiroAdvice()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg><span>DEGIRO advies genereren</span></button>
           </div>
         </div>
         <div id="degiro-result" class="ai-result"></div>
@@ -2579,7 +2629,7 @@
         <div class="card">
           <div class="card-body">
             <div class="alert alert-info">De AI analyseert uw portfolio op valuta-exposure, berekent het wisselkoersrisico en geeft verwachtingen voor de belangrijkste valutaparen.</div>
-            <button class="btn btn-primary btn-lg" onclick="generateCurrencyAnalysis()">💱 Valutarisico Analyse Genereren</button>
+            <button class="btn btn-primary btn-lg" onclick="generateCurrencyAnalysis()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg><span>Valuta-analyse genereren</span></button>
           </div>
         </div>
         <div id="currency-result" class="ai-result"></div>
@@ -2595,19 +2645,19 @@
 
         <div class="kpi-grid" style="grid-template-columns: repeat(2, 1fr);">
           <div class="kpi-card">
-            <span class="kpi-card-icon">🏦</span>
+            <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5H5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="M3 10v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10"/></svg></span>
             <div class="kpi-card-label">Totaal Spaargeld</div>
             <div class="kpi-card-value" id="savings-total">€0,00</div>
           </div>
           <div class="kpi-card">
-            <span class="kpi-card-icon">📈</span>
+            <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg></span>
             <div class="kpi-card-label">Verwacht Rendement / Jaar</div>
             <div class="kpi-card-value positive" id="savings-total-return">+€0,00</div>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-header"><span class="card-title">➕ Spaarrekening Toevoegen</span></div>
+          <div class="card-header"><span class="card-title">Spaarrekening Toevoegen</span></div>
           <div class="card-body">
             <div class="three-col-grid">
               <div class="form-group">
@@ -2643,7 +2693,7 @@
         </div>
 
         <div class="card">
-          <div class="card-header"><span class="card-title">📋 Uw Spaarrekeningen</span></div>
+          <div class="card-header"><span class="card-title">Uw Spaarrekeningen</span></div>
           <div class="card-body" style="padding:0;">
             <div class="table-wrapper">
               <table class="data-table">
@@ -2676,18 +2726,18 @@
 
         <div class="kpi-grid">
           <div class="kpi-card" style="border-left: 4px solid var(--primary);">
-            <span class="kpi-card-icon">💎</span>
+            <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12l4 6-10 13L2 9z"/><path d="M12 22V9"/><path d="m2 9 10 0 10 0"/></svg></span>
             <div class="kpi-card-label">Totaal Vermogen</div>
             <div class="kpi-card-value" id="wealth-total">€0,00</div>
           </div>
           <div class="kpi-card">
-            <span class="kpi-card-icon">📊</span>
+            <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg></span>
             <div class="kpi-card-label">Beleggingen</div>
             <div class="kpi-card-value" id="wealth-investments">€0,00</div>
             <div class="kpi-card-sub" id="wealth-investments-pct">0%</div>
           </div>
           <div class="kpi-card">
-            <span class="kpi-card-icon">🏦</span>
+            <span class="kpi-card-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5H5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="M3 10v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10"/></svg></span>
             <div class="kpi-card-label">Spaargeld</div>
             <div class="kpi-card-value" id="wealth-savings">€0,00</div>
             <div class="kpi-card-sub" id="wealth-savings-pct">0%</div>
@@ -2695,7 +2745,7 @@
         </div>
 
         <div class="card">
-          <div class="card-header"><span class="card-title">📊 Verdeling per Categorie</span></div>
+          <div class="card-header"><span class="card-title">Verdeling per Categorie</span></div>
           <div class="card-body">
             <div class="three-col-grid">
               <div>
@@ -2739,26 +2789,26 @@
         </div>
 
         <div class="card">
-          <div class="card-header"><span class="card-title">🏦 Verdeling per Broker</span></div>
+          <div class="card-header"><span class="card-title">Verdeling per Broker</span></div>
           <div class="card-body">
             <div id="wealth-broker-grid" class="three-col-grid"></div>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-header"><span class="card-title">📈 Vermogensontwikkeling</span></div>
+          <div class="card-header"><span class="card-title">Vermogensontwikkeling</span></div>
           <div class="card-body">
             <div class="chart-container"><canvas id="wealth-chart"></canvas></div>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-header"><span class="card-title">💾 Data Backup</span></div>
+          <div class="card-header"><span class="card-title">Data Backup</span></div>
           <div class="card-body">
             <p style="color:var(--gray-600);margin-bottom:12px;font-size:13px;">Exporteer of importeer uw volledige profiel (portfolio + spaarrekeningen) als JSON-bestand.</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-primary" onclick="exportProfileJSON()">📤 Exporteer JSON</button>
-              <label class="btn btn-secondary" style="cursor:pointer;">📥 Importeer JSON <input type="file" accept=".json" onchange="importProfileJSON(this)" style="display:none;"></label>
+              <button class="btn btn-primary" onclick="exportProfileJSON()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Exporteer JSON</span></button>
+              <label class="btn btn-secondary" style="cursor:pointer;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Importeer JSON</span> <input type="file" accept=".json" onchange="importProfileJSON(this)" style="display:none;"></label>
             </div>
             <div id="backup-status" style="margin-top:8px;"></div>
           </div>
@@ -2773,7 +2823,7 @@
           <div class="page-subtitle">Configureer uw Anthropic API-key voor AI-functies</div>
         </div>
         <div class="card">
-          <div class="card-header"><span class="card-title">🔑 API Key</span></div>
+          <div class="card-header"><span class="card-title">API Key</span></div>
           <div class="card-body">
             <div class="alert alert-info">Uw API key wordt <strong>versleuteld</strong> opgeslagen met AES-256-GCM, afgeleid van uw pincode via PBKDF2 (100.000 iteraties). De key is alleen leesbaar tijdens uw sessie. De key wordt alleen naar uw eigen proxy-server gestuurd, nooit naar derden.</div>
             <div id="api-server-status" style="margin-bottom:12px;"></div>
@@ -2783,9 +2833,9 @@
               <div class="form-hint">Verkrijgbaar op <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a> → API Keys</div>
             </div>
             <div style="display:flex;gap:8px;">
-              <button class="btn btn-primary" onclick="saveApiKey()">💾 Opslaan</button>
-              <button class="btn btn-danger" onclick="removeApiKey()">🗑️ Verwijderen</button>
-              <button class="btn btn-secondary" onclick="testApiKey()">🧪 Testen</button>
+              <button class="btn btn-primary" onclick="saveApiKey()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>Opslaan</span></button>
+              <button class="btn btn-danger" onclick="removeApiKey()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg><span>Verwijderen</span></button>
+              <button class="btn btn-secondary" onclick="testApiKey()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/></svg><span>Testen</span></button>
             </div>
             <div id="api-test-result" style="margin-top:12px;"></div>
           </div>
@@ -2799,7 +2849,7 @@
           <div class="page-subtitle">Pas de applicatie aan naar uw wensen</div>
         </div>
         <div class="card">
-          <div class="card-header"><span class="card-title">🤖 AI Model</span></div>
+          <div class="card-header"><span class="card-title">AI Model</span></div>
           <div class="card-body">
             <div class="form-group">
               <label class="form-label">Actief model</label>
@@ -2813,7 +2863,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-header"><span class="card-title">💱 Standaard Valuta</span></div>
+          <div class="card-header"><span class="card-title">Standaard Valuta</span></div>
           <div class="card-body">
             <div class="form-group">
               <select id="pref-currency" class="form-control" onchange="savePref('currency', this.value)">
@@ -2825,14 +2875,14 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-header"><span class="card-title">🗑️ Cache</span></div>
+          <div class="card-header"><span class="card-title">Cache</span></div>
           <div class="card-body">
             <p style="margin-bottom:12px;color:var(--gray-600);">AI-responses worden 30 minuten gecacht om kosten te besparen.</p>
-            <button class="btn btn-secondary" onclick="clearAICache()">🗑️ Cache Wissen</button>
+            <button class="btn btn-secondary" onclick="clearAICache()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg><span>Cache wissen</span></button>
           </div>
         </div>
         <div class="card">
-          <div class="card-header"><span class="card-title">👤 Profielen</span></div>
+          <div class="card-header"><span class="card-title">Profielen</span></div>
           <div class="card-body">
             <p style="margin-bottom:12px;color:var(--gray-600);">Beheer profielen met eigen portfolio's en instellingen.</p>
             <button class="btn btn-primary" onclick="showCreateProfile()">➕ Nieuw Profiel Aanmaken</button>
@@ -2970,7 +3020,7 @@
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
         <button class="btn btn-secondary" onclick="document.getElementById('edit-modal').style.display='none'">Annuleren</button>
-        <button class="btn btn-primary" onclick="savePositionEdit()">💾 Opslaan</button>
+        <button class="btn btn-primary" onclick="savePositionEdit()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>Opslaan</span></button>
       </div>
     </div>
   </div>
@@ -3011,7 +3061,7 @@
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
         <button class="btn btn-secondary" onclick="document.getElementById('savings-edit-modal').style.display='none'">Annuleren</button>
-        <button class="btn btn-primary" onclick="saveSavingsEdit()">💾 Opslaan</button>
+        <button class="btn btn-primary" onclick="saveSavingsEdit()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>Opslaan</span></button>
       </div>
     </div>
   </div>
@@ -3022,7 +3072,7 @@
   <!-- LOGIN WALL -->
   <div id="login-wall">
     <div class="login-wall-card">
-      <h1>◆ Meridian</h1>
+      <h1 style="display:inline-flex;align-items:center;gap:10px;justify-content:center;"><span style="color:var(--accent);display:inline-flex;"><svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 L22 8 L12 14 L2 8 Z"/><path d="M2 16 L12 22 L22 16"/><path d="M2 12 L12 18 L22 12" opacity="0.55"/></svg></span>Meridian</h1>
       <p>Selecteer een profiel om in te loggen</p>
       <div id="login-wall-profiles"></div>
       <button class="btn btn-primary" onclick="showCreateProfile()" style="width:100%;">➕ Nieuw profiel aanmaken</button>
@@ -3345,7 +3395,7 @@ function renderPortfolio() {
       </td>
       <td>
         <button class="btn-edit" onclick="editPosition(${idx})" title="Bewerken" style="background:transparent;border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;font-size:14px;margin-right:4px;">✏️</button>
-        <button class="btn-delete" onclick="removePosition(${idx})" title="Verwijderen">🗑️</button>
+        <button class="btn-delete" onclick="removePosition(${idx})" title="Verwijderen" aria-label="Verwijderen"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
       </td>
     `;
     tbody.appendChild(tr);
@@ -3442,7 +3492,7 @@ async function generatePortfolioAnalysis() {
       content: `Nederlandstalige beleggingsanalist. Analyseer dit portfolio met actuele marktdata:\n\n${summary}\n\nGeef: 1. Samenvatting 2. Sterktes/zwaktes 3. Sectorverdeling 4. Geografische spreiding 5. Top 3 risico's 6. Aanbevelingen 7. Vooruitzichten 6 maanden. Nederlands, euro-notatie.`
     }]);
     if (!cached) setCache(cacheKey, text);
-    resultDiv.innerHTML = '<h3>📊 AI Portfolio Analyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+    resultDiv.innerHTML = '<h3>AI Portfolio Analyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
   } catch (e) {
     resultDiv.innerHTML = '';
     showError('Fout bij genereren analyse: ' + e.message);
@@ -3519,7 +3569,7 @@ async function generateAdvice() {
       'Eindig met een korte disclaimer dat dit educatief materiaal is dat een beleggingsstijl illustreert, en geen persoonlijk financieel advies vervangt. De gebruiker beslist zelf over eventuele beleggingskeuzes, eventueel met een erkend financieel adviseur.\n\n' +
       'Schrijf concreet en informatief — vermijd generieke disclaimers halverwege de tekst. Gebruik actuele marktinformatie waar relevant.';
     const text = await callClaudeWithSearch([{ role: 'user', content: prompt }]);
-    resultDiv.innerHTML = '<h3>💡 Educatieve analyse in de stijl van ' + info.name + '</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+    resultDiv.innerHTML = '<h3>Educatieve analyse in de stijl van ' + info.name + '</h3><div class="ai-text">' + formatAIText(text) + '</div>';
   } catch (e) {
     resultDiv.innerHTML = '';
     showError('Fout bij genereren analyse: ' + e.message);
@@ -3761,7 +3811,7 @@ async function handleScreenshots(files) {
     var positions = [];
     try { var jsonMatch = text.match(/\[[\s\S]*\]/); if (jsonMatch) positions = JSON.parse(jsonMatch[0]); }
     catch (parseErr) { throw new Error('Kon geen posities herkennen in de screenshot(s).'); }
-    if (positions.length === 0) { statusDiv.innerHTML = '<p>⚠️ Geen posities herkend. Probeer duidelijkere afbeeldingen.</p>'; return; }
+    if (positions.length === 0) { statusDiv.innerHTML = '<p style="color:var(--status-warning);font-size:13.5px;">Geen posities herkend. Probeer duidelijkere afbeeldingen.</p>'; return; }
     statusDiv.innerHTML = '<p>✅ ' + positions.length + ' positie(s) herkend uit ' + imageFiles.length + ' screenshot(s). Controleer en pas aan:</p>';
     var resultsDiv = document.getElementById('import-results');
     resultsDiv.style.display = 'block';
@@ -3783,7 +3833,7 @@ async function handleScreenshots(files) {
       var tr = parseFloat(p.totalResult) || 0;
       html += '<td><input type="number" value="' + tr + '" class="import-field" data-idx="' + i + '" data-field="totalResult" step="0.01" style="color:' + (tr >= 0 ? 'var(--success)' : 'var(--danger)') + '"></td></tr>';
     });
-    html += '</tbody></table></div><button class="btn-primary" onclick="importSelectedPositions()" style="margin-top:12px;">📥 Importeer Geselecteerde Posities</button>';
+    html += '</tbody></table></div><button class="btn-primary" onclick="importSelectedPositions()" style="margin-top:12px;" style="margin-top:14px;display:inline-flex;align-items:center;gap:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Importeer geselecteerde posities</span></button>';
     resultsDiv.innerHTML = html;
     window._importPositions = positions;
   } catch (e) {
@@ -3849,7 +3899,7 @@ async function generateRiskAnalysis() {
       content: 'Nederlandstalige risicoanalist. Portfolio (€' + totalValue.toFixed(2) + '):\n\n' + summary + '\n\nRisicoanalyse: 1. Concentratierisico 2. Volatiliteit 3. Diversificatie (sectoren/regio\'s) 4. Correlaties 5. Marktrisico 6. Liquiditeit 7. Valutarisico 8. Aanbevelingen. Scores 1-10. Nederlands.'
     }]);
     if (!cachedRisk) setCache(riskCacheKey, text);
-    resultDiv.innerHTML = '<h3>⚠️ Risicoanalyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+    resultDiv.innerHTML = '<h3>Risicoanalyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
   } catch (e) {
     resultDiv.innerHTML = '';
     showError('Fout bij genereren risicoanalyse: ' + e.message);
@@ -3871,7 +3921,7 @@ async function generateESGReport() {
       content: 'Nederlandstalige ESG-analist. Zoek actuele ESG data op. Portfolio:\n\n' + summary + '\n\nGeef per positie: ESG-score (A+ tot F), CO₂-voetafdruk, controverses, positieve initiatieven. Voor ETFs: gebruik het ESG-beleid van het fonds. Portfolio-breed: gewogen gemiddelde score, beoordeling, concrete verbeteringsadviezen. Alles in het Nederlands.'
     }]);
     if (!cachedEsg) setCache(esgCacheKey, text);
-    resultDiv.innerHTML = '<h3>🌱 Duurzaamheidsrapport (ESG)</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+    resultDiv.innerHTML = '<h3>Duurzaamheidsrapport (ESG)</h3><div class="ai-text">' + formatAIText(text) + '</div>';
   } catch (e) {
     resultDiv.innerHTML = '';
     showError('Fout bij genereren ESG-rapport: ' + e.message);
@@ -3941,10 +3991,10 @@ async function refreshAll() {
     await Promise.all([fetchMarketData(), updatePortfolioPrices()]);
     renderWealthOverview();
     if (btn) btn.innerHTML = '✅ Bijgewerkt!';
-    setTimeout(() => { if (btn) { btn.innerHTML = '🔄 Ververs Koersen'; btn.disabled = false; } }, 2000);
+    setTimeout(() => { if (btn) { btn.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12a9 9 0 1 1-3-6.7L21 8\"/><path d=\"M21 3v5h-5\"/></svg><span class=\"refresh-label\">Ververs koersen</span>"; btn.disabled = false; } }, 2000);
   } catch (e) {
     console.error('Refresh fout:', e);
-    if (btn) { btn.innerHTML = '❌ Fout'; setTimeout(() => { btn.innerHTML = '🔄 Ververs Koersen'; btn.disabled = false; }, 2000); }
+    if (btn) { btn.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"/><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"/></svg><span class=\"refresh-label\">Fout</span>"; setTimeout(() => { btn.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12a9 9 0 1 1-3-6.7L21 8\"/><path d=\"M21 3v5h-5\"/></svg><span class=\"refresh-label\">Ververs koersen</span>"; btn.disabled = false; }, 2000); }
   }
 }
 
@@ -3976,7 +4026,7 @@ Geef een concreet aankoopadvies:
 
 Antwoord in het Nederlands. Wees specifiek met bedragen. Dit is informatief advies, geen persoonlijk beleggingsadvies.`
     }]);
-    resultDiv.innerHTML = '<h3>🏦 DEGIRO Kernselectie Advies</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+    resultDiv.innerHTML = '<h3>DEGIRO Kernselectie Advies</h3><div class="ai-text">' + formatAIText(text) + '</div>';
   } catch (e) {
     resultDiv.innerHTML = '';
     showError('Fout bij genereren DEGIRO advies: ' + e.message);
@@ -4024,7 +4074,7 @@ Analyseer:
 
 Gebruik actuele wisselkoersen en marktdata. Schrijf in het Nederlands.`
     }]);
-    resultDiv.innerHTML = '<h3>💱 Valutarisico Analyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
+    resultDiv.innerHTML = '<h3>Valutarisico Analyse</h3><div class="ai-text">' + formatAIText(text) + '</div>';
   } catch (e) {
     resultDiv.innerHTML = '';
     showError('Fout bij valutarisico-analyse: ' + e.message);
@@ -4099,12 +4149,13 @@ function executeDelete() {
 function toggleDarkMode() {
   const isDark = document.body.classList.toggle('dark');
   localStorage.setItem('meridian-darkmode', isDark ? '1' : '0');
-  document.getElementById('dark-mode-btn').textContent = isDark ? '☀️' : '🌙';
+  var _db = document.getElementById('dark-mode-btn'); if (_db) _db.innerHTML = isDark ? "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41\"/></svg>" : "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z\"/></svg>";
 }
 function initDarkMode() {
   if (localStorage.getItem('meridian-darkmode') === '1') {
     document.body.classList.add('dark');
-    document.getElementById('dark-mode-btn').textContent = '☀️';
+    var _db0 = document.getElementById('dark-mode-btn');
+    if (_db0) _db0.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
   }
 }
 
@@ -4135,7 +4186,7 @@ async function testApiKey() {
     const text = await callClaude([{ role: 'user', content: 'Zeg alleen: "API werkt correct!"' }]);
     resultEl.innerHTML = '<span class="positive">✅ ' + text + '</span>';
   } catch (e) {
-    resultEl.innerHTML = '<span class="negative">❌ ' + e.message + '</span>';
+    resultEl.innerHTML = '<span class="negative" style="display:inline-flex;align-items:center;gap:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>' + e.message + '</span></span>';
   }
 }
 async function checkServerKey() {
@@ -4145,7 +4196,7 @@ async function checkServerKey() {
     const el = document.getElementById('api-server-status');
     const hasClient = !!localStorage.getItem('meridian-api-key') || !!localStorage.getItem('meridian-api-key-enc');
     if (el) {
-      if (hasClient && localStorage.getItem('meridian-api-key-enc')) el.innerHTML = '<span class="badge badge-success">🔒 Browser key actief (versleuteld)</span>';
+      if (hasClient && localStorage.getItem('meridian-api-key-enc')) el.innerHTML = '<span class="badge badge-success" style="display:inline-flex;align-items:center;gap:4px;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Browser key actief (versleuteld)</span></span>';
       else if (hasClient) el.innerHTML = '<span class="badge badge-success">Browser key actief</span>';
       else if (data.hasEnvKey) el.innerHTML = '<span class="badge badge-success">Server key actief</span>';
       else el.innerHTML = '<span class="badge badge-danger">Geen API key geconfigureerd</span>';
@@ -4363,7 +4414,7 @@ function updateProfileUI() {
     avatarEl.title = profile.name;
     if (loginWall) loginWall.style.display = 'none';
   } else {
-    avatarEl.textContent = '👤';
+    avatarEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
     avatarEl.title = 'Niet ingelogd';
     if (loginWall) {
       loginWall.style.display = 'flex';
@@ -4417,7 +4468,7 @@ function renderProfilesList() {
     html += '<div style="flex:1;"><strong>' + p.name + '</strong>' + (isActive ? ' <span class="badge badge-info">actief</span>' : '') + '</div>';
     // Only show delete button for your own (active) profile
     if (isActive) {
-      html += '<button class="btn btn-sm btn-danger" onclick="deleteProfile(\'' + p.id + '\')" title="Verwijder mijn profiel">🗑️</button>';
+      html += '<button class="btn btn-sm btn-danger" onclick="deleteProfile(\'' + p.id + '\')" title="Verwijder mijn profiel" aria-label="Verwijder profiel"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>';
     }
     html += '</div>';
   });
@@ -4456,7 +4507,7 @@ function showProfileSwitcher() {
   html += '<div class="profile-actions" style="display:flex;gap:6px;">';
   html += '<button class="btn btn-sm btn-primary" onclick="hideProfileDropdown();showCreateProfile();" style="flex:1;">➕ Nieuw profiel</button>';
   if (isLoggedIn()) {
-    html += '<button class="btn btn-sm btn-secondary" onclick="hideProfileDropdown();logout();" style="flex:1;">🚪 Uitloggen</button>';
+    html += '<button class="btn btn-sm btn-secondary" onclick="hideProfileDropdown();logout();" style="flex:1;display:inline-flex;align-items:center;gap:6px;justify-content:center;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>Uitloggen</span></button>';
   }
   html += '</div>';
   dd.innerHTML = html;
@@ -4625,7 +4676,7 @@ function renderSavings() {
       <td class="positive">+€${compoundReturn.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
       <td>
         <button class="btn-edit" onclick="editSavings(${s.id})" title="Bewerken" style="background:transparent;border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;font-size:14px;margin-right:4px;">✏️</button>
-        <button class="btn-delete" onclick="removeSavingsAccount(${s.id})" title="Verwijderen">🗑️</button>
+        <button class="btn-delete" onclick="removeSavingsAccount(${s.id})" title="Verwijderen" aria-label="Verwijderen"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
       </td>`;
     tbody.appendChild(tr);
   });
