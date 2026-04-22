@@ -59,12 +59,23 @@
 
     :root {
       /* === Meridian Design System — Light Mode === */
-      /* Brand accent — ink blue (not Windows, not purple) */
-      --accent:           #3056D3;
-      --accent-hover:     #2544B8;
-      --accent-pressed:   #1E3AA0;
-      --accent-soft:      rgba(48,86,211,0.10);
+      /* Brand accent — vivid indigo-blue */
+      --accent:           #4361EE;
+      --accent-hover:     #3651D9;
+      --accent-pressed:   #2A42C0;
+      --accent-soft:      rgba(67,97,238,0.10);
       --accent-fg:        #FFFFFF;
+
+      /* Secondary accent — warm amber for highlights */
+      --accent-warm:      #F59E0B;
+      --accent-warm-soft: rgba(245,158,11,0.10);
+
+      /* Category accents */
+      --cat-stock:        #4361EE;
+      --cat-etf:          #7C3AED;
+      --cat-crypto:       #F59E0B;
+      --cat-bond:         #10B981;
+      --cat-cert:         #EC4899;
 
       /* Surfaces */
       --bg:               #FAFAFA;
@@ -82,11 +93,11 @@
       --text-secondary:   #525861;
       --text-tertiary:    #8A909B;
 
-      /* Semantic values */
-      --value-positive:   #1C9B5E;
-      --value-positive-soft: rgba(28,155,94,0.10);
-      --value-negative:   #D84343;
-      --value-negative-soft: rgba(216,67,67,0.10);
+      /* Semantic values — richer, more vivid */
+      --value-positive:   #10B981;
+      --value-positive-soft: rgba(16,185,129,0.10);
+      --value-negative:   #EF4444;
+      --value-negative-soft: rgba(239,68,68,0.10);
       --value-neutral:    var(--text-tertiary);
       --status-info:      #3056D3;
       --status-success:   var(--value-positive);
@@ -201,6 +212,15 @@
       flex-shrink: 0;
       color: var(--text);
     }
+    .suite-bar::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--accent) 0%, var(--cat-etf) 35%, var(--cat-cert) 70%, var(--accent-warm) 100%);
+    }
     @media (prefers-reduced-transparency: reduce) {
       .suite-bar { background: var(--surface); backdrop-filter: none; }
     }
@@ -264,13 +284,13 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      color: var(--text-tertiary);
+      color: var(--value-positive);
       font-size: 12px;
-      font-weight: 500;
+      font-weight: 600;
       padding: 4px 10px 4px 8px;
       border-radius: var(--radius-full);
-      background: var(--surface-2);
-      border: 1px solid var(--border);
+      background: var(--value-positive-soft);
+      border: 1px solid rgba(16,185,129,0.2);
     }
     .live-dot {
       width: 6px;
@@ -296,7 +316,7 @@
       width: 32px;
       height: 32px;
       border-radius: 50%;
-      background: linear-gradient(135deg, var(--accent) 0%, var(--accent-pressed) 100%);
+      background: linear-gradient(135deg, var(--accent) 0%, var(--cat-etf) 100%);
       color: var(--accent-fg);
       display: inline-flex;
       align-items: center;
@@ -587,15 +607,15 @@
       left: 0;
       top: 0;
       height: 100%;
-      background: var(--surface-2);
+      background: var(--accent-soft);
       border-right: 1px solid var(--border);
       padding: 0 14px;
       display: flex;
       align-items: center;
       font-size: 10px;
-      font-weight: 600;
+      font-weight: 700;
       letter-spacing: 0.08em;
-      color: var(--text-tertiary);
+      color: var(--accent);
       z-index: 1;
     }
     .ticker-track {
@@ -670,6 +690,7 @@
     .kpi-card {
       background: var(--surface);
       border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
       border-radius: var(--radius-md);
       padding: 20px 22px;
       transition: border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out);
@@ -678,7 +699,13 @@
     }
     .kpi-card:hover {
       border-color: var(--border-strong);
+      border-left-color: var(--accent);
     }
+    .kpi-card:nth-child(2) { border-left-color: var(--cat-etf); }
+    .kpi-card:nth-child(3) { border-left-color: var(--value-positive); }
+    .kpi-card:nth-child(4) { border-left-color: var(--accent-warm); }
+    .kpi-card:nth-child(5) { border-left-color: var(--cat-cert); }
+    .kpi-card:nth-child(6) { border-left-color: var(--cat-bond); }
     .kpi-card-label {
       font-size: 11px;
       font-weight: 600;
@@ -782,7 +809,7 @@
     .card-title svg {
       width: 16px;
       height: 16px;
-      color: var(--text-tertiary);
+      color: var(--accent);
     }
     .card-body {
       padding: 22px;
@@ -917,17 +944,20 @@
     .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 
     .btn-primary {
-      background: var(--accent);
+      background: linear-gradient(135deg, var(--accent) 0%, #7C3AED 100%);
       color: var(--accent-fg);
       border-color: var(--accent);
+      box-shadow: 0 2px 8px rgba(67,97,238,0.25);
     }
     .btn-primary:hover:not(:disabled) {
-      background: var(--accent-hover);
+      background: linear-gradient(135deg, var(--accent-hover) 0%, #6D28D9 100%);
       border-color: var(--accent-hover);
+      box-shadow: 0 4px 12px rgba(67,97,238,0.35);
     }
     .btn-primary:active:not(:disabled) {
-      background: var(--accent-pressed);
+      background: linear-gradient(135deg, var(--accent-pressed) 0%, #5B21B6 100%);
       border-color: var(--accent-pressed);
+      box-shadow: none;
     }
 
     .btn-secondary {
@@ -1221,16 +1251,16 @@
       border-radius: var(--radius-full);
       transition: width 600ms var(--ease-out);
     }
-    .progress-fill.low     { background: var(--value-positive); }
-    .progress-fill.medium  { background: var(--status-warning); }
-    .progress-fill.high    { background: var(--value-negative); }
-    .progress-fill.primary { background: var(--accent); }
+    .progress-fill.low     { background: linear-gradient(90deg, #10B981, #34D399); }
+    .progress-fill.medium  { background: linear-gradient(90deg, #F59E0B, #FBBF24); }
+    .progress-fill.high    { background: linear-gradient(90deg, #EF4444, #F87171); }
+    .progress-fill.primary { background: linear-gradient(90deg, var(--accent), var(--cat-etf)); }
     /* Alias for risk-* classes used in HTML */
     .risk-bar { height: 6px; border-radius: var(--radius-full); background: var(--surface-2); overflow: hidden; margin-bottom: 12px; border: 1px solid var(--border); }
     .risk-fill { height: 100%; border-radius: var(--radius-full); transition: width 600ms var(--ease-out); }
-    .risk-fill.low     { background: var(--value-positive); }
-    .risk-fill.medium  { background: var(--status-warning); }
-    .risk-fill.high    { background: var(--value-negative); }
+    .risk-fill.low     { background: linear-gradient(90deg, #10B981, #34D399); }
+    .risk-fill.medium  { background: linear-gradient(90deg, #F59E0B, #FBBF24); }
+    .risk-fill.high    { background: linear-gradient(90deg, #EF4444, #F87171); }
 
     /* =============================================
        BADGES / TAGS
@@ -1287,13 +1317,13 @@
       font-weight: 800;
       letter-spacing: 0.04em;
     }
-    .esg-aaa { background: #0B5E3B; color: #FFFFFF; }
-    .esg-aa  { background: #1C9B5E; color: #FFFFFF; }
-    .esg-a   { background: #4FCB89; color: #0A0B0D; }
-    .esg-bbb { background: #C4DA8E; color: #1A2F0A; }
-    .esg-bb  { background: #F2B744; color: #3D2200; }
-    .esg-b   { background: #E08D30; color: #FFFFFF; }
-    .esg-ccc { background: #D84343; color: #FFFFFF; }
+    .esg-aaa { background: #059669; color: #FFFFFF; }
+    .esg-aa  { background: #10B981; color: #FFFFFF; }
+    .esg-a   { background: #34D399; color: #0A0B0D; }
+    .esg-bbb { background: #A3E635; color: #1A2F0A; }
+    .esg-bb  { background: #FBBF24; color: #3D2200; }
+    .esg-b   { background: #F59E0B; color: #FFFFFF; }
+    .esg-ccc { background: #EF4444; color: #FFFFFF; }
 
     /* =============================================
        INVESTOR CARDS (AI ADVICE SECTION)
@@ -1330,13 +1360,25 @@
       width: 48px;
       height: 48px;
       border-radius: 50%;
-      background: linear-gradient(135deg, var(--accent-soft), var(--surface-2));
+      background: linear-gradient(135deg, var(--accent) 0%, var(--cat-etf) 100%);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       font-weight: 700;
-      color: var(--accent);
+      color: #FFFFFF;
       letter-spacing: -0.03em;
+    }
+    .investor-card:nth-child(2) .investor-card-avatar {
+      background: linear-gradient(135deg, var(--cat-etf) 0%, var(--cat-cert) 100%);
+    }
+    .investor-card:nth-child(3) .investor-card-avatar {
+      background: linear-gradient(135deg, var(--value-positive) 0%, #0D9488 100%);
+    }
+    .investor-card:nth-child(4) .investor-card-avatar {
+      background: linear-gradient(135deg, var(--accent-warm) 0%, #EF4444 100%);
+    }
+    .investor-card:nth-child(5) .investor-card-avatar {
+      background: linear-gradient(135deg, var(--cat-cert) 0%, var(--cat-etf) 100%);
     }
     .investor-card-name {
       font-size: 14px;
@@ -1442,8 +1484,8 @@
       height: 56px;
       margin-bottom: 16px;
       border-radius: var(--radius-full);
-      background: var(--surface-2);
-      color: var(--text-tertiary);
+      background: var(--accent-soft);
+      color: var(--accent);
     }
     .upload-area-icon svg { width: 24px; height: 24px; }
     .upload-area-text {
@@ -1805,11 +1847,20 @@
     ============================================= */
     body.dark {
       /* === Meridian Design System — Dark Mode (default for power users) === */
-      --accent:           #6891FF;
-      --accent-hover:     #80A3FF;
-      --accent-pressed:   #557FEA;
-      --accent-soft:      rgba(104,145,255,0.14);
+      --accent:           #6C8CFF;
+      --accent-hover:     #85A0FF;
+      --accent-pressed:   #5A7AEE;
+      --accent-soft:      rgba(108,140,255,0.14);
       --accent-fg:        #FFFFFF;
+
+      --accent-warm:      #FBBF24;
+      --accent-warm-soft: rgba(251,191,36,0.14);
+
+      --cat-stock:        #6C8CFF;
+      --cat-etf:          #A78BFA;
+      --cat-crypto:       #FBBF24;
+      --cat-bond:         #34D399;
+      --cat-cert:         #F472B6;
 
       --bg:               #0A0B0D;
       --surface:          #12141A;
@@ -1824,10 +1875,10 @@
       --text-secondary:   #A8AEBB;
       --text-tertiary:    #6E7480;
 
-      --value-positive:   #4FCB89;
-      --value-positive-soft: rgba(79,203,137,0.14);
-      --value-negative:   #FF7070;
-      --value-negative-soft: rgba(255,112,112,0.14);
+      --value-positive:   #34D399;
+      --value-positive-soft: rgba(52,211,153,0.14);
+      --value-negative:   #F87171;
+      --value-negative-soft: rgba(248,113,113,0.14);
       --status-info:      #6891FF;
       --status-warning:   #F2B744;
       --status-warning-soft: rgba(242,183,68,0.14);
@@ -1906,6 +1957,17 @@
       text-align: center;
       max-width: 440px;
       width: 100%;
+      position: relative;
+      overflow: hidden;
+    }
+    .login-wall-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--accent), var(--cat-etf), var(--cat-cert));
     }
     .login-wall-card h1 {
       font-family: var(--font-display);
@@ -3394,7 +3456,9 @@ setInterval(fetchMarketData, 15000);
 let tickerInterval = null;
 
 async function fetchNewsTicker() {
+  const tickerEl = document.getElementById('ticker-text');
   try {
+    if (tickerEl) tickerEl.innerHTML = '<span style="color:var(--text-tertiary);">Nieuws laden...</span>';
     const today = new Date();
     const todayStr = today.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const isoDate = today.toISOString().slice(0, 10);
@@ -3402,29 +3466,34 @@ async function fetchNewsTicker() {
     const cached = getCached(cacheKey);
     const text = cached || await callClaudeWithSearch([{
       role: 'user',
-      content: `Geef uitsluitend beursnieuwskoppen die VANDAAG (${todayStr}, ISO ${isoDate}) zijn gepubliceerd. Zoek op het web en gebruik alleen bronnen met een publicatiedatum van vandaag. Negeer ouder nieuws volledig. Maximaal 5 koppen in het Nederlands, max 15 woorden per kop. Eén kop per regel. Prefix elke regel met [POSITIEF], [NEGATIEF] of [NEUTRAAL]. Geef alleen de koppen terug, geen inleiding, geen bronvermelding, geen datum.`
+      content: `Het is vandaag ${todayStr} (${isoDate}). Zoek de meest recente financiële nieuwskoppen op het web. Geef maximaal 5 actuele koppen over beurzen, aandelen, economie of crypto in het Nederlands. Max 15 woorden per kop, één kop per regel. Prefix elke regel met [POSITIEF], [NEGATIEF] of [NEUTRAAL]. Geef alleen de koppen terug, geen inleiding, geen bronvermelding, geen extra uitleg.`
     }]);
-    if (!cached) setCache(cacheKey, text);
-    const tickerEl = document.getElementById('ticker-text');
-    if (tickerEl) {
-      // Parse and colorize
-      const lines = text.trim().split('\n').filter(l => l.trim());
+    if (!cached && text) setCache(cacheKey, text);
+    if (tickerEl && text) {
+      const lines = text.trim().split('\n').filter(l => l.trim() && (l.includes('[POSITIEF]') || l.includes('[NEGATIEF]') || l.includes('[NEUTRAAL]')));
+      if (lines.length === 0) {
+        tickerEl.innerHTML = '<span style="color:var(--text-tertiary);">Geen nieuwskoppen beschikbaar.</span>';
+        return;
+      }
       let html = '';
       lines.forEach(line => {
         let cls = 'neutral';
         if (line.includes('[POSITIEF]')) cls = 'positive';
         else if (line.includes('[NEGATIEF]')) cls = 'negative';
         const clean = line.replace(/\[(POSITIEF|NEGATIEF|NEUTRAAL)\]/g, '').trim();
+        if (!clean) return;
         const searchQuery = encodeURIComponent(clean);
         html += `<span class="ticker-item ${cls}" onclick="window.open('https://www.google.com/search?q=${searchQuery}+beurs+nieuws','_blank')" style="cursor:pointer;" title="Klik om meer te lezen"> ● ${clean} &nbsp;&nbsp;&nbsp;</span>`;
       });
-      tickerEl.innerHTML = html + html; // duplicate for seamless scroll
-      // Start animation now that content is loaded
-      const track = tickerEl.closest('.ticker-track');
-      if (track) track.style.animation = 'ticker-scroll 60s linear infinite';
+      if (html) {
+        tickerEl.innerHTML = html + html;
+        const track = tickerEl.closest('.ticker-track');
+        if (track) track.style.animation = 'ticker-scroll 60s linear infinite';
+      }
     }
   } catch (e) {
     console.warn('Nieuws ticker fout:', e);
+    if (tickerEl) tickerEl.innerHTML = '<span style="color:var(--value-negative);">Nieuws ophalen mislukt — klik ververs om opnieuw te proberen.</span>';
   }
 }
 
@@ -4925,12 +4994,12 @@ function renderWealthChart() {
   const tokenColor = (name, fallback) => (css.getPropertyValue(name).trim() || fallback);
   const isDark = document.body.classList.contains('dark');
 
-  const accent     = tokenColor('--accent', '#6891FF');
-  const positive   = tokenColor('--value-positive', '#4FCB89');
+  const accent     = tokenColor('--accent', '#6C8CFF');
+  const positive   = tokenColor('--value-positive', '#34D399');
   const warning    = tokenColor('--status-warning', '#F2B744');
   const textColor  = tokenColor('--text-secondary', isDark ? '#A8AEBB' : '#525861');
   const gridColor  = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-  const accentFill = isDark ? 'rgba(104,145,255,0.12)' : 'rgba(48,86,211,0.08)';
+  const accentFill = isDark ? 'rgba(108,140,255,0.12)' : 'rgba(67,97,238,0.08)';
 
   wealthChartInstance = new Chart(canvas, {
     type: 'line',
