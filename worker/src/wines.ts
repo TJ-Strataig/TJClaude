@@ -1,0 +1,237 @@
+import { WINE_TYPES } from "./ai";
+import { SessionUser } from "./auth";
+import { Env, HttpError, randomId } from "./util";
+
+type FieldKind = "text" | "int" | "num" | "list" | "bool";
+
+const WINE_FIELDS: Record<string, FieldKind> = {
+  producer: "text", name: "text", vintage: "int", wine_type: "text", country: "text", region: "text",
+  appellation: "text", classification: "text", grapes: "list", alcohol: "num", bottle_ml: "int",
+  acquisition: "text", source: "text", price: "num", price_unit: "text", acquired_on: "text", stock: "int",
+  drink_from: "int", drink_until: "int", description: "text",
+};
+
+const NOTE_FIELDS: Record<string, FieldKind> = {
+  tasted_on: "text", rating: "num", appearance: "text", nose: "text", palate: "text", finish: "text",
+  sweetness: "int", acidity: "int", tannin: "int", body: "int", finish_length: "int",
+  aromas: "list", food_pairing: "text", occasion: "text", text: "text", buy_again: "bool",
+};
+
+const ACQUISITIONS = ["gekocht", "gekregen", "restaurant", "proeverij", "anders"];
+const PRICE_UNITS = ["fles", "glas"];
+const SCALE_FIELDS = ["sweetness", "acidity", "tannin", "body", "finish_length"];
+
+function clean(input: Record<string, unknown>, fields: Record<string, FieldKind>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, kind] of Object.entries(fields)) {
+    if (!(key in input)) continue;
+    const v = input[key];
+    if (v === null || v === undefined || v === "") {
+      out[key] = kind === "list" ? "[]" : null;
+      continue;
+    }
+    switch (kind) {
+      case "text":
+        out[key] = String(v).trim().slice(0, key === "text" || key === "description" ? 5000 : 300) || null;
+        break;
+      case "int": {
+        const n = Math.round(Number(v));
+        out[key] = Number.isFinite(n) ? n : null;
+        break;
+      }
+      case "num": {
+        const n = Number(String(v).replace(",", "."));
+        out[key] = Number.isFinite(n) ? n : null;
+        break;
+      }
+      case "list": {
+        const arr = Array.isArray(v) ? v : String(v).split(",");
+        const list = [...new Set(arr.map((s) => String(s).trim()).filter(Boolean).map((s) => s.slice(0, 60)))].slice(0, 30);
+        out[key] = JSON.stringify(list);
+        break;
+      }
+      case "bool":
+        out[key] = v === true || v === 1 || v === "1" || v === "true" ? 1 : v === false || v === 0 || v === "0" || v === "false" ? 0 : null;
+        break;
+    }
+  }
+  // domeincontroles
+  if (out.wine_type != null && !(WINE_TYPES as readonly string[]).includes(String(out.wine_type))) out.wine_type = null;
+  if (out.acquisition != null && !ACQUISITIONS.includes(String(out.acquisition))) out.acquisition = "anders";
+  if (out.price_unit != null && !PRICE_UNITS.includes(String(out.price_unit))) out.price_unit = "fles";
+  if (typeof out.vintage === "number" && (out.vintage < 1800 || out.vintage > 2100)) out.vintage = null;
+  if (typeof out.rating === "number") {
+    out.rating = Math.min(5, Math.max(0.5, Math.round(out.rating * 2) / 2));
+  }
+  for (const f of SCALE_FIELDS) {
+    if (typeof out[f] === "number" && ((out[f] as number) < 1 || (out[f] as number) > 5)) out[f] = null;
+  }
+  if (typeof out.price === "number" && out.price < 0) out.price = null;
+  return out;
+}
+
+function parseRow<T extends Record<string, unknown>>(row: T, listFields: string[]): T {
+  const r: Record<string, unknown> = { ...row };
+  for (const f of listFields) {
+    try {
+      r[f] = JSON.parse(String(r[f] ?? "[]"));
+    } catch {
+      r[f] = [];
+    }
+  }
+  return r as T;
+}
+
+function publicWine(row: Record<string, unknown>) {
+  const w = parseRow(row, ["grapes"]);
+  delete (w as Record<string, unknown>).ai_data;
+  return {
+    ...w,
+    photo_url: row.photo_key ? `/photo/${row.photo_key}` : null,
+    thumb_url: row.thumb_key ? `/photo/${row.thumb_key}` : row.photo_key ? `/photo/${row.photo_key}` : null,
+  };
+}
+
+export async function listWines(env: Env) {
+  const [wines, notes] = await env.DB.batch([
+    env.DB.prepare("SELECT * FROM wines ORDER BY created_at DESC"),
+    env.DB.prepare("SELECT * FROM notes ORDER BY created_at ASC"),
+  ]);
+  const byWine = new Map<string, unknown[]>();
+  for (const n of notes.results as Record<string, unknown>[]) {
+    const list = byWine.get(n.wine_id as string) ?? [];
+    list.push(parseRow(n, ["aromas"]));
+    byWine.set(n.wine_id as string, list);
+  }
+  return (wines.results as Record<string, unknown>[]).map((w) => ({
+    ...publicWine(w),
+    notes: byWine.get(w.id as string) ?? [],
+  }));
+}
+
+export async function getWine(env: Env, id: string) {
+  const wine = await env.DB.prepare("SELECT * FROM wines WHERE id = ?").bind(id).first<Record<string, unknown>>();
+  if (!wine) return null;
+  const notes = await env.DB.prepare("SELECT * FROM notes WHERE wine_id = ? ORDER BY created_at ASC").bind(id).all();
+  return { ...publicWine(wine), notes: (notes.results as Record<string, unknown>[]).map((n) => parseRow(n, ["aromas"])) };
+}
+
+async function storePhoto(env: Env, file: unknown, prefix: string, wineId: string): Promise<string | null> {
+  if (!file || typeof file === "string") return null;
+  const blob = file as File;
+  if (blob.size === 0) return null;
+  if (blob.size > 8 * 1024 * 1024) throw new HttpError(413, "Foto is te groot (max 8 MB)");
+  if (!["image/jpeg", "image/png", "image/webp"].includes(blob.type)) throw new HttpError(400, "Alleen JPEG, PNG of WebP");
+  const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+  const key = `${prefix}/${wineId}-${randomId(6)}.${ext}`;
+  await env.PHOTOS.put(key, await blob.arrayBuffer(), { httpMetadata: { contentType: blob.type } });
+  return key;
+}
+
+function insertSql(table: string, data: Record<string, unknown>) {
+  const cols = Object.keys(data);
+  return { sql: `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, values: Object.values(data) };
+}
+
+function updateSql(table: string, data: Record<string, unknown>, id: string) {
+  const cols = Object.keys(data);
+  return { sql: `UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, values: [...Object.values(data), id] };
+}
+
+/** Nieuwe wijn: multipart met velden `data` (JSON: {wine, note, ai}), `photo` en `thumb`. */
+export async function createWine(env: Env, user: SessionUser, req: Request) {
+  const form = await req.formData();
+  let payload: { wine?: Record<string, unknown>; note?: Record<string, unknown>; ai?: unknown };
+  try {
+    payload = JSON.parse(String(form.get("data") ?? "{}"));
+  } catch {
+    throw new HttpError(400, "Ongeldige gegevens");
+  }
+  const wine = clean(payload.wine ?? {}, WINE_FIELDS);
+  if (!wine.producer && !wine.name) throw new HttpError(400, "Vul minimaal producent of naam in");
+
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const photoKey = await storePhoto(env, form.get("photo"), "photos", id);
+  const thumbKey = await storePhoto(env, form.get("thumb"), "thumbs", id);
+
+  const stmts = [];
+  const w = insertSql("wines", {
+    ...wine, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey,
+    ai_data: payload.ai ? JSON.stringify(payload.ai).slice(0, 20000) : null,
+  });
+  stmts.push(env.DB.prepare(w.sql).bind(...w.values));
+  if (payload.note) {
+    const n = insertSql("notes", { ...clean(payload.note, NOTE_FIELDS), id: crypto.randomUUID(), wine_id: id, user_id: user.id, created_at: now, updated_at: now });
+    stmts.push(env.DB.prepare(n.sql).bind(...n.values));
+  }
+  await env.DB.batch(stmts);
+  return getWine(env, id);
+}
+
+async function requireOwnWine(env: Env, user: SessionUser, id: string) {
+  const row = await env.DB.prepare("SELECT id, created_by, photo_key, thumb_key FROM wines WHERE id = ?")
+    .bind(id)
+    .first<{ id: string; created_by: string; photo_key: string | null; thumb_key: string | null }>();
+  if (!row) throw new HttpError(404, "Wijn niet gevonden");
+  if (row.created_by !== user.id) throw new HttpError(403, "Alleen degene die de wijn heeft toegevoegd kan dit wijzigen");
+  return row;
+}
+
+export async function updateWine(env: Env, user: SessionUser, id: string, body: Record<string, unknown>) {
+  await requireOwnWine(env, user, id);
+  const data = clean(body, WINE_FIELDS);
+  if (Object.keys(data).length) {
+    const u = updateSql("wines", { ...data, updated_at: Date.now() }, id);
+    await env.DB.prepare(u.sql).bind(...u.values).run();
+  }
+  return getWine(env, id);
+}
+
+export async function replacePhoto(env: Env, user: SessionUser, id: string, req: Request) {
+  const row = await requireOwnWine(env, user, id);
+  const form = await req.formData();
+  const photoKey = await storePhoto(env, form.get("photo"), "photos", id);
+  const thumbKey = await storePhoto(env, form.get("thumb"), "thumbs", id);
+  if (!photoKey) throw new HttpError(400, "Geen foto ontvangen");
+  await env.DB.prepare("UPDATE wines SET photo_key = ?, thumb_key = ?, updated_at = ? WHERE id = ?")
+    .bind(photoKey, thumbKey, Date.now(), id)
+    .run();
+  const old = [row.photo_key, row.thumb_key].filter((k): k is string => !!k);
+  if (old.length) await env.PHOTOS.delete(old);
+  return getWine(env, id);
+}
+
+export async function deleteWine(env: Env, user: SessionUser, id: string) {
+  const row = await requireOwnWine(env, user, id);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM notes WHERE wine_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM wines WHERE id = ?").bind(id),
+  ]);
+  const keys = [row.photo_key, row.thumb_key].filter((k): k is string => !!k);
+  if (keys.length) await env.PHOTOS.delete(keys);
+}
+
+/** Eigen proefnotitie aanmaken of bijwerken (één per gebruiker per wijn). */
+export async function upsertNote(env: Env, user: SessionUser, wineId: string, body: Record<string, unknown>) {
+  const exists = await env.DB.prepare("SELECT id FROM wines WHERE id = ?").bind(wineId).first();
+  if (!exists) throw new HttpError(404, "Wijn niet gevonden");
+  const data = clean(body, NOTE_FIELDS);
+  const now = Date.now();
+  const current = await env.DB.prepare("SELECT id FROM notes WHERE wine_id = ? AND user_id = ?")
+    .bind(wineId, user.id)
+    .first<{ id: string }>();
+  if (current) {
+    const u = updateSql("notes", { ...data, updated_at: now }, current.id);
+    await env.DB.prepare(u.sql).bind(...u.values).run();
+  } else {
+    const n = insertSql("notes", { ...data, id: crypto.randomUUID(), wine_id: wineId, user_id: user.id, created_at: now, updated_at: now });
+    await env.DB.prepare(n.sql).bind(...n.values).run();
+  }
+  return getWine(env, wineId);
+}
+
+export async function deleteNote(env: Env, user: SessionUser, wineId: string) {
+  await env.DB.prepare("DELETE FROM notes WHERE wine_id = ? AND user_id = ?").bind(wineId, user.id).run();
+  return getWine(env, wineId);
+}

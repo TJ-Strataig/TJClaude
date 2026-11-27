@@ -1,0 +1,43 @@
+name: Webapp → GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: API-adres invullen in config.js
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "::error::Repository-variabele API_URL ontbreekt (Settings → Secrets and variables → Actions → Variables)."
+            exit 1
+          fi
+          node -e 'const u=process.env.API_URL.trim().replace(/\/+$/,""); require("fs").writeFileSync("web/config.js", `window.WIJN_CONFIG = { apiUrl: ${JSON.stringify(u)} };\n`)'
+          cat web/config.js
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4
