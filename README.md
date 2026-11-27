@@ -72,26 +72,27 @@ Maak op [console.anthropic.com](https://console.anthropic.com) een API-sleutel a
 
 | Naam | Waarde |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | het token uit stap 1.4 |
+| `CLOUDFLARE_API_TOKEN` | het Cloudflare API-token |
 | `CLOUDFLARE_ACCOUNT_ID` | je Cloudflare Account ID |
 | `ANTHROPIC_API_KEY` | de Claude API-sleutel |
-| `SESSION_SECRET` | een lange willekeurige tekenreeks, bv. de uitvoer van `openssl rand -hex 32` |
 | `INITIAL_PINS` | startpincodes, bv. `angela:4821,dorien:1937,tije:6054` |
 
 **Settings → Secrets and variables → Actions → *Variables***:
 
 | Naam | Waarde |
 |---|---|
-| `D1_DATABASE_ID` | het Database ID uit stap 1.2 |
-| `APP_URL` | het adres van de webapp, bv. `https://tj-strataig.github.io/TJClaude/` |
-| `API_URL` | het adres van de Worker, bv. `https://wijnapp-api.<jouw-subdomein>.workers.dev`. Dit adres weet je pas na de eerste uitrol van de Worker (stap 4). |
+| `D1_DATABASE_ID` | het Database ID van de D1-database `wijnapp` |
+| `API_URL` | `https://wijnapp-api.<jouw-subdomein>.workers.dev` (subdomein: Cloudflare → Workers & Pages → *Your subdomain*) |
+
+Automatisch geregeld, hoef je niet in te stellen:
+- `SESSION_SECRET` wordt bij de eerste uitrol willekeurig aangemaakt en in Cloudflare bewaard.
+- Het adres van de webapp wordt `https://<eigenaar>.github.io/<repository>/`. Wil je een ander adres, zet dan de variabele `APP_URL`.
 
 ### 4. Uitrollen
 
-1. Zet de code op `main`, bijvoorbeeld door de pull request te mergen. De workflow **API → Cloudflare Workers** draait dan vanzelf.
-2. Zoek het Worker-adres op. Het staat in de log van die workflow (`https://wijnapp-api....workers.dev`) en in het Cloudflare-dashboard. Zet het in de variabele `API_URL`.
-3. Start daarna **Actions → Webapp → GitHub Pages → Run workflow**. Latere wijzigingen worden automatisch uitgerold.
-4. Open `APP_URL` op je telefoon en zet de app op je beginscherm:
+1. Zet de code op `main`, bijvoorbeeld door de pull request te mergen. Beide workflows (**API → Cloudflare Workers** en **Webapp → GitHub Pages**) draaien dan vanzelf. Latere wijzigingen worden ook automatisch uitgerold.
+2. Controleer onder **Actions** of beide groen zijn.
+3. Open de webapp (bv. `https://tj-strataig.github.io/TJClaude/`) op je telefoon en zet de app op je beginscherm:
    - iPhone: Safari → Deel → *Zet op beginscherm*
    - Android: Chrome-menu → *Toevoegen aan startscherm*
 
