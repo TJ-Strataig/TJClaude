@@ -29,52 +29,63 @@ Een mobiele webapp voor Angela, Dorien en Tije om wijnproefnotities bij te houde
 
 ## Hoe het in elkaar zit
 
+De app staat op **https://wijnnotities.pages.dev**. Ook de deellinks (`https://wijnnotities.pages.dev/s/…`) en de foto's staan op dat adres.
+
 ```
-web/      Statische webapp (HTML/CSS/JS)                 → GitHub Pages
-worker/   API, database, foto's, AI en deelpagina's      → Cloudflare Workers (gratis plan)
+web/      De webapp (HTML/CSS/JS)                         ┐
+pages/    Cloudflare Pages-project "wijnnotities":        ├→ https://wijnnotities.pages.dev
+            stuurt /api, /photo en /s door naar de Worker ┘
+worker/   API, database, foto's, AI en deelpagina's       → Cloudflare Worker "wijnapp-api"
             ├─ D1  (SQLite-database: gebruikers, wijnen, notities)
             ├─ R2  (opslag van de foto's)
-            └─ Claude API (wijnherkenning op de foto)
+            └─ Claude API (wijnherkenning op de foto's)
+redirect/ Doorverwijzing van het oude GitHub Pages-adres naar het nieuwe adres
 ```
 
-GitHub Pages kan alleen statische bestanden hosten: er is geen database, geen opslag voor foto's en geen veilige plek voor de API-sleutel. Daarom draait dat deel als Cloudflare Worker. Beide delen worden automatisch vanuit deze GitHub-repository uitgerold via GitHub Actions zodra er iets op `main` verandert.
+Alles wordt automatisch vanuit deze GitHub-repository uitgerold via GitHub Actions zodra er iets op `main` verandert. Het Pages-project wordt bij de eerste uitrol vanzelf aangemaakt.
 
 ### Kosten
 
 | Onderdeel | Kosten |
 |---|---|
-| GitHub Pages | Gratis voor een publieke repository. Voor een privé-repository heb je GitHub Pro of hoger nodig. |
-| Cloudflare Workers + D1 | Gratis plan: 100.000 verzoeken per dag, 5 GB database. |
+| Cloudflare Pages, Workers en D1 | Gratis plan: 100.000 verzoeken per dag, 5 GB database. |
 | Cloudflare R2 (foto's) | De eerste 10 GB per maand is gratis. Cloudflare kan bij het activeren om een betaalmethode vragen. |
+| GitHub Pages (alleen de doorverwijzing) | Gratis voor een publieke repository. |
 | Claude API | Je betaalt per gebruik: naar schatting een paar cent per herkende foto. |
 
 ## Eenmalig instellen
 
 ### 1. Cloudflare
 
-1. Maak een gratis account aan op [dash.cloudflare.com](https://dash.cloudflare.com).
-2. Maak de database aan: **Storage & Databases → D1 → Create database** met de naam `wijnapp`. Kopieer het **Database ID**.
-3. Activeer **R2** (Storage & Databases → R2). De bucket `wijnapp-fotos` wordt bij de eerste uitrol automatisch aangemaakt.
-4. Maak een API-token aan: **My Profile → API Tokens → Create Token**.
-   - Kies de template **Edit Cloudflare Workers**.
-   - Controleer dat deze rechten erin staan, en voeg ze toe als ze ontbreken: *Account → D1 → Edit* en *Account → Workers R2 Storage → Edit*.
-5. Noteer je **Account ID** (te vinden in het dashboard onder Workers & Pages, rechts in beeld).
+1. Maak de database aan op de pagina **D1 SQL database** → **Create Database**, met de naam `wijnapp`. Kopieer het **Database ID**.
+2. Activeer **R2** via **Storage & databases → R2 → Overview**. De bucket `wijnapp-fotos` wordt bij de eerste uitrol automatisch aangemaakt.
+3. Maak een API-token aan via **https://dash.cloudflare.com/profile/api-tokens** → **Create Token** → eigen token.
+   - Kies bij de rechten je eigen account en zoek met *Search for permission groups* deze rechten op:
+
+     | Recht | Niveau |
+     |---|---|
+     | Workers Scripts | Edit |
+     | D1 | Edit |
+     | Workers R2 Storage | Edit |
+     | Cloudflare Pages | Edit |
+     | Account Settings | Read |
+
+   - Bewerk het token later altijd via deze profielpagina, niet via de R2-pagina. Die laatste toont alleen R2-rechten.
+4. Kopieer je **Account ID**: druk in het dashboard op **Ctrl/Cmd+K** en zoek op `Copy account ID`.
 
 ### 2. Claude API-sleutel
 
-Maak op [console.anthropic.com](https://console.anthropic.com) een API-sleutel aan (**API Keys**) en zet er wat tegoed op.
+Maak op **https://platform.claude.com/settings/keys** een API-sleutel aan (begint met `sk-ant-`) en zet er wat tegoed op.
 
 ### 3. GitHub-repository
 
-**Settings → Pages → Build and deployment → Source:** kies **GitHub Actions**.
-
-**Settings → Secrets and variables → Actions → *Secrets*** (geheim, niemand kan ze teruglezen):
+**Settings → Secrets and variables → Actions → *Secrets***:
 
 | Naam | Waarde |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | het Cloudflare API-token |
+| `CLOUDFLARE_API_TOKEN` | het Cloudflare API-token (begint met `cfut_`) |
 | `CLOUDFLARE_ACCOUNT_ID` | je Cloudflare Account ID |
-| `ANTHROPIC_API_KEY` | de Claude API-sleutel |
+| `ANTHROPIC_API_KEY` | de Claude API-sleutel (begint met `sk-ant-`) |
 | `INITIAL_PINS` | startpincodes, bv. `angela:4821,dorien:1937,tije:6054` |
 
 **Settings → Secrets and variables → Actions → *Variables***:
@@ -82,17 +93,18 @@ Maak op [console.anthropic.com](https://console.anthropic.com) een API-sleutel a
 | Naam | Waarde |
 |---|---|
 | `D1_DATABASE_ID` | het Database ID van de D1-database `wijnapp` |
-| `API_URL` | `https://wijnapp-api.<jouw-subdomein>.workers.dev` (subdomein: Cloudflare → Workers & Pages → *Your subdomain*) |
 
 Automatisch geregeld, hoef je niet in te stellen:
 - `SESSION_SECRET` wordt bij de eerste uitrol willekeurig aangemaakt en in Cloudflare bewaard.
-- Het adres van de webapp wordt `https://<eigenaar>.github.io/<repository>/`. Wil je een ander adres, zet dan de variabele `APP_URL`.
+- Het adres van de app wordt opgezocht bij Cloudflare (`wijnnotities.pages.dev`). Wil je een eigen domein, zet dan de variabele `APP_URL`.
+
+Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Source** op **GitHub Actions**.
 
 ### 4. Uitrollen
 
-1. Zet de code op `main`, bijvoorbeeld door de pull request te mergen. Beide workflows (**API → Cloudflare Workers** en **Webapp → GitHub Pages**) draaien dan vanzelf. Latere wijzigingen worden ook automatisch uitgerold.
-2. Controleer onder **Actions** of beide groen zijn.
-3. Open de webapp (bv. `https://tj-strataig.github.io/TJClaude/`) op je telefoon en zet de app op je beginscherm:
+1. Zet de code op `main`, bijvoorbeeld door een pull request te mergen. De workflow **Uitrollen naar Cloudflare** draait dan vanzelf.
+2. Controleer onder **Actions** of hij groen is.
+3. Open **https://wijnnotities.pages.dev** op je telefoon en zet de app op je beginscherm:
    - iPhone: Safari → Deel → *Zet op beginscherm*
    - Android: Chrome-menu → *Toevoegen aan startscherm*
 
@@ -135,8 +147,9 @@ INITIAL_PINS="angela:1111,dorien:2222,tije:3333"
 # ANTHROPIC_API_KEY="sk-ant-..."   # optioneel, voor echte herkenning
 EOF
 npm run db:migrate:local
-npm run dev                         # API op http://127.0.0.1:8787
+npx wrangler dev --var "ALLOWED_ORIGINS:http://127.0.0.1:8788" --var "APP_URL:http://127.0.0.1:8788/"   # API op :8787
 
-# in een tweede terminal:
-cd web && python3 -m http.server 8080   # app op http://localhost:8080
+# in een tweede terminal: de app zoals op Cloudflare Pages (http://127.0.0.1:8788)
+cd pages && rm -rf public && cp -r ../web public && echo 'window.WIJN_CONFIG = { apiUrl: "" };' > public/config.js
+../worker/node_modules/.bin/wrangler pages dev --port 8788
 ```

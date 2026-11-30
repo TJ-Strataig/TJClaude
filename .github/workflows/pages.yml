@@ -1,9 +1,12 @@
-name: Webapp → GitHub Pages
+# De app is verhuisd naar Cloudflare Pages (https://wijnnotities.pages.dev).
+# GitHub Pages toont alleen nog een doorverwijzing, zodat oude links en
+# beginscherm-icoontjes blijven werken.
+name: Doorverwijzing op GitHub Pages
 
 on:
   push:
     branches: [main]
-    paths: ["web/**", ".github/workflows/pages.yml"]
+    paths: ["redirect/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -23,21 +26,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: API-adres invullen in config.js
-        env:
-          API_URL: ${{ vars.API_URL }}
-        run: |
-          if [ -z "$API_URL" ]; then
-            echo "::error::Repository-variabele API_URL ontbreekt (Settings → Secrets and variables → Actions → Variables)."
-            exit 1
-          fi
-          node -e 'const u=process.env.API_URL.trim().replace(/\/+$/,""); require("fs").writeFileSync("web/config.js", `window.WIJN_CONFIG = { apiUrl: ${JSON.stringify(u)} };\n`)'
-          cat web/config.js
-
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: web
+          path: redirect
       - id: deployment
         uses: actions/deploy-pages@v4
