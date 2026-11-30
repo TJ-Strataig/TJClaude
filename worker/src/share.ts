@@ -84,6 +84,7 @@ p{margin:6px 0}a.btn{display:inline-block;margin-top:16px;background:var(--accen
 </head>
 <body><main>
 ${bigImg ? `<img class="hero" src="${escapeHtml(bigImg)}" alt="Foto van de fles">` : ""}
+${w.back_photo_url ? `<img class="hero" style="margin-top:10px" src="${escapeHtml(url.origin + w.back_photo_url)}" alt="Achteretiket">` : ""}
 <h1>${escapeHtml(title)}</h1>
 <div class="muted">${escapeHtml([w.wine_type, origin].filter(Boolean).join(" · "))}</div>
 ${grapes ? `<div class="muted">${escapeHtml(grapes)}</div>` : ""}

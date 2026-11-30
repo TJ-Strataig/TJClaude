@@ -275,3 +275,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   .winelist { grid-template-columns: 1fr 1fr; }
 }
 .chip input:checked + span .typedot, .chip-btn[aria-pressed="true"] .typedot { box-shadow: 0 0 0 2px #fff; }
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.slot .photo-preview img { height: 220px; max-height: none; object-fit: cover; }
+.slot.empty { border: 2px dashed var(--line); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; justify-content: center; min-height: 220px; }
+.slot-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.slot-foot label { cursor: pointer; }
+.hero.gallery { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+.hero.gallery img { flex: 0 0 100%; scroll-snap-align: center; }
+.gallery-hint { text-align: center; margin-top: 6px; }

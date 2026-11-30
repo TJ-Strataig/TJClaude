@@ -231,10 +231,15 @@ const photoFileName = (w) => `${norm(wineTitleFull(w)).replace(/[^a-z0-9]+/g, "-
 async function prefetchPhoto(w) {
   if (!w.photo_url || state.photoFiles.has(w.id)) return;
   try {
-    const res = await fetch(photoSrc(w.photo_url));
-    if (!res.ok) return;
-    const blob = await res.blob();
-    state.photoFiles.set(w.id, new File([blob], photoFileName(w), { type: blob.type || "image/jpeg" }));
+    const urls = [[w.photo_url, ""], [w.back_photo_url, "-achterkant"]].filter(([u]) => u);
+    const files = [];
+    for (const [url, suffix] of urls) {
+      const res = await fetch(photoSrc(url));
+      if (!res.ok) continue;
+      const blob = await res.blob();
+      files.push(new File([blob], photoFileName(w).replace(/\.jpg$/, `${suffix}.jpg`), { type: blob.type || "image/jpeg" }));
+    }
+    if (files.length) state.photoFiles.set(w.id, files);
   } catch { /* delen valt terug op link */ }
 }
 
@@ -260,10 +265,12 @@ async function copyText(text) {
   }
 }
 async function nativeShare(w) {
-  const file = state.photoFiles.get(w.id);
+  const all = state.photoFiles.get(w.id) || [];
+  // Sommige apps accepteren maar één bestand: dan alleen de voorkant.
+  const files = navigator.canShare?.({ files: all }) ? all : all.slice(0, 1);
   try {
-    if (file && navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: wineTitleFull(w), text: shareText(w) });
+    if (files.length && navigator.canShare?.({ files })) {
+      await navigator.share({ files, title: wineTitleFull(w), text: shareText(w) });
     } else if (navigator.share) {
       await navigator.share({ title: wineTitleFull(w), text: shareText(w, false), url: shareUrl(w) });
     } else {
@@ -947,7 +954,12 @@ function drawDetail(w) {
     back: "#/",
     actions: `<button class="icon-btn" data-act="share" aria-label="Delen">${icons.share}</button>`,
     body: `
-    ${w.photo_url ? `<div class="hero"><img id="heroimg" src="${esc(photoSrc(w.photo_url))}" alt="Foto van de fles"></div>` : `<div class="hero noimg">${icons.bottle}</div>`}
+    ${w.photo_url
+      ? `<div class="hero ${w.back_photo_url ? "gallery" : ""}">
+          <img data-zoom src="${esc(photoSrc(w.photo_url))}" alt="Voorkant van de fles">
+          ${w.back_photo_url ? `<img data-zoom src="${esc(photoSrc(w.back_photo_url))}" alt="Achteretiket">` : ""}
+        </div>${w.back_photo_url ? '<div class="gallery-hint small muted">Voorkant · Achterkant — veeg opzij</div>' : ""}`
+      : `<div class="hero noimg">${icons.bottle}</div>`}
     ${isNew ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen!</b> Deel deze wijn meteen:</div>` : ""}
     <div class="wine-head">
       <h1>${esc(wineTitleFull(w))}</h1>
@@ -970,14 +982,16 @@ function drawDetail(w) {
     ${isOwner ? `<div class="section-title">Beheer</div>
       <div class="btn-row">
         <a class="btn" href="#/wijn/${esc(w.id)}/bewerk">${icons.edit} Bewerken</a>
-        <label class="btn">${icons.camera} Nieuwe foto<input type="file" accept="image/*" id="replacephoto" hidden></label>
+        <label class="btn">${icons.camera} Voorkant<input type="file" accept="image/*" id="replacephoto" hidden></label>
+        <label class="btn">${icons.camera} Achterkant<input type="file" accept="image/*" id="replaceback" hidden></label>
       </div>
+      ${w.back_photo_url ? '<button class="linkbtn small" id="removeback" style="margin-top:10px">Foto achterkant verwijderen</button>' : ""}
       <button class="btn danger block" style="margin-top:10px" id="delwine">Wijn verwijderen</button>` : ""}
     `,
   }));
   bindShare($("#app"), w);
   prefetchPhoto(w);
-  $("#heroimg")?.addEventListener("click", () => openLightbox(photoSrc(w.photo_url)));
+  $$("[data-zoom]").forEach((img) => img.addEventListener("click", () => openLightbox(img.src)));
   $("#delwine")?.addEventListener("click", async () => {
     if (!confirm(`“${wineTitleFull(w)}” en alle proefnotities verwijderen? Dit kan niet ongedaan worden gemaakt.`)) return;
     try {
@@ -989,23 +1003,44 @@ function drawDetail(w) {
       toast(e.message);
     }
   });
-  $("#replacephoto")?.addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const uploadPhotos = async (form, msg) => {
     try {
       toast("Foto uploaden…");
-      const { photo, thumb } = await processPhoto(file);
-      const form = new FormData();
-      form.append("photo", photo, "photo.jpg");
-      form.append("thumb", thumb, "thumb.jpg");
       const fresh = await api(`/api/wines/${encodeURIComponent(w.id)}/photo`, { method: "POST", form });
       state.photoFiles.delete(w.id);
       upsertLocal(fresh);
       drawDetail(fresh);
-      toast("Foto vervangen");
+      toast(msg);
     } catch (err) {
       toast(err.message);
     }
+  };
+  $("#replacephoto")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const { photo, thumb } = await processPhoto(file);
+      const form = new FormData();
+      form.append("photo", photo, "photo.jpg");
+      form.append("thumb", thumb, "thumb.jpg");
+      await uploadPhotos(form, "Voorkant vervangen");
+    } catch (err) { toast(err.message); }
+  });
+  $("#replaceback")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const { photo } = await processPhoto(file);
+      const form = new FormData();
+      form.append("back_photo", photo, "back.jpg");
+      await uploadPhotos(form, w.back_photo_url ? "Achterkant vervangen" : "Achterkant toegevoegd");
+    } catch (err) { toast(err.message); }
+  });
+  $("#removeback")?.addEventListener("click", async () => {
+    if (!confirm("Foto van de achterkant verwijderen?")) return;
+    const form = new FormData();
+    form.append("remove_back", "1");
+    await uploadPhotos(form, "Achterkant verwijderd");
   });
 }
 
@@ -1034,27 +1069,48 @@ function aiToWine(ai) {
 }
 
 function renderAdd() {
-  if (!state.draft) state.draft = { step: 1, photo: null, thumb: null, preview: null, ai: null, aiError: null, recognizing: false, wine: {}, note: {} };
+  if (!state.draft) state.draft = { step: 1, photo: null, thumb: null, preview: null, back: null, backPreview: null, ai: null, aiError: null, recognizing: false, wine: {}, note: {} };
   const d = state.draft;
   if (!state.wines) api("/api/wines").then((w) => { state.wines = w; }).catch(() => {});
   const steps = `<div class="steps">${[1, 2, 3].map((i) => `<i class="${i <= d.step ? "on" : ""}"></i>`).join("")}</div>`;
   const cancel = `<button class="icon-btn" id="cancel" aria-label="Annuleren">${icons.close}</button>`;
-  const preview = d.preview ? `<div class="photo-preview"><img src="${esc(d.preview)}" alt="Gekozen foto">${d.recognizing ? '<div class="scanning"><div class="spinner"></div>Wijn herkennen…</div>' : ""}</div>` : "";
+  const pickButtons = (which, primaryLabel) => `
+    <label class="btn ${which === "front" ? "primary" : ""} block">${icons.camera} ${primaryLabel}<input type="file" accept="image/*" capture="environment" data-photo="${which}" hidden></label>
+    <label class="btn block">${icons.image} Kies uit galerij<input type="file" accept="image/*" data-photo="${which}" hidden></label>`;
 
   if (d.step === 1) {
-    render(shell({
-      title: "Wijn toevoegen", nav: false, actions: cancel,
-      body: `${steps}<h2>Foto van de fles</h2><p class="muted" style="margin-top:4px">Fotografeer het etiket recht van voren; de AI herkent de wijn en jij controleert het resultaat.</p>
-      <div class="photo-pick">
-        ${preview}
-        ${d.recognizing ? "" : `
-        <label class="btn primary block">${icons.camera} Foto maken<input type="file" accept="image/*" capture="environment" data-photo hidden></label>
-        <label class="btn block">${icons.image} Kies uit galerij<input type="file" accept="image/*" data-photo hidden></label>
-        <button class="linkbtn" id="nophoto" style="margin-top:6px">Zonder foto verder (handmatig invullen)</button>`}
-      </div>`,
-    }));
-    $$("[data-photo]").forEach((inp) => inp.addEventListener("change", () => onPhotoChosen(inp.files?.[0])));
+    let body;
+    if (!d.photo) {
+      body = `<h2>Voorkant van de fles</h2>
+        <p class="muted" style="margin-top:4px">Fotografeer het etiket recht van voren. Daarna kun je ook het achteretiket toevoegen.</p>
+        <div class="photo-pick">${pickButtons("front", "Foto maken")}
+          <button class="linkbtn" id="nophoto" style="margin-top:6px">Zonder foto verder (handmatig invullen)</button></div>`;
+    } else {
+      const slot = (src, label, which) => `<div class="slot">
+          <div class="photo-preview"><img src="${esc(src)}" alt="${label}">${d.recognizing ? '<div class="scanning"><div class="spinner"></div></div>' : ""}</div>
+          <div class="slot-foot"><span class="small"><b>${label}</b></span>
+          ${d.recognizing ? "" : `<label class="linkbtn small">Vervang<input type="file" accept="image/*" data-photo="${which}" hidden></label>
+            ${which === "back" ? '<button type="button" class="linkbtn small" id="removeback" style="color:var(--danger)">Verwijder</button>' : ""}`}</div></div>`;
+      body = `<h2>${d.recognizing ? "Wijn herkennen…" : "Foto's van de fles"}</h2>
+        <div class="slots">
+          ${slot(d.preview, "Voorkant", "front")}
+          ${d.backPreview ? slot(d.backPreview, "Achterkant", "back") : d.recognizing ? "" : `<div class="slot empty">
+            <p class="small muted" style="margin:0 0 8px">Achteretiket <span class="muted">(optioneel)</span> — helpt bij druiven, alcohol en producent.</p>
+            <label class="btn block">${icons.camera} Foto<input type="file" accept="image/*" capture="environment" data-photo="back" hidden></label>
+            <label class="btn block" style="margin-top:8px">${icons.image} Galerij<input type="file" accept="image/*" data-photo="back" hidden></label></div>`}
+        </div>
+        ${d.recognizing ? "" : `<button class="btn primary block" id="recognize" style="margin-top:16px">Herken wijn${d.back ? " (2 foto's)" : ""}</button>
+          <button class="linkbtn" id="nophoto" style="margin-top:12px">Overslaan en zelf invullen</button>`}`;
+    }
+    render(shell({ title: "Wijn toevoegen", nav: false, actions: cancel, body: `${steps}${body}` }));
+    $$("[data-photo]").forEach((inp) => inp.addEventListener("change", () => onPhotoChosen(inp.files?.[0], inp.dataset.photo)));
     $("#nophoto")?.addEventListener("click", () => { d.step = 2; renderAdd(); });
+    $("#recognize")?.addEventListener("click", () => recognizeDraft());
+    $("#removeback")?.addEventListener("click", () => {
+      if (d.backPreview) URL.revokeObjectURL(d.backPreview);
+      Object.assign(d, { back: null, backPreview: null });
+      renderAdd();
+    });
   } else if (d.step === 2) {
     const ai = d.ai;
     const dup = findDuplicate(d.wine);
@@ -1068,7 +1124,7 @@ function renderAdd() {
     render(shell({
       title: "Klopt dit?", nav: false, actions: cancel,
       body: `${steps}
-      ${d.preview ? `<div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:12px"><img src="${esc(d.preview)}" alt="" style="width:72px;height:96px;object-fit:cover;border-radius:10px"><div style="flex:1">${aiBox}</div></div>` : aiBox ? `<div style="margin-bottom:12px">${aiBox}</div>` : ""}
+      ${d.preview ? `<div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:12px"><div style="display:flex;flex-direction:column;gap:6px">${[d.preview, d.backPreview].filter(Boolean).map((src) => `<img src="${esc(src)}" alt="" style="width:72px;height:96px;object-fit:cover;border-radius:10px">`).join("")}</div><div style="flex:1">${aiBox}</div></div>` : aiBox ? `<div style="margin-bottom:12px">${aiBox}</div>` : ""}
       <div id="dupbox"></div>
       <form id="wineform">${wineFields(d.wine)}
         <div class="btn-row" style="margin-top:18px">
@@ -1136,10 +1192,16 @@ function renderAdd() {
         fd.append("data", JSON.stringify({ wine: d.wine, note: d.note, ai: d.ai }));
         if (d.photo) fd.append("photo", d.photo, "photo.jpg");
         if (d.thumb) fd.append("thumb", d.thumb, "thumb.jpg");
+        if (d.photo && d.back) fd.append("back_photo", d.back, "back.jpg");
         const wine = await api("/api/wines", { method: "POST", form: fd });
-        if (d.photo) state.photoFiles.set(wine.id, new File([d.photo], photoFileName(wine), { type: "image/jpeg" }));
+        if (d.photo) {
+          const files = [new File([d.photo], photoFileName(wine), { type: "image/jpeg" })];
+          if (d.back) files.push(new File([d.back], photoFileName(wine).replace(/\.jpg$/, "-achterkant.jpg"), { type: "image/jpeg" }));
+          state.photoFiles.set(wine.id, files);
+        }
         upsertLocal(wine);
         if (d.preview) URL.revokeObjectURL(d.preview);
+        if (d.backPreview) URL.revokeObjectURL(d.backPreview);
         state.draft = null;
         state.justAdded = wine.id;
         location.hash = `#/wijn/${wine.id}`;
@@ -1153,34 +1215,48 @@ function renderAdd() {
   $("#cancel")?.addEventListener("click", () => {
     if (d.step > 1 && !confirm("Toevoegen annuleren? Ingevulde gegevens gaan verloren.")) return;
     if (d.preview) URL.revokeObjectURL(d.preview);
+    if (d.backPreview) URL.revokeObjectURL(d.backPreview);
     state.draft = null;
     history.length > 1 ? history.back() : (location.hash = "#/");
   });
 }
 
-async function onPhotoChosen(file) {
+async function onPhotoChosen(file, which = "front") {
   const d = state.draft;
   if (!file || !d) return;
   try {
     const { photo, thumb } = await processPhoto(file);
-    if (d.preview) URL.revokeObjectURL(d.preview);
-    Object.assign(d, { photo, thumb, preview: URL.createObjectURL(photo), ai: null, aiError: null, recognizing: true });
+    if (which === "back") {
+      if (d.backPreview) URL.revokeObjectURL(d.backPreview);
+      Object.assign(d, { back: photo, backPreview: URL.createObjectURL(photo) });
+    } else {
+      if (d.preview) URL.revokeObjectURL(d.preview);
+      Object.assign(d, { photo, thumb, preview: URL.createObjectURL(photo) });
+    }
+    Object.assign(d, { ai: null, aiError: null });
     renderAdd();
-    try {
-      const ai = await api("/api/recognize", { method: "POST", body: { image: await blobToBase64(photo), media_type: "image/jpeg" } });
-      d.ai = ai;
-      d.wine = { ...aiToWine(ai) };
-    } catch (e) {
-      d.aiError = `Herkennen lukte niet: ${e.message}.`;
-    }
-    d.recognizing = false;
-    if (state.draft === d && location.hash === "#/nieuw") {
-      d.step = 2;
-      renderAdd();
-    }
   } catch (e) {
-    d.recognizing = false;
     toast(e.message);
+  }
+}
+
+async function recognizeDraft() {
+  const d = state.draft;
+  if (!d?.photo) return;
+  d.recognizing = true;
+  renderAdd();
+  try {
+    const images = [{ data: await blobToBase64(d.photo), media_type: "image/jpeg" }];
+    if (d.back) images.push({ data: await blobToBase64(d.back), media_type: "image/jpeg" });
+    const ai = await api("/api/recognize", { method: "POST", body: { images } });
+    d.ai = ai;
+    d.wine = { ...aiToWine(ai) };
+  } catch (e) {
+    d.aiError = `Herkennen lukte niet: ${e.message}.`;
+  }
+  d.recognizing = false;
+  if (state.draft === d && location.hash === "#/nieuw") {
+    d.step = 2;
     renderAdd();
   }
 }
