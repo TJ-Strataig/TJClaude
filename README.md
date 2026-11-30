@@ -10,13 +10,16 @@ Een mobiele webapp voor Angela, Dorien en Tije om wijnproefnotities bij te houde
   2. De AI (Claude) herkent de wijn op basis van één of beide foto's, en jij controleert het resultaat en keurt het goed.
   3. Proefnotitie invullen.
 - **Wat de AI invult:** producent, naam, jaartal, type, land, regio, appellation, classificatie, druiven, alcohol, flesformaat, drinkvenster en een korte achtergrond. Alles blijft aanpasbaar.
-- **De proefnotitie:**
-  - score van 0,5 tot 5 sterren (halve sterren mogelijk)
-  - kleur, aroma's (snelkeuze plus eigen aroma's), neus, smaak en afdronk
-  - structuur op een schaal van 1 tot 5: zoetheid, zuur, tannine, body en afdronk
-  - wat er bij past, gelegenheid, vrije tekst, en of je de wijn nog eens zou kopen
+- **De proefnotitie volgens het proefformulier:**
+  - **Kleur:** helderheid, intensiteit en kleur (tint), met een kleurenkaart per wijntype.
+  - **Geur:** zuiverheid, geurintensiteit, aroma's, houtgebruik en ontwikkeling.
+  - **Smaak:** zoetgehalte, zuurgraad, aroma's, alcohol, tannine, mondgevoel, body, smaakintensiteit en afdronk.
+  - **Oordeel:** kwaliteit (objectief) en een persoonlijke score van 0,5 tot 5 sterren.
+  - Meerkeuze waar het formulier meerkeuze heeft; tik nogmaals om een keuze weer uit te zetten.
+  - **Aroma's** kies je in een aromawiel-popup per categorie en subgroep, met zoeken en eigen aroma's. Bij smaak kan "zelfde als geur" in één tik.
+  - Elke sectie heeft een vrij tekstveld. Daarnaast zijn er velden voor wat erbij past, de gelegenheid, een algemene indruk en of je de wijn nog eens zou kopen.
 - **Herkomst:** gekocht, gekregen, restaurant/bar of proeverij, met waar of van wie, prijs (per fles of per glas), datum en voorraad.
-- **Meerdere proevers per wijn:** iedereen kan een eigen notitie toevoegen aan een wijn die een ander heeft ingevoerd. De app waarschuwt als je een wijn toevoegt die al in de lijst staat.
+- **Meerdere proevers per wijn:** iedereen kan een eigen notitie toevoegen aan een wijn die een ander heeft ingevoerd: via **+ → Proefnotitie bij een fles uit de lijst**, of via de knop in de wijn zelf. De app waarschuwt als je een wijn toevoegt die al in de lijst staat.
 - **Totaaloverzicht voor iedereen:**
   - zoeken in naam, druif, aroma en notitie
   - filteren op proever, type, land, regio, druif, jaartal (van–tot), minimale score, gekocht/gekregen, maximale prijs, "nog eens kopen" en "op voorraad"

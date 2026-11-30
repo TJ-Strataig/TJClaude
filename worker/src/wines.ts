@@ -1,4 +1,5 @@
 import { WINE_TYPES } from "./ai";
+import { TASTING_ENUMS } from "./tasting";
 import { SessionUser } from "./auth";
 import { Env, HttpError, randomId } from "./util";
 
@@ -11,11 +12,18 @@ const WINE_FIELDS: Record<string, FieldKind> = {
   drink_from: "int", drink_until: "int", description: "text",
 };
 
+// Proefnotitie volgens het proefformulier (zie tasting.ts) plus persoonlijke velden.
 const NOTE_FIELDS: Record<string, FieldKind> = {
-  tasted_on: "text", rating: "num", appearance: "text", nose: "text", palate: "text", finish: "text",
-  sweetness: "int", acidity: "int", tannin: "int", body: "int", finish_length: "int",
-  aromas: "list", food_pairing: "text", occasion: "text", text: "text", buy_again: "bool",
+  tasted_on: "text", rating: "num",
+  clarity: "text", color_intensity: "text", color_hue: "text", color_note: "text",
+  nose_condition: "text", nose_intensity: "text", nose_aromas: "list", oak: "text", development: "text", nose_note: "text",
+  sweetness_level: "text", acidity_level: "text", palate_aromas: "list", alcohol_level: "text", tannin_level: "text",
+  mouthfeel: "text", body_level: "text", flavor_intensity: "text", finish_level: "text", palate_note: "text",
+  quality: "text", conclusion_note: "text",
+  food_pairing: "text", occasion: "text", text: "text", buy_again: "bool",
 };
+const LONG_TEXT = ["text", "description", "color_note", "nose_note", "palate_note", "conclusion_note"];
+const NOTE_LISTS = ["nose_aromas", "palate_aromas"];
 
 const ACQUISITIONS = ["gekocht", "gekregen", "restaurant", "proeverij", "anders"];
 const PRICE_UNITS = ["fles", "glas"];
@@ -32,7 +40,7 @@ function clean(input: Record<string, unknown>, fields: Record<string, FieldKind>
     }
     switch (kind) {
       case "text":
-        out[key] = String(v).trim().slice(0, key === "text" || key === "description" ? 5000 : 300) || null;
+        out[key] = String(v).trim().slice(0, LONG_TEXT.includes(key) ? 5000 : 300) || null;
         break;
       case "int": {
         const n = Math.round(Number(v));
@@ -56,6 +64,11 @@ function clean(input: Record<string, unknown>, fields: Record<string, FieldKind>
     }
   }
   // domeincontroles
+  for (const [key, allowed] of Object.entries(TASTING_ENUMS)) {
+    if (out[key] != null && !allowed.includes(String(out[key]))) {
+      throw new HttpError(400, `Ongeldige keuze voor ${key}: kies uit ${allowed.join(", ")}`);
+    }
+  }
   if (out.wine_type != null && !(WINE_TYPES as readonly string[]).includes(String(out.wine_type))) out.wine_type = null;
   if (out.acquisition != null && !ACQUISITIONS.includes(String(out.acquisition))) out.acquisition = "anders";
   if (out.price_unit != null && !PRICE_UNITS.includes(String(out.price_unit))) out.price_unit = "fles";
@@ -93,6 +106,15 @@ function publicWine(row: Record<string, unknown>) {
   };
 }
 
+/** Notitie zoals de app hem krijgt: lijsten als arrays, oude (overgezette) kolommen weggelaten. */
+function publicNote(row: Record<string, unknown>) {
+  const n = parseRow(row, NOTE_LISTS);
+  for (const legacy of ["appearance", "nose", "palate", "finish", "sweetness", "acidity", "tannin", "body", "finish_length", "aromas"]) {
+    delete (n as Record<string, unknown>)[legacy];
+  }
+  return n;
+}
+
 export async function listWines(env: Env) {
   const [wines, notes] = await env.DB.batch([
     env.DB.prepare("SELECT * FROM wines ORDER BY created_at DESC"),
@@ -101,7 +123,7 @@ export async function listWines(env: Env) {
   const byWine = new Map<string, unknown[]>();
   for (const n of notes.results as Record<string, unknown>[]) {
     const list = byWine.get(n.wine_id as string) ?? [];
-    list.push(parseRow(n, ["aromas"]));
+    list.push(publicNote(n));
     byWine.set(n.wine_id as string, list);
   }
   return (wines.results as Record<string, unknown>[]).map((w) => ({
@@ -114,7 +136,7 @@ export async function getWine(env: Env, id: string) {
   const wine = await env.DB.prepare("SELECT * FROM wines WHERE id = ?").bind(id).first<Record<string, unknown>>();
   if (!wine) return null;
   const notes = await env.DB.prepare("SELECT * FROM notes WHERE wine_id = ? ORDER BY created_at ASC").bind(id).all();
-  return { ...publicWine(wine), notes: (notes.results as Record<string, unknown>[]).map((n) => parseRow(n, ["aromas"])) };
+  return { ...publicWine(wine), notes: (notes.results as Record<string, unknown>[]).map(publicNote) };
 }
 
 /** Bestandstype bepalen aan de hand van de inhoud (niet wat de app opgeeft). */
