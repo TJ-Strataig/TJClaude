@@ -157,6 +157,11 @@ async function api(path, { method = "GET", body, form } = {}) {
     logout();
     throw new Error(data?.error || "Log opnieuw in");
   }
+  if (res.status === 403 && data?.code === "pin_change_required" && state.user) {
+    state.user.must_change_pin = true;
+    store.set("wijn_user", JSON.stringify(state.user));
+    route();
+  }
   if (!res.ok) throw new Error(data?.error || `Fout ${res.status}`);
   return data;
 }
@@ -323,6 +328,7 @@ function route() {
       .catch(() => {});
     return;
   }
+  if (state.user.must_change_pin) return renderForcePin();
   const hash = location.hash.replace(/^#\/?/, "");
   const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "nieuw") return renderAdd();
@@ -363,6 +369,7 @@ function renderLogin() {
     try {
       const res = await api("/api/login", { method: "POST", body: { user: selected, pin } });
       store.set("wijn_last_user", selected);
+      state.loginPin = res.user.must_change_pin ? pin : null;
       setSession(res.token, res.user);
       route();
     } catch (e) {
@@ -1357,6 +1364,8 @@ async function renderProfile() {
   }
   const wines = state.wines || [];
   const me = state.user;
+  let failedToday = 0;
+  try { failedToday = (await api("/api/me")).failed_logins_today || 0; } catch { /* niet kritiek */ }
   const statsFor = (id) => {
     const notes = wines.flatMap((w) => w.notes.filter((n) => n.user_id === id));
     const rated = notes.filter((n) => n.rating != null);
@@ -1369,13 +1378,11 @@ async function renderProfile() {
   render(shell({
     title: "Profiel", active: "profile",
     body: `<div class="card" style="display:flex;align-items:center;gap:14px">${avatar(me.id, "lg")}<div><h2>${esc(me.name)}</h2><div class="muted small">Ingelogd op dit apparaat</div></div></div>
+    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. Was jij dat niet? Kies hieronder een nieuwe pincode.</div>` : ""}
     <div class="section-title">Statistieken</div>
     <div class="card"><dl class="facts">${USERS.map((u) => { const s = statsFor(u.id); return `<dt>${avatar(u.id)} ${esc(u.name)}</dt><dd>${s.added} toegevoegd · ${s.notes} notities${s.avg != null ? ` · gem. ${fmtRating(s.avg)} ★` : ""}</dd>`; }).join("")}</dl></div>
     <div class="section-title">Pincode wijzigen</div>
-    <form class="card stack" id="pinform">
-      ${field("Huidige pincode", '<input type="password" name="current" inputmode="numeric" pattern="\\d{4}" maxlength="4" autocomplete="current-password" required>')}
-      ${field("Nieuwe pincode", '<input type="password" name="next" inputmode="numeric" pattern="\\d{4}" maxlength="4" autocomplete="new-password" required>')}
-      ${field("Herhaal nieuwe pincode", '<input type="password" name="again" inputmode="numeric" pattern="\\d{4}" maxlength="4" autocomplete="new-password" required>')}
+    <form class="card stack" id="pinform">${pinFormFields(true)}
       <button class="btn primary" type="submit">Pincode wijzigen</button>
       <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.</p>
     </form>
@@ -1383,24 +1390,78 @@ async function renderProfile() {
     <div class="stack">
       <button class="btn block" id="csv">Exporteer alles naar CSV (Excel)</button>
       <button class="btn danger block" id="logout">Uitloggen</button>
+      <button class="btn danger block" id="logoutall">Uitloggen op alle apparaten</button>
+      <p class="small muted" style="margin:0">Gebruik dit als je een telefoon kwijt bent: alle apparaten waarop je bent ingelogd, ook dit apparaat, worden uitgelogd.</p>
     </div>
     <p class="small muted" style="margin-top:20px">Tip: zet de app op je beginscherm. iPhone: Safari → Deel-knop → “Zet op beginscherm”. Android: Chrome-menu → “Toevoegen aan startscherm”.</p>`,
   }));
-  $$('#pinform input').forEach((i) => { i.style.cssText = "width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);min-height:46px;letter-spacing:.4em"; });
-  $("#pinform").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const { current, next, again } = Object.fromEntries(new FormData(e.target));
-    if (!/^\d{4}$/.test(next)) return toast("De nieuwe pincode moet uit 4 cijfers bestaan");
-    if (next !== again) return toast("De nieuwe pincodes zijn niet gelijk");
-    try {
-      const res = await api("/api/pin", { method: "POST", body: { current, next } });
-      setSession(res.token);
-      e.target.reset();
-      toast("Pincode gewijzigd");
-    } catch (err) { toast(err.message); }
-  });
+  bindPinForm($("#pinform"), () => toast("Pincode gewijzigd"));
   $("#csv").addEventListener("click", csvExport);
   $("#logout").addEventListener("click", () => { if (confirm("Uitloggen op dit apparaat?")) logout(); });
+  $("#logoutall").addEventListener("click", async () => {
+    if (!confirm("Op alle apparaten uitloggen, ook op dit apparaat?")) return;
+    try {
+      await api("/api/logout-all", { method: "POST" });
+      toast("Overal uitgelogd");
+      logout();
+    } catch (err) { toast(err.message); }
+  });
+}
+
+// ---------- pincode ----------
+/** Zelfde regels als de server: geen 1111, 1234, 4321 of 1212. */
+function weakPin(pin) {
+  return /^(\d)\1{3}$/.test(pin) || "0123456789".includes(pin) || "9876543210".includes(pin) || pin.slice(0, 2) === pin.slice(2);
+}
+function pinFormFields(withCurrent) {
+  const input = (name, auto) => `<input type="password" name="${name}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="${auto}" required class="pininput">`;
+  return `${withCurrent ? field("Huidige pincode", input("current", "current-password")) : ""}
+    ${field("Nieuwe pincode", input("next", "new-password"), "4 cijfers. Niet toegestaan: 4× hetzelfde cijfer, een reeks (1234, 4321) of een herhaald paar (1212).")}
+    ${field("Herhaal nieuwe pincode", input("again", "new-password"))}`;
+}
+function bindPinForm(form, onDone, currentPin = null) {
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    const current = currentPin ?? data.current;
+    const { next, again } = data;
+    if (!/^\d{4}$/.test(next)) return toast("De nieuwe pincode moet uit 4 cijfers bestaan");
+    if (weakPin(next)) return toast("Deze pincode is te makkelijk te raden. Kies een andere.");
+    if (next !== again) return toast("De nieuwe pincodes zijn niet gelijk");
+    if (next === current) return toast("Kies een andere pincode dan je huidige");
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const res = await api("/api/pin", { method: "POST", body: { current, next } });
+      state.user.must_change_pin = false;
+      setSession(res.token, state.user);
+      form.reset();
+      onDone();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function renderForcePin() {
+  const known = state.loginPin;
+  render(shell({
+    title: "Kies je eigen pincode", nav: false,
+    body: `<div class="notice" style="margin-bottom:14px">Je bent ingelogd met je <b>startpincode</b>. Kies voor je veiligheid nu een eigen pincode die alleen jij kent.</div>
+    <form class="card stack" id="forcepin">${pinFormFields(!known)}
+      <button class="btn primary block" type="submit">Pincode opslaan</button>
+    </form>
+    <button class="linkbtn" id="forcelogout" style="margin-top:16px">Uitloggen</button>`,
+  }));
+  bindPinForm($("#forcepin"), () => {
+    state.loginPin = null;
+    toast("Pincode opgeslagen");
+    location.hash = "#/";
+    route();
+  }, known);
+  $("#forcelogout").addEventListener("click", () => { state.loginPin = null; logout(); });
 }
 
 // ---------- start ----------

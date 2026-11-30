@@ -208,7 +208,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field { display: block; }
 .field > .label { display: block; font-size: .875rem; font-weight: 600; margin-bottom: 6px; }
 .field > .hint { display: block; font-size: .8rem; color: var(--muted); margin-top: 4px; }
-.input, .field input[type="text"], .field input[type="date"], .field input[type="number"], .field select, .field textarea {
+.input, .field input[type="text"], .field input[type="password"], .field input[type="date"], .field input[type="number"], .field select, .field textarea {
   width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); min-height: 46px;
 }
 .field textarea { min-height: 84px; resize: vertical; }
@@ -283,3 +283,4 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .hero.gallery { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
 .hero.gallery img { flex: 0 0 100%; scroll-snap-align: center; }
 .gallery-hint { text-align: center; margin-top: 6px; }
+.pininput { letter-spacing: .4em; }

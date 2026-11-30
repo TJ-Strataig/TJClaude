@@ -1,5 +1,5 @@
 import { getWine } from "./wines";
-import { Env, escapeHtml } from "./util";
+import { CSP_SHARE, Env, escapeHtml } from "./util";
 
 const USERS: Record<string, string> = { angela: "Angela", dorien: "Dorien", tije: "Tije" };
 
@@ -94,6 +94,6 @@ ${notesHtml ? `<div class="card">${notesHtml}</div>` : ""}
 ${appLink ? `<a class="btn" href="${escapeHtml(appLink)}">Open in de wijnapp</a>` : ""}
 </main></body></html>`;
   return new Response(html, {
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" },
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "content-security-policy": CSP_SHARE },
   });
 }
