@@ -1,7 +1,9 @@
-import { Env, HttpError, b64urlDecode, b64urlEncode } from "./util";
+import { Env, HttpError, b64urlDecode, b64urlEncode, utcDay } from "./util";
 
 const SESSION_DAYS = 180;
 const PBKDF2_ITERATIONS = 100_000; // maximum dat Cloudflare Workers toestaat
+const ATTEMPTS_PER_CYCLE = 5; // na elke 5 foute pogingen (per gebruiker + IP) volgt een blokkade
+const DAILY_FAILED_LIMIT = 50; // maximaal aantal foute pogingen per gebruiker per dag (alle IP's samen)
 const enc = new TextEncoder();
 
 export interface UserRow {
@@ -9,14 +11,14 @@ export interface UserRow {
   name: string;
   pin_hash: string | null;
   pin_salt: string | null;
-  failed_attempts: number;
-  locked_until: number;
   session_version: number;
+  pin_is_initial: number;
 }
 
 export interface SessionUser {
   id: string;
   name: string;
+  must_change_pin: boolean;
 }
 
 async function hmacKey(env: Env): Promise<CryptoKey> {
@@ -62,49 +64,130 @@ export function validPin(pin: unknown): pin is string {
   return typeof pin === "string" && /^\d{4}$/.test(pin);
 }
 
-/** Lockout: na elke 5 foute pogingen een blokkade die verdubbelt (5 min, 10, 20 … max 24 uur). */
-function lockoutMs(failed: number): number {
-  if (failed === 0 || failed % 5 !== 0) return 0;
-  const step = failed / 5 - 1;
-  return Math.min(5 * 60_000 * 2 ** step, 24 * 3600_000);
+/** Te makkelijk te raden: 4× hetzelfde cijfer, oplopend/aflopend, of twee keer hetzelfde paar (1212). */
+export function weakPin(pin: string): boolean {
+  if (/^(\d)\1{3}$/.test(pin)) return true;
+  if ("0123456789".includes(pin) || "9876543210".includes(pin)) return true;
+  if (pin.slice(0, 2) === pin.slice(2)) return true;
+  return false;
 }
 
-export async function login(env: Env, userId: string, pin: string): Promise<{ token: string; user: SessionUser }> {
+/** IP-sleutel voor de blokkade; IPv6 per /64, omdat één aansluiting een heel /64-blok heeft. */
+export function clientKey(ip: string | null): string {
+  if (!ip) return "onbekend";
+  if (!ip.includes(":")) return ip.trim();
+  const [head, tail] = ip.trim().toLowerCase().split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail !== undefined && tail ? tail.split(":") : [];
+  const groups = tail !== undefined ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
+  return `${groups.slice(0, 4).map((g) => parseInt(g || "0", 16).toString(16)).join(":")}::/64`;
+}
+
+/** Atomisch een dagteller ophogen, maar alleen zolang die onder de limiet blijft. Geeft false bij overschrijding. */
+export async function takeDailySlot(env: Env, kind: string, userId: string, limit: number): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `INSERT INTO daily_counters (kind, user_id, day, count) VALUES (?1, ?2, ?3, 1)
+     ON CONFLICT (kind, user_id, day) DO UPDATE SET count = count + 1 WHERE count < ?4
+     RETURNING count`,
+  )
+    .bind(kind, userId, utcDay(), limit)
+    .first<{ count: number }>();
+  return !!row;
+}
+
+export async function releaseDailySlot(env: Env, kind: string, userId: string): Promise<void> {
+  await env.DB.prepare("UPDATE daily_counters SET count = MAX(count - 1, 0) WHERE kind = ? AND user_id = ? AND day = ?")
+    .bind(kind, userId, utcDay())
+    .run();
+}
+
+export async function failedLoginsToday(env: Env, userId: string): Promise<number> {
+  const row = await env.DB.prepare("SELECT count FROM daily_counters WHERE kind = 'login' AND user_id = ? AND day = ?")
+    .bind(userId, utcDay())
+    .first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
+/**
+ * Inloggen. Elke poging wordt vóór de controle van de pincode in één databasestap geteld
+ * (per gebruiker + IP). De 5e, 10e, … poging zet direct een blokkade (5 min, 10, 20 … max 24 uur),
+ * zodat ook veel gelijktijdige pogingen niet langs de blokkade komen.
+ */
+export async function login(env: Env, userId: string, pin: string, ip: string): Promise<{ token: string; user: SessionUser }> {
   const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first<UserRow>();
   if (!user) throw new HttpError(401, "Onbekende gebruiker");
   const now = Date.now();
-  if (user.locked_until > now) {
-    const min = Math.ceil((user.locked_until - now) / 60_000);
-    throw new HttpError(429, `Te veel foute pogingen. Probeer het over ${min} min opnieuw.`);
+
+  // Af en toe opruimen (oude IP-regels en dagtellers ouder dan 30 dagen).
+  if (Math.random() < 0.05) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM login_attempts WHERE updated_at < ? AND locked_until < ?").bind(now - 30 * 86400_000, now),
+      env.DB.prepare("DELETE FROM daily_counters WHERE day < ?").bind(utcDay(now - 30 * 86400_000)),
+    ]);
   }
 
+  // 1. Poging reserveren per gebruiker + IP (atomisch).
+  await env.DB.prepare("INSERT OR IGNORE INTO login_attempts (user_id, ip, updated_at) VALUES (?, ?, ?)").bind(user.id, ip, now).run();
+  const slot = await env.DB.prepare(
+    `UPDATE login_attempts
+        SET failed = failed + 1,
+            updated_at = ?1,
+            locked_until = CASE WHEN (failed + 1) % ${ATTEMPTS_PER_CYCLE} = 0
+              THEN ?1 + MIN(300000 * (1 << MIN((failed + 1) / ${ATTEMPTS_PER_CYCLE} - 1, 10)), 86400000)
+              ELSE locked_until END
+      WHERE user_id = ?2 AND ip = ?3 AND locked_until <= ?1
+      RETURNING failed, locked_until`,
+  )
+    .bind(now, user.id, ip)
+    .first<{ failed: number; locked_until: number }>();
+  if (!slot) {
+    const row = await env.DB.prepare("SELECT locked_until FROM login_attempts WHERE user_id = ? AND ip = ?")
+      .bind(user.id, ip)
+      .first<{ locked_until: number }>();
+    const min = Math.max(1, Math.ceil(((row?.locked_until ?? now) - now) / 60_000));
+    throw new HttpError(429, `Te veel foute pogingen vanaf dit netwerk. Probeer het over ${min} min opnieuw.`);
+  }
+
+  // 2. Dagplafond per gebruiker (beschermt tegen raden vanaf veel IP-adressen tegelijk).
+  if (!(await takeDailySlot(env, "login", user.id, DAILY_FAILED_LIMIT))) {
+    throw new HttpError(429, "Te veel foute inlogpogingen voor dit account vandaag. Probeer het morgen opnieuw of log in op een apparaat waar je al bent ingelogd.");
+  }
+
+  // 3. Pincode controleren.
   let ok = false;
   if (user.pin_hash && user.pin_salt) {
     const { hash } = await hashPin(pin, user.pin_salt);
     ok = timingSafeEqual(hash, user.pin_hash);
   } else {
     const initial = initialPinFor(env, user.id);
-    if (!initial) throw new HttpError(503, "Voor deze gebruiker is nog geen pincode ingesteld (INITIAL_PINS).");
-    ok = timingSafeEqual(pin, initial);
-    if (ok) {
-      const { hash, salt } = await hashPin(pin);
-      await env.DB.prepare("UPDATE users SET pin_hash = ?, pin_salt = ? WHERE id = ?").bind(hash, salt, user.id).run();
+    if (initial) {
+      ok = timingSafeEqual(pin, initial);
+      if (ok) {
+        const { hash, salt } = await hashPin(pin);
+        await env.DB.prepare("UPDATE users SET pin_hash = ?, pin_salt = ?, pin_is_initial = 1 WHERE id = ?").bind(hash, salt, user.id).run();
+        user.pin_is_initial = 1;
+      }
+    } else {
+      await releaseDailySlot(env, "login", user.id);
+      throw new HttpError(503, "Voor deze gebruiker is nog geen pincode ingesteld (INITIAL_PINS).");
     }
   }
 
   if (!ok) {
-    const failed = user.failed_attempts + 1;
-    const lock = lockoutMs(failed);
-    await env.DB.prepare("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?")
-      .bind(failed, lock ? now + lock : 0, user.id)
-      .run();
-    throw new HttpError(401, lock ? `Onjuiste pincode. Account ${Math.round(lock / 60_000)} min geblokkeerd.` : "Onjuiste pincode");
+    const locked = slot.locked_until > now;
+    throw new HttpError(
+      401,
+      locked ? `Onjuiste pincode. Inloggen vanaf dit netwerk is ${Math.round((slot.locked_until - now) / 60_000)} min geblokkeerd.` : "Onjuiste pincode",
+    );
   }
 
-  if (user.failed_attempts || user.locked_until) {
-    await env.DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE id = ?").bind(user.id).run();
-  }
-  return { token: await createToken(env, user), user: { id: user.id, name: user.name } };
+  // Gelukt: teller voor dit IP wissen en deze poging niet als mislukt meetellen.
+  await env.DB.prepare("DELETE FROM login_attempts WHERE user_id = ? AND ip = ?").bind(user.id, ip).run();
+  await releaseDailySlot(env, "login", user.id);
+  return {
+    token: await createToken(env, user),
+    user: { id: user.id, name: user.name, must_change_pin: user.pin_is_initial === 1 },
+  };
 }
 
 export async function createToken(env: Env, user: Pick<UserRow, "id" | "session_version">): Promise<string> {
@@ -134,19 +217,22 @@ export async function authenticate(req: Request, env: Env): Promise<SessionUser>
     throw new HttpError(401, "Sessie ongeldig");
   }
   if (data.exp < Date.now()) throw new HttpError(401, "Sessie verlopen");
-  const user = await env.DB.prepare("SELECT id, name, session_version FROM users WHERE id = ?")
+  const user = await env.DB.prepare("SELECT id, name, session_version, pin_is_initial FROM users WHERE id = ?")
     .bind(data.u)
-    .first<{ id: string; name: string; session_version: number }>();
+    .first<{ id: string; name: string; session_version: number; pin_is_initial: number }>();
   if (!user || user.session_version !== data.v) throw new HttpError(401, "Sessie verlopen");
-  return { id: user.id, name: user.name };
+  return { id: user.id, name: user.name, must_change_pin: user.pin_is_initial === 1 };
 }
 
 /** Pincode wijzigen; alle andere sessies van deze gebruiker worden ongeldig. */
-export async function changePin(env: Env, userId: string, current: string, next: string): Promise<string> {
-  await login(env, userId, current); // controleert huidige pincode incl. lockout
+export async function changePin(env: Env, userId: string, current: string, next: string, ip: string): Promise<string> {
+  if (next === current) throw new HttpError(400, "Kies een andere pincode dan je huidige");
+  if (weakPin(next)) throw new HttpError(400, "Deze pincode is te makkelijk te raden (zoals 1111, 1234 of 1212). Kies een andere.");
+  if (next === initialPinFor(env, userId)) throw new HttpError(400, "Kies een andere pincode dan je startpincode");
+  await login(env, userId, current, ip); // controleert huidige pincode, met dezelfde blokkade
   const { hash, salt } = await hashPin(next);
   await env.DB.prepare(
-    "UPDATE users SET pin_hash = ?, pin_salt = ?, session_version = session_version + 1 WHERE id = ?",
+    "UPDATE users SET pin_hash = ?, pin_salt = ?, pin_is_initial = 0, session_version = session_version + 1 WHERE id = ?",
   )
     .bind(hash, salt, userId)
     .run();
@@ -154,4 +240,9 @@ export async function changePin(env: Env, userId: string, current: string, next:
     .bind(userId)
     .first<{ id: string; session_version: number }>();
   return createToken(env, user!);
+}
+
+/** Alle sessies van deze gebruiker ongeldig maken (uitloggen op alle apparaten). */
+export async function logoutAll(env: Env, userId: string): Promise<void> {
+  await env.DB.prepare("UPDATE users SET session_version = session_version + 1 WHERE id = ?").bind(userId).run();
 }

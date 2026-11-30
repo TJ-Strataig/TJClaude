@@ -117,15 +117,25 @@ export async function getWine(env: Env, id: string) {
   return { ...publicWine(wine), notes: (notes.results as Record<string, unknown>[]).map((n) => parseRow(n, ["aromas"])) };
 }
 
+/** Bestandstype bepalen aan de hand van de inhoud (niet wat de app opgeeft). */
+function detectImageType(b: Uint8Array): "image/jpeg" | "image/png" | "image/webp" | null {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v)) return "image/png";
+  if (b.length >= 12 && String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP") return "image/webp";
+  return null;
+}
+
 async function storePhoto(env: Env, file: unknown, prefix: string, wineId: string): Promise<string | null> {
   if (!file || typeof file === "string") return null;
   const blob = file as File;
   if (blob.size === 0) return null;
   if (blob.size > 8 * 1024 * 1024) throw new HttpError(413, "Foto is te groot (max 8 MB)");
-  if (!["image/jpeg", "image/png", "image/webp"].includes(blob.type)) throw new HttpError(400, "Alleen JPEG, PNG of WebP");
-  const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const type = detectImageType(bytes);
+  if (!type) throw new HttpError(400, "Dit bestand is geen geldige JPEG-, PNG- of WebP-foto");
+  const ext = type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg";
   const key = `${prefix}/${wineId}-${randomId(6)}.${ext}`;
-  await env.PHOTOS.put(key, await blob.arrayBuffer(), { httpMetadata: { contentType: blob.type } });
+  await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: type } });
   return key;
 }
 

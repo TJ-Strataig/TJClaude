@@ -8,6 +8,7 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   SESSION_SECRET?: string;
   INITIAL_PINS?: string;
+  AI_DAILY_LIMIT?: string;
 }
 
 export class HttpError extends Error {
@@ -73,3 +74,20 @@ export async function readJson<T = Record<string, unknown>>(req: Request): Promi
     throw new HttpError(400, "Ongeldige JSON");
   }
 }
+
+/** Datum (UTC) als YYYY-MM-DD, voor dagtellers. */
+export function utcDay(ts = Date.now()): string {
+  return new Date(ts).toISOString().slice(0, 10);
+}
+
+/** Basis-securityheaders voor alle antwoorden van de Worker. */
+export const SECURITY_HEADERS: Record<string, string> = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "x-frame-options": "DENY",
+  "cross-origin-resource-policy": "same-site",
+};
+/** CSP voor JSON-antwoorden en geüploade foto's: niets mag worden uitgevoerd of ingebed. */
+export const CSP_NONE = "default-src 'none'; frame-ancestors 'none'; sandbox";
+/** CSP voor de deelpagina: alleen eigen afbeeldingen en de ingebouwde stijl, geen scripts. */
+export const CSP_SHARE = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

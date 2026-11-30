@@ -110,20 +110,47 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 
 ## Pincodes
 
-- Bij de eerste keer inloggen gebruikt iedereen de pincode uit `INITIAL_PINS`. Daarna kan ieder die zelf wijzigen onder **Profiel**. Bij het wijzigen wordt de gebruiker op zijn of haar andere apparaten uitgelogd.
+- **Eerste keer inloggen:** iedereen logt in met de startpincode uit `INITIAL_PINS` en moet daarna direct een eigen pincode kiezen. Daarvoor werkt de app niet.
+- **Zwakke pincodes:** 4× hetzelfde cijfer (1111), een reeks (1234, 4321) en een herhaald paar (1212) worden geweigerd.
+- **Pincode wijzigen:** kan altijd onder **Profiel**. Daarbij word je op je andere apparaten uitgelogd.
+- **Telefoon kwijt?** Gebruik **Profiel → Uitloggen op alle apparaten**, of wijzig je pincode.
 - **Pincode vergeten?** Voer in het Cloudflare-dashboard (D1 → `wijnapp` → Console) uit:
   ```sql
-  UPDATE users SET pin_hash = NULL, pin_salt = NULL, failed_attempts = 0, locked_until = 0 WHERE id = 'dorien';
+  UPDATE users SET pin_hash = NULL, pin_salt = NULL, pin_is_initial = 1 WHERE id = 'dorien';
+  DELETE FROM login_attempts WHERE user_id = 'dorien';
   ```
-  Daarna geldt weer de pincode uit `INITIAL_PINS`.
+  Daarna geldt weer de startpincode uit `INITIAL_PINS`, en die moet dan opnieuw worden gewijzigd.
 
 ## Privacy en beveiliging
 
-- Het overzicht, de notities en het toevoegen of wijzigen werken alleen na inloggen met een pincode.
-- **Openbare deelpagina's:** die staan op `…/s/<id>`. Iedereen met de link kan ze bekijken; het id is willekeurig en niet te raden. Op een deelpagina staan de foto, de wijn, de scores en de notities, en bij gekochte wijnen ook winkel en prijs. Van wie een wijn gekregen is, staat er niet op.
-- **Foto's:** die staan op willekeurige, niet te raden adressen, zodat WhatsApp ze als preview kan tonen.
-- **Beveiliging van de pincodes:** een pincode van 4 cijfers is geen sterk wachtwoord. De opbouwende blokkade (5 min, 10 min, 20 min … tot 24 uur) maakt raden wel onpraktisch.
+- **Inloggen:**
+  - Het overzicht, de notities en het toevoegen of wijzigen werken alleen na inloggen.
+  - Pincodes worden gehasht opgeslagen (PBKDF2-SHA256 met een unieke salt per gebruiker).
+  - Sessies zijn ondertekend (HMAC) en 180 dagen geldig.
+- **Bescherming tegen raden:**
+  - Elke poging wordt vóór de controle in één databasestap geteld. Ook veel pogingen tegelijk komen zo niet langs de blokkade.
+  - Per gebruiker + IP-adres (IPv6 per /64) volgt na elke 5 foute pogingen een blokkade die steeds langer wordt: 5 min, 10 min, 20 min … tot 24 uur.
+  - Per gebruiker geldt bovendien een plafond van 50 foute pogingen per dag, over alle IP-adressen samen.
+  - Wie al ingelogd is, merkt niets van een blokkade.
+  - Onder **Profiel** zie je hoeveel mislukte inlogpogingen er vandaag op jouw account zijn gedaan.
+- **Security-headers:**
+  - De app heeft een strikte Content-Security-Policy (alleen eigen scripts en verbindingen), `nosniff` en een verbod op inbedden in een frame (`web/_headers`).
+  - De API, de deelpagina's en de foto's hebben eigen strikte headers.
+- **Foto's:**
+  - De server controleert aan de inhoud of een upload echt een JPEG, PNG of WebP is.
+  - Foto's staan op willekeurige, niet te raden adressen, zodat WhatsApp ze als preview kan tonen.
+- **AI-kosten:**
+  - Maximaal 50 AI-herkenningen per persoon per dag (`AI_DAILY_LIMIT` in `worker/wrangler.toml`). Mislukte herkenningen tellen niet mee.
+  - Stel daarnaast een maandlimiet in op https://platform.claude.com.
+- **Openbare deelpagina's:**
+  - Die staan op `…/s/<id>`. Iedereen met de link kan ze bekijken; het id is willekeurig en niet te raden.
+  - Op een deelpagina staan de foto, de wijn, de scores en de notities, en bij gekochte wijnen ook winkel en prijs.
+  - Van wie een wijn gekregen is, staat er niet op.
+- **Oud adres (`wijnapp-api….workers.dev`):**
+  - Dat adres stuurt alleen nog oude deellinks door naar het nieuwe adres en toont oude foto's.
+  - De API is daar niet meer bereikbaar.
 - **Wie mag wat wijzigen:** alleen degene die een wijn heeft toegevoegd kan die bewerken of verwijderen. Iedereen beheert alleen de eigen proefnotitie.
+- **Foto's naar Anthropic:** voor de herkenning gaan foto's naar de Claude API van Anthropic. Zet geen persoonlijke dingen in beeld.
 
 ## AI-instellingen
 

@@ -12,6 +12,8 @@ ALLOWED_ORIGINS = "http://localhost:8080"
 APP_URL = "http://localhost:8080/"
 AI_MODEL = "claude-opus-5-5"
 AI_EFFORT = "low"
+# Maximaal aantal AI-herkenningen per persoon per dag.
+AI_DAILY_LIMIT = "50"
 
 [[d1_databases]]
 binding = "DB"
