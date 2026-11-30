@@ -1,4 +1,5 @@
 import { getWine } from "./wines";
+import { TASTING } from "./tasting";
 import { CSP_SHARE, Env, escapeHtml } from "./util";
 
 const USERS: Record<string, string> = { angela: "Angela", dorien: "Dorien", tije: "Tije" };
@@ -27,7 +28,7 @@ export async function sharePage(env: Env, url: URL, id: string): Promise<Respons
   const avg = rated.length ? Math.round((rated.reduce((s, n) => s + n.rating, 0) / rated.length) * 10) / 10 : null;
   const origin = [...new Set([w.appellation, w.region, w.country].filter(Boolean))].join(", ");
   const grapes = (w.grapes as string[]).join(", ");
-  const firstText = notes.find((n) => n.text)?.text ?? "";
+  const firstText = notes.find((n) => n.text)?.text ?? notes.find((n) => n.conclusion_note)?.conclusion_note ?? "";
   const descParts = [origin, grapes, avg != null ? `${stars(avg)}` : "", firstText].filter(Boolean);
   const description = descParts.join(" · ").slice(0, 280);
   const img = w.thumb_url ? `${url.origin}${w.thumb_url}` : "";
@@ -42,17 +43,7 @@ export async function sharePage(env: Env, url: URL, id: string): Promise<Respons
     acquisition = "Gekregen";
   }
 
-  const notesHtml = notes
-    .map(
-      (n) => `<div class="note"><div class="who">${escapeHtml(USERS[n.user_id] ?? n.user_id)}${n.rating != null ? ` <span class="stars">${stars(n.rating)}</span>` : ""}</div>
-${(n.aromas as string[]).length ? `<div class="tags">${(n.aromas as string[]).map((a) => `<span>${escapeHtml(a)}</span>`).join("")}</div>` : ""}
-${[["Neus", n.nose], ["Smaak", n.palate], ["Afdronk", n.finish], ["Past bij", n.food_pairing]]
-  .filter(([, v]) => v)
-  .map(([k, v]) => `<p><b>${k}:</b> ${escapeHtml(v)}</p>`)
-  .join("")}
-${n.text ? `<p>${escapeHtml(n.text).replace(/\n/g, "<br>")}</p>` : ""}</div>`,
-    )
-    .join("");
+  const notesHtml = notes.map(noteHtml).join("");
 
   const html = `<!doctype html>
 <html lang="nl">
@@ -78,6 +69,7 @@ img.hero{width:100%;max-height:70vh;object-fit:contain;border-radius:14px;backgr
 h1{font-size:1.4rem;margin:16px 0 4px}.muted{color:var(--muted)}.stars{color:#c9932b;white-space:nowrap}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
 .note+.note{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.who{font-weight:600}
+.sec{margin:8px 0 0}.sec b{color:var(--accent)}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tags span{background:var(--line);border-radius:99px;padding:2px 10px;font-size:.85rem}
 p{margin:6px 0}a.btn{display:inline-block;margin-top:16px;background:var(--accent);color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none}
 </style>
@@ -96,4 +88,25 @@ ${appLink ? `<a class="btn" href="${escapeHtml(appLink)}">Open in de wijnapp</a>
   return new Response(html, {
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "content-security-policy": CSP_SHARE },
   });
+}
+
+/** Eén proefnotitie, per sectie van het proefformulier samengevat. */
+function noteHtml(n: Record<string, any>): string {
+  const sections = TASTING.map((sec) => {
+    const parts: string[] = [];
+    for (const f of sec.fields) {
+      const v = n[f.key];
+      if (f.kind === "aromas") {
+        if (Array.isArray(v) && v.length) parts.push(`aroma's: ${v.map((a: string) => escapeHtml(a)).join(", ")}`);
+      } else if (v) {
+        parts.push(`${escapeHtml(f.label.toLowerCase())}: ${escapeHtml(v)}`);
+      }
+    }
+    if (n[sec.note]) parts.push(escapeHtml(n[sec.note]).replace(/\n/g, "<br>"));
+    return parts.length ? `<p class="sec"><b>${sec.label}</b> · ${parts.join(" · ")}</p>` : "";
+  }).join("");
+  const extra = [["Past bij", n.food_pairing]].filter(([, v]) => v).map(([k, v]) => `<p><b>${k}:</b> ${escapeHtml(v)}</p>`).join("");
+  return `<div class="note"><div class="who">${escapeHtml(USERS[n.user_id] ?? n.user_id)}${n.rating != null ? ` <span class="stars">${stars(n.rating)}</span>` : ""}</div>
+${sections}${extra}
+${n.text ? `<p>${escapeHtml(n.text).replace(/\n/g, "<br>")}</p>` : ""}</div>`;
 }
