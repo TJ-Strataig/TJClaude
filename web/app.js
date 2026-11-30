@@ -1,0 +1,1334 @@
+// Wijnnotities – mobiele webapp (vanilla JS, geen build-stap nodig)
+
+const API = String(window.WIJN_CONFIG?.apiUrl || "").replace(/\/+$/, "");
+
+const USERS = [
+  { id: "angela", name: "Angela" },
+  { id: "dorien", name: "Dorien" },
+  { id: "tije", name: "Tije" },
+];
+const userName = (id) => USERS.find((u) => u.id === id)?.name ?? id;
+
+const TYPES = ["rood", "wit", "rosé", "mousserend", "oranje", "dessert", "versterkt"];
+const ACQ = { gekocht: "Gekocht", gekregen: "Gekregen", restaurant: "Restaurant / bar", proeverij: "Proeverij / beurs", anders: "Anders" };
+const SOURCE_LABEL = { gekocht: "Waar gekocht?", gekregen: "Van wie gekregen?", restaurant: "Welk restaurant of bar?", proeverij: "Welke proeverij of beurs?", anders: "Toelichting" };
+const AROMAS = [
+  "kers", "framboos", "aardbei", "rode bes", "braam", "cassis", "pruim", "vijg", "citroen", "limoen", "grapefruit",
+  "groene appel", "peer", "perzik", "abrikoos", "ananas", "mango", "passievrucht", "lychee", "bloemen", "viooltjes",
+  "roos", "honing", "vanille", "toast", "rook", "ceder", "eik", "kruidnagel", "zwarte peper", "kaneel", "drop",
+  "munt", "eucalyptus", "tijm", "groene paprika", "leer", "tabak", "chocolade", "koffie", "paddenstoel", "bosgrond",
+  "mineraal", "vuursteen", "petrol", "boter", "brioche", "noten", "gedroogd fruit",
+];
+const COMMON_GRAPES = [
+  "Cabernet Sauvignon", "Merlot", "Pinot Noir", "Syrah", "Grenache", "Tempranillo", "Sangiovese", "Nebbiolo",
+  "Malbec", "Zinfandel", "Primitivo", "Gamay", "Cabernet Franc", "Mourvèdre", "Carignan", "Barbera", "Corvina",
+  "Montepulciano", "Touriga Nacional", "Pinotage", "Blaufränkisch", "Zweigelt", "Chardonnay", "Sauvignon Blanc",
+  "Riesling", "Chenin Blanc", "Pinot Grigio", "Pinot Blanc", "Grüner Veltliner", "Gewürztraminer", "Viognier",
+  "Albariño", "Verdejo", "Vermentino", "Sémillon", "Muscat", "Marsanne", "Roussanne", "Garganega", "Glera",
+  "Trebbiano", "Assyrtiko", "Furmint", "Macabeo", "Xarel·lo", "Parellada",
+];
+const COUNTRIES = [
+  "Frankrijk", "Italië", "Spanje", "Portugal", "Duitsland", "Oostenrijk", "Griekenland", "Hongarije", "Zuid-Afrika",
+  "Verenigde Staten", "Chili", "Argentinië", "Australië", "Nieuw-Zeeland", "Nederland", "België", "Slovenië", "Georgië",
+];
+const SCALES = [
+  ["sweetness", "Zoetheid", "droog", "zoet"],
+  ["acidity", "Zuurgraad", "laag", "hoog"],
+  ["tannin", "Tannine", "zacht", "stevig"],
+  ["body", "Body", "licht", "vol"],
+  ["finish_length", "Afdronk", "kort", "lang"],
+];
+const SORTS = {
+  new: "Nieuwst toegevoegd",
+  old: "Oudst toegevoegd",
+  rating: "Hoogste score",
+  vintage_desc: "Jaartal (nieuw → oud)",
+  vintage_asc: "Jaartal (oud → nieuw)",
+  price_asc: "Prijs (laag → hoog)",
+  price_desc: "Prijs (hoog → laag)",
+  name: "Naam (A → Z)",
+};
+const EMPTY_FILTERS = {
+  q: "", users: [], types: [], country: "", region: "", grape: "", vintageFrom: "", vintageTo: "",
+  minRating: 0, acquisition: "", priceMax: "", buyAgain: false, inStock: false, sort: "new",
+};
+
+// ---------- opslag (per apparaat) ----------
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* privé-modus */ } },
+};
+function loadJson(k, fallback) { try { return JSON.parse(store.get(k) || "null") ?? fallback; } catch { return fallback; } }
+
+const state = {
+  token: store.get("wijn_token"),
+  user: loadJson("wijn_user", null),
+  wines: null,
+  filters: { ...EMPTY_FILTERS, ...loadJson("wijn_filters", {}) },
+  draft: null,
+  photoFiles: new Map(),
+  justAdded: null,
+  listScroll: 0,
+};
+
+// ---------- hulpfuncties ----------
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+const norm = (s) => String(s ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+const fmtRating = (r) => String(r).replace(".", ",");
+const fmtPrice = (p) => `€ ${Number(p).toFixed(2).replace(".", ",")}`;
+function fmtDate(v) {
+  if (!v) return "";
+  const d = typeof v === "number" ? new Date(v) : new Date(`${v}T12:00:00`);
+  return isNaN(d) ? String(v) : d.toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
+}
+const today = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD in lokale tijd
+const wineTitle = (w) => [w.producer, w.name].filter(Boolean).join(" – ") || "Onbekende wijn";
+const wineTitleFull = (w) => [wineTitle(w), w.vintage].filter(Boolean).join(" ");
+const originLine = (w) => [w.appellation && w.appellation !== w.region ? w.appellation : null, w.region, w.country].filter(Boolean).join(", ");
+function avgRating(w) {
+  const r = w.notes.filter((n) => n.rating != null).map((n) => n.rating);
+  return r.length ? Math.round((r.reduce((a, b) => a + b, 0) / r.length) * 10) / 10 : null;
+}
+const photoSrc = (path) => (path ? API + path : "");
+const shareUrl = (w) => `${API}/s/${w.id}`;
+
+let toastTimer;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
+}
+
+const icons = {
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8c.5 4 .6 7.5-1.2 9.8A4.3 4.3 0 0 1 12 14.5a4.3 4.3 0 0 1-2.8-1.7C7.4 10.5 7.5 7 8 3z"/><path d="M12 14.5V20M8.5 21h7"/></svg>',
+  user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+  filter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>',
+  camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg>',
+  bottle: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M10 2h4v5c2 1 3 3 3 5v9a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1v-9c0-2 1-4 3-5z"/><path d="M7 13h10v5H7z"/></svg>',
+  whatsapp: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+};
+const STAR = "M12 2.6l2.9 6 6.5.8-4.8 4.5 1.2 6.5L12 17.2l-5.8 3.2 1.2-6.5L2.6 9.4l6.5-.8z";
+function starSvg(fill) {
+  const f = Math.max(0, Math.min(1, fill));
+  const clip = f >= 1 ? "none" : `inset(0 ${Math.round((1 - f) * 100)}% 0 0)`;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR}" fill="var(--line)"/><path d="${STAR}" fill="var(--star)" style="clip-path:${clip}"/></svg>`;
+}
+function starsHtml(r, { showVal = true, size = 16 } = {}) {
+  if (r == null) return "";
+  const stars = [1, 2, 3, 4, 5].map((i) => `<span style="display:inline-block;width:${size}px;height:${size}px">${starSvg(Math.max(0, Math.min(1, r - i + 1)))}</span>`).join("");
+  return `<span class="stars" role="img" aria-label="${fmtRating(r)} van 5 sterren">${stars}${showVal ? `<span class="val">${fmtRating(r)}</span>` : ""}</span>`;
+}
+const avatar = (id, cls = "") => `<span class="avatar u-${esc(id)} ${cls}" title="${esc(userName(id))}">${esc(userName(id)[0] || "?")}</span>`;
+
+// ---------- API ----------
+async function api(path, { method = "GET", body, form } = {}) {
+  const headers = {};
+  if (state.token) headers.authorization = `Bearer ${state.token}`;
+  let payload;
+  if (form) payload = form;
+  else if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    payload = JSON.stringify(body);
+  }
+  let res;
+  try {
+    res = await fetch(API + path, { method, headers, body: payload });
+  } catch {
+    throw new Error("Geen verbinding met de server");
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* geen JSON */ }
+  if (res.status === 401 && path !== "/api/login" && path !== "/api/pin") {
+    logout();
+    throw new Error(data?.error || "Log opnieuw in");
+  }
+  if (!res.ok) throw new Error(data?.error || `Fout ${res.status}`);
+  return data;
+}
+
+function setSession(token, user) {
+  state.token = token;
+  if (user) state.user = user;
+  store.set("wijn_token", token);
+  store.set("wijn_user", JSON.stringify(state.user));
+}
+function logout() {
+  state.token = null;
+  state.user = null;
+  state.wines = null;
+  state.draft = null;
+  store.set("wijn_token", null);
+  store.set("wijn_user", null);
+  if (location.hash && location.hash !== "#/") location.hash = "#/";
+  else route();
+}
+
+function upsertLocal(wine) {
+  if (!state.wines || !wine) return;
+  const i = state.wines.findIndex((w) => w.id === wine.id);
+  if (i >= 0) state.wines[i] = wine;
+  else state.wines.unshift(wine);
+}
+
+// ---------- foto's ----------
+function loadImg(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => resolve({ img, url });
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Deze foto kan niet worden gelezen. Probeer een JPEG of PNG."));
+    };
+    img.src = url;
+  });
+}
+function toJpeg(img, max, quality) {
+  const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.max(1, Math.round(img.naturalWidth * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Foto verwerken mislukt"))), "image/jpeg", quality));
+}
+async function processPhoto(file) {
+  const { img, url } = await loadImg(file);
+  try {
+    // Grote foto voor detail + AI; kleine (<300 kB) voor overzicht en WhatsApp-preview.
+    return { photo: await toJpeg(img, 1600, 0.85), thumb: await toJpeg(img, 640, 0.78) };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1]);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+const photoFileName = (w) => `${norm(wineTitleFull(w)).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "wijn"}.jpg`;
+async function prefetchPhoto(w) {
+  if (!w.photo_url || state.photoFiles.has(w.id)) return;
+  try {
+    const res = await fetch(photoSrc(w.photo_url));
+    if (!res.ok) return;
+    const blob = await res.blob();
+    state.photoFiles.set(w.id, new File([blob], photoFileName(w), { type: blob.type || "image/jpeg" }));
+  } catch { /* delen valt terug op link */ }
+}
+
+// ---------- delen ----------
+function shareText(w, withUrl = true) {
+  const lines = [`🍷 ${wineTitleFull(w)}`];
+  const origin = originLine(w);
+  if (origin) lines.push(origin);
+  if (w.grapes?.length) lines.push(w.grapes.join(", "));
+  for (const n of w.notes) if (n.rating != null) lines.push(`⭐ ${fmtRating(n.rating)}/5 – ${userName(n.user_id)}`);
+  const t = w.notes.find((n) => n.text)?.text;
+  if (t) lines.push(`“${t.length > 220 ? `${t.slice(0, 217)}…` : t}”`);
+  if (withUrl) lines.push(shareUrl(w));
+  return lines.join("\n");
+}
+const whatsappHref = (w) => `https://wa.me/?text=${encodeURIComponent(shareText(w))}`;
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function nativeShare(w) {
+  const file = state.photoFiles.get(w.id);
+  try {
+    if (file && navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: wineTitleFull(w), text: shareText(w) });
+    } else if (navigator.share) {
+      await navigator.share({ title: wineTitleFull(w), text: shareText(w, false), url: shareUrl(w) });
+    } else {
+      toast((await copyText(shareText(w))) ? "Tekst en link gekopieerd" : "Delen wordt niet ondersteund in deze browser");
+    }
+  } catch (e) {
+    if (e?.name !== "AbortError") toast(`Delen mislukt: ${e.message}`);
+  }
+}
+function shareButtons(w) {
+  return `<div class="btn-row">
+    <button class="btn primary" data-act="share">${icons.share} Deel met foto</button>
+    <a class="btn whatsapp" href="${esc(whatsappHref(w))}" target="_blank" rel="noopener">${icons.whatsapp} WhatsApp</a>
+  </div>
+  <button class="linkbtn small" data-act="copy" style="margin-top:10px">${"Kopieer link naar openbare pagina"}</button>`;
+}
+function bindShare(root, w) {
+  $$('[data-act="share"]', root).forEach((b) => b.addEventListener("click", () => nativeShare(w)));
+  $$('[data-act="copy"]', root).forEach((b) =>
+    b.addEventListener("click", async () => toast((await copyText(shareUrl(w))) ? "Link gekopieerd" : shareUrl(w))),
+  );
+}
+
+// ---------- layout ----------
+function shell({ title, back, actions = "", body, nav = true, active = "" }) {
+  return `
+  <header class="topbar"><div class="topbar-inner">
+    ${back ? `<a class="icon-btn" href="${esc(back)}" aria-label="Terug">${icons.back}</a>` : ""}
+    <h1>${esc(title)}</h1>${actions}
+  </div></header>
+  <main class="page">${body}</main>
+  ${nav ? `<nav class="bottomnav" aria-label="Hoofdmenu"><div class="bottomnav-inner">
+    <a href="#/" class="${active === "list" ? "active" : ""}">${icons.list}<span>Wijnen</span></a>
+    <a href="#/nieuw" class="add" aria-label="Wijn toevoegen">${icons.plus}</a>
+    <a href="#/profiel" class="${active === "profile" ? "active" : ""}">${icons.user}<span>Profiel</span></a>
+  </div></nav>` : ""}`;
+}
+function render(html) {
+  $("#app").innerHTML = html;
+}
+
+// ---------- router ----------
+function route() {
+  closeSheet();
+  if (!state.token) return renderLogin();
+  if (!state.user) {
+    api("/api/me")
+      .then((u) => { setSession(state.token, u); route(); })
+      .catch(() => {});
+    return;
+  }
+  const hash = location.hash.replace(/^#\/?/, "");
+  const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === "nieuw") return renderAdd();
+  if (parts[0] === "wijn" && parts[1]) {
+    if (parts[2] === "bewerk") return renderEditWine(parts[1]);
+    if (parts[2] === "notitie") return renderEditNote(parts[1]);
+    return renderDetail(parts[1]);
+  }
+  if (parts[0] === "profiel") return renderProfile();
+  return renderList();
+}
+window.addEventListener("hashchange", () => {
+  window.scrollTo(0, 0);
+  route();
+});
+
+// ---------- login ----------
+function renderLogin() {
+  let selected = store.get("wijn_last_user");
+  if (!USERS.some((u) => u.id === selected)) selected = null;
+  let pin = "";
+  let busy = false;
+  render(`<div class="login">
+    <img class="logo" src="icons/icon-192.png" alt="">
+    <div><h1>Wijnnotities</h1><p class="muted" style="margin:6px 0 0">Wie ben je?</p></div>
+    <div class="user-pick">${USERS.map((u) => `<button type="button" data-u="${u.id}" aria-pressed="${u.id === selected}">${avatar(u.id, "lg")}${esc(u.name)}</button>`).join("")}</div>
+    <div id="pinarea" class="${selected ? "" : "hidden"}" style="display:grid;gap:18px">
+      <p class="muted" style="margin:0">Voer je pincode in</p>
+      <div class="pin-dots" id="dots">${"<span></span>".repeat(4)}</div>
+      <p id="loginerr" class="small" style="color:var(--danger);margin:0;min-height:1.2em"></p>
+      <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => `<button type="button" data-d="${d}">${d}</button>`).join("")}
+        <span></span><button type="button" data-d="0">0</button><button type="button" class="ghost" data-del aria-label="Wis">⌫</button></div>
+    </div>
+  </div>`);
+  const dots = () => $$("#dots span").forEach((s, i) => s.classList.toggle("on", i < pin.length));
+  const submit = async () => {
+    busy = true;
+    try {
+      const res = await api("/api/login", { method: "POST", body: { user: selected, pin } });
+      store.set("wijn_last_user", selected);
+      setSession(res.token, res.user);
+      route();
+    } catch (e) {
+      $("#loginerr").textContent = e.message;
+      $("#dots").classList.add("shake");
+      setTimeout(() => $("#dots")?.classList.remove("shake"), 400);
+      pin = "";
+      dots();
+    } finally {
+      busy = false;
+    }
+  };
+  const press = (d) => {
+    if (busy || !selected) return;
+    if (d === "del") pin = pin.slice(0, -1);
+    else if (pin.length < 4) pin += d;
+    $("#loginerr").textContent = "";
+    dots();
+    if (pin.length === 4) submit();
+  };
+  $$(".user-pick button").forEach((b) =>
+    b.addEventListener("click", () => {
+      selected = b.dataset.u;
+      pin = "";
+      dots();
+      $$(".user-pick button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      $("#pinarea").classList.remove("hidden");
+    }),
+  );
+  $$(".keypad [data-d]").forEach((b) => b.addEventListener("click", () => press(b.dataset.d)));
+  $(".keypad [data-del]").addEventListener("click", () => press("del"));
+  document.onkeydown = (e) => {
+    if (state.token) return;
+    if (/^\d$/.test(e.key)) press(e.key);
+    else if (e.key === "Backspace") press("del");
+  };
+}
+
+// ---------- overzicht ----------
+function saveFilters() {
+  store.set("wijn_filters", JSON.stringify(state.filters));
+}
+function activeFilterCount(f = state.filters) {
+  return (f.users.length ? 1 : 0) + (f.types.length ? 1 : 0) + ["country", "region", "grape", "acquisition", "priceMax"].filter((k) => f[k]).length +
+    (f.vintageFrom || f.vintageTo ? 1 : 0) + (f.minRating ? 1 : 0) + (f.buyAgain ? 1 : 0) + (f.inStock ? 1 : 0);
+}
+function searchText(w) {
+  return [w.producer, w.name, w.vintage, w.country, w.region, w.appellation, w.classification, w.source, w.description, ...(w.grapes || []),
+    ...w.notes.flatMap((n) => [n.text, n.nose, n.palate, n.finish, n.food_pairing, n.occasion, ...(n.aromas || [])])].join(" ");
+}
+function applyFilters(wines, f) {
+  const q = norm(f.q);
+  const list = wines.filter((w) => {
+    if (f.users.length && !f.users.some((u) => w.created_by === u || w.notes.some((n) => n.user_id === u))) return false;
+    if (f.types.length && !f.types.includes(w.wine_type)) return false;
+    if (f.country && norm(w.country) !== norm(f.country)) return false;
+    if (f.region && norm(w.region) !== norm(f.region)) return false;
+    if (f.grape && !(w.grapes || []).some((g) => norm(g) === norm(f.grape))) return false;
+    if (f.vintageFrom && !(w.vintage >= Number(f.vintageFrom))) return false;
+    if (f.vintageTo && !(w.vintage && w.vintage <= Number(f.vintageTo))) return false;
+    if (f.minRating && !(avgRating(w) >= f.minRating)) return false;
+    if (f.acquisition && w.acquisition !== f.acquisition) return false;
+    if (f.priceMax && !(w.price != null && w.price <= Number(String(f.priceMax).replace(",", ".")))) return false;
+    if (f.buyAgain && !w.notes.some((n) => n.buy_again === 1)) return false;
+    if (f.inStock && !(w.stock > 0)) return false;
+    if (q && !q.split(/\s+/).every((part) => norm(searchText(w)).includes(part))) return false;
+    return true;
+  });
+  const nullsLast = (a, b, dir) => (a == null && b == null ? 0 : a == null ? 1 : b == null ? -1 : dir * (a - b));
+  const sorters = {
+    new: (a, b) => b.created_at - a.created_at,
+    old: (a, b) => a.created_at - b.created_at,
+    rating: (a, b) => nullsLast(avgRating(a), avgRating(b), -1) || b.created_at - a.created_at,
+    vintage_desc: (a, b) => nullsLast(a.vintage, b.vintage, -1),
+    vintage_asc: (a, b) => nullsLast(a.vintage, b.vintage, 1),
+    price_asc: (a, b) => nullsLast(a.price, b.price, 1),
+    price_desc: (a, b) => nullsLast(a.price, b.price, -1),
+    name: (a, b) => wineTitle(a).localeCompare(wineTitle(b), "nl"),
+  };
+  return list.sort(sorters[f.sort] || sorters.new);
+}
+/** Unieke waarden (hoofdletterongevoelig), met de meest gebruikte schrijfwijze. */
+function distinct(values) {
+  const map = new Map();
+  for (const v of values) {
+    if (!v) continue;
+    const k = norm(v);
+    const e = map.get(k) || { counts: new Map(), total: 0 };
+    e.counts.set(v, (e.counts.get(v) || 0) + 1);
+    e.total++;
+    map.set(k, e);
+  }
+  return [...map.values()]
+    .map((e) => [...e.counts.entries()].sort((a, b) => b[1] - a[1])[0][0])
+    .sort((a, b) => a.localeCompare(b, "nl"));
+}
+
+function wineCard(w) {
+  const avg = avgRating(w);
+  const tasters = [...new Set(w.notes.map((n) => n.user_id))];
+  const sub = [w.vintage, originLine(w)].filter(Boolean).join(" · ");
+  return `<a class="card winecard" href="#/wijn/${esc(w.id)}">
+    ${w.thumb_url ? `<img class="thumb" loading="lazy" src="${esc(photoSrc(w.thumb_url))}" alt="">` : `<div class="thumb placeholder">${icons.bottle}</div>`}
+    <div class="info">
+      <div class="title"><span class="typedot t-${esc(w.wine_type || "none")}" title="${esc(w.wine_type || "")}"></span>${esc(wineTitle(w))}</div>
+      ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
+      ${w.grapes?.length ? `<div class="sub">${esc(w.grapes.join(", "))}</div>` : ""}
+      <div class="bottom">
+        ${avg != null ? starsHtml(avg) : '<span class="muted small">Nog geen score</span>'}
+        <span style="display:flex;align-items:center;gap:8px">${w.price != null ? `<span class="small muted">${fmtPrice(w.price)}</span>` : ""}<span class="avatars">${(tasters.length ? tasters : [w.created_by]).map((u) => avatar(u)).join("")}</span></span>
+      </div>
+    </div>
+  </a>`;
+}
+
+async function renderList() {
+  render(shell({
+    title: "Wijnen",
+    active: "list",
+    actions: `<a class="icon-btn" href="#/profiel" aria-label="Profiel">${avatar(state.user?.id || "")}</a>`,
+    body: `<div class="searchrow">
+        <label class="search">${icons.search}<input id="q" type="search" placeholder="Zoek op naam, druif, aroma…" value="${esc(state.filters.q)}" autocomplete="off"></label>
+        <button class="btn filter-btn" id="openfilters" aria-label="Filters">${icons.filter}<span class="count hidden" id="fcount"></span></button>
+      </div>
+      <div class="active-filters" id="chips"></div>
+      <div class="listmeta"><span class="muted small" id="count"></span>
+        <select id="sort" aria-label="Sorteren">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${state.filters.sort === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+      <div id="results">${state.wines ? "" : '<div class="loading"><div class="spinner dark"></div></div>'}</div>`,
+  }));
+  $("#q").addEventListener("input", (e) => {
+    state.filters.q = e.target.value;
+    saveFilters();
+    updateResults();
+  });
+  $("#sort").addEventListener("change", (e) => {
+    state.filters.sort = e.target.value;
+    saveFilters();
+    updateResults();
+  });
+  $("#openfilters").addEventListener("click", openFilterSheet);
+  if (state.wines) {
+    updateResults();
+    window.scrollTo(0, state.listScroll);
+  }
+  try {
+    state.wines = await api("/api/wines");
+    if ($("#results")) updateResults();
+  } catch (e) {
+    if ($("#results") && !state.wines) $("#results").innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    else toast(e.message);
+  }
+}
+
+function filterChipsData() {
+  const f = state.filters;
+  const chips = [];
+  if (f.users.length) chips.push(["users", `Proever: ${f.users.map(userName).join(", ")}`]);
+  if (f.types.length) chips.push(["types", f.types.join(", ")]);
+  if (f.country) chips.push(["country", f.country]);
+  if (f.region) chips.push(["region", f.region]);
+  if (f.grape) chips.push(["grape", f.grape]);
+  if (f.vintageFrom || f.vintageTo) chips.push(["vintage", `Jaartal ${f.vintageFrom || "…"}–${f.vintageTo || "…"}`]);
+  if (f.minRating) chips.push(["minRating", `≥ ${fmtRating(f.minRating)} ★`]);
+  if (f.acquisition) chips.push(["acquisition", ACQ[f.acquisition]]);
+  if (f.priceMax) chips.push(["priceMax", `≤ € ${f.priceMax}`]);
+  if (f.buyAgain) chips.push(["buyAgain", "Nog eens kopen"]);
+  if (f.inStock) chips.push(["inStock", "Op voorraad"]);
+  return chips;
+}
+function clearFilter(key) {
+  const f = state.filters;
+  if (key === "vintage") { f.vintageFrom = ""; f.vintageTo = ""; }
+  else if (key === "country") { f.country = ""; f.region = ""; }
+  else f[key] = EMPTY_FILTERS[key];
+  saveFilters();
+}
+
+function updateResults() {
+  const results = $("#results");
+  if (!results || !state.wines) return;
+  const list = applyFilters(state.wines, state.filters);
+  const n = activeFilterCount();
+  $("#fcount").textContent = n;
+  $("#fcount").classList.toggle("hidden", !n);
+  $("#chips").innerHTML = filterChipsData().map(([k, label]) => `<button type="button" data-k="${k}">${esc(label)} ✕</button>`).join("");
+  $$("#chips button").forEach((b) => b.addEventListener("click", () => { clearFilter(b.dataset.k); updateResults(); }));
+  const total = state.wines.length;
+  $("#count").textContent = list.length === total ? `${total} ${total === 1 ? "wijn" : "wijnen"}` : `${list.length} van ${total} wijnen`;
+  if (!total) {
+    results.innerHTML = `<div class="empty">${icons.bottle}<p>Nog geen wijnen.<br>Tik op <b>+</b> om je eerste fles toe te voegen.</p></div>`;
+  } else if (!list.length) {
+    results.innerHTML = `<div class="empty"><p>Geen wijnen gevonden met deze filters.</p><button class="btn" id="resetf">Filters wissen</button></div>`;
+    $("#resetf").addEventListener("click", () => {
+      state.filters = { ...EMPTY_FILTERS, sort: state.filters.sort };
+      saveFilters();
+      $("#q").value = "";
+      updateResults();
+    });
+  } else {
+    results.innerHTML = `<div class="winelist">${list.map(wineCard).join("")}</div>`;
+    $$(".winecard", results).forEach((a) => a.addEventListener("click", () => { state.listScroll = window.scrollY; }));
+  }
+}
+
+let sheetEl = null;
+function closeSheet() {
+  sheetEl?.remove();
+  sheetEl = null;
+  document.body.style.overflow = "";
+}
+function openFilterSheet() {
+  const wines = state.wines || [];
+  const f = state.filters;
+  const countries = distinct(wines.map((w) => w.country));
+  const regions = distinct(wines.filter((w) => !f.country || norm(w.country) === norm(f.country)).map((w) => w.region));
+  const grapes = distinct(wines.flatMap((w) => w.grapes || []));
+  const vintages = [...new Set(wines.map((w) => w.vintage).filter(Boolean))].sort((a, b) => b - a);
+  const opt = (vals, cur, empty = "Alle") => `<option value="">${empty}</option>${vals.map((v) => `<option ${norm(v) === norm(cur) ? "selected" : ""}>${esc(v)}</option>`).join("")}`;
+  const toggle = (group, val, on, label) => `<button type="button" class="chip-btn" data-group="${group}" data-v="${esc(val)}" aria-pressed="${on}">${label}</button>`;
+
+  closeSheet();
+  sheetEl = document.createElement("div");
+  sheetEl.innerHTML = `<div class="sheet-backdrop"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Filters"><div class="sheet-inner">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><h2>Filters</h2><button class="linkbtn" id="fclear">Alles wissen</button></div>
+    <div class="section-title">Proever</div>
+    <div class="chips">${USERS.map((u) => toggle("users", u.id, f.users.includes(u.id), `${avatar(u.id)} ${esc(u.name)}`)).join("")}</div>
+    <div class="section-title">Type</div>
+    <div class="chips">${TYPES.map((t) => toggle("types", t, f.types.includes(t), `<span class="typedot t-${t}"></span>${t}`)).join("")}</div>
+    <div class="section-title">Herkomst van de wijn</div>
+    <div class="stack">
+      <label class="field"><span class="label">Land</span><select data-f="country">${opt(countries, f.country)}</select></label>
+      <label class="field"><span class="label">Regio</span><select data-f="region">${opt(regions, f.region)}</select></label>
+      <label class="field"><span class="label">Druif</span><select data-f="grape">${opt(grapes, f.grape)}</select></label>
+      <div class="grid2">
+        <label class="field"><span class="label">Jaartal vanaf</span><select data-f="vintageFrom">${opt(vintages.map(String), f.vintageFrom, "—")}</select></label>
+        <label class="field"><span class="label">Jaartal t/m</span><select data-f="vintageTo">${opt(vintages.map(String), f.vintageTo, "—")}</select></label>
+      </div>
+    </div>
+    <div class="section-title">Minimale score</div>
+    <div class="chips">${[0, 3, 3.5, 4, 4.5].map((r) => toggle("minRating", r, f.minRating === r, r ? `≥ ${fmtRating(r)} ★` : "Alle")).join("")}</div>
+    <div class="section-title">Gekocht of gekregen</div>
+    <div class="chips">${toggle("acquisition", "", !f.acquisition, "Alle")}${Object.entries(ACQ).map(([k, v]) => toggle("acquisition", k, f.acquisition === k, v)).join("")}</div>
+    <div class="section-title">Overig</div>
+    <div class="stack">
+      <label class="field"><span class="label">Maximale prijs (€)</span><input type="text" inputmode="decimal" data-f="priceMax" value="${esc(f.priceMax)}" placeholder="bv. 20"></label>
+      <label class="check"><input type="checkbox" data-f="buyAgain" ${f.buyAgain ? "checked" : ""}> Alleen wijnen die iemand nog eens wil kopen</label>
+      <label class="check"><input type="checkbox" data-f="inStock" ${f.inStock ? "checked" : ""}> Alleen wijnen op voorraad</label>
+    </div>
+    <div class="sheet-foot"><button class="btn primary" id="fdone"></button></div>
+  </div></div>`;
+  document.body.appendChild(sheetEl);
+  document.body.style.overflow = "hidden";
+
+  const refresh = () => {
+    saveFilters();
+    updateResults();
+    const n = applyFilters(state.wines || [], state.filters).length;
+    $("#fdone", sheetEl).textContent = `Toon ${n} ${n === 1 ? "wijn" : "wijnen"}`;
+  };
+  $$(".chip-btn", sheetEl).forEach((b) =>
+    b.addEventListener("click", () => {
+      const g = b.dataset.group;
+      const v = b.dataset.v;
+      if (g === "users" || g === "types") {
+        f[g] = f[g].includes(v) ? f[g].filter((x) => x !== v) : [...f[g], v];
+        b.setAttribute("aria-pressed", String(f[g].includes(v)));
+      } else {
+        f[g] = g === "minRating" ? Number(v) : v;
+        $$(`[data-group="${g}"]`, sheetEl).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      }
+      refresh();
+    }),
+  );
+  $$("[data-f]", sheetEl).forEach((el) =>
+    el.addEventListener(el.tagName === "INPUT" && el.type === "text" ? "input" : "change", () => {
+      f[el.dataset.f] = el.type === "checkbox" ? el.checked : el.value;
+      if (el.dataset.f === "country") {
+        f.region = "";
+        openFilterSheet(); // regio-lijst opnieuw opbouwen
+        return;
+      }
+      refresh();
+    }),
+  );
+  $("#fclear", sheetEl).addEventListener("click", () => {
+    state.filters = { ...EMPTY_FILTERS, q: state.filters.q, sort: state.filters.sort };
+    saveFilters();
+    updateResults();
+    openFilterSheet();
+  });
+  $(".sheet-backdrop", sheetEl).addEventListener("click", closeSheet);
+  $("#fdone", sheetEl).addEventListener("click", closeSheet);
+  refresh();
+}
+
+// ---------- formulier-widgets ----------
+function field(label, inner, hint = "") {
+  return `<label class="field"><span class="label">${label}</span>${inner}${hint ? `<span class="hint">${hint}</span>` : ""}</label>`;
+}
+function textInput(name, value, attrs = "") {
+  return `<input type="text" name="${name}" value="${esc(value ?? "")}" ${attrs}>`;
+}
+function datalist(id, values) {
+  return `<datalist id="${id}">${values.map((v) => `<option value="${esc(v)}">`).join("")}</datalist>`;
+}
+function chipRadios(name, options, value, { allowNone = true } = {}) {
+  return `<div class="chips" data-radio="${name}" ${allowNone ? 'data-allow-none="1"' : ""}>${options
+    .map(([v, label]) => `<label class="chip"><input type="radio" name="${name}" value="${esc(v)}" ${String(value ?? "") === String(v) ? "checked" : ""}><span>${label}</span></label>`)
+    .join("")}</div>`;
+}
+function tagField(name, values = [], { suggestions = [], quick = [], placeholder = "Typ en druk op Enter" } = {}) {
+  return `<div class="tagfield" data-name="${name}">
+    <input type="hidden" name="${name}" value="${esc(JSON.stringify(values))}">
+    <div class="taginput"><span class="tagitems" style="display:contents"></span><input type="text" list="dl-${name}" placeholder="${esc(placeholder)}" enterkeyhint="done" autocapitalize="off"></div>
+    ${datalist(`dl-${name}`, suggestions)}
+    ${quick.length ? `<div class="chips ${quick.length > 16 ? "collapsed" : ""}" style="margin-top:8px">${quick.map((q) => `<button type="button" class="chip-btn" data-q="${esc(q)}" aria-pressed="false">${esc(q)}</button>`).join("")}${quick.length > 16 ? '<button type="button" class="linkbtn small" data-more>Meer…</button>' : ""}</div>` : ""}
+  </div>`;
+}
+function starInput(name, value) {
+  return `<div class="starinput" data-name="${name}" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="5" aria-label="Score">
+    <input type="hidden" name="${name}" value="${esc(value ?? "")}">
+    ${[1, 2, 3, 4, 5].map((i) => `<button type="button" data-i="${i}" tabindex="-1" aria-label="${i} sterren"></button>`).join("")}
+    <span class="val"></span><button type="button" class="linkbtn small" data-clear>wis</button>
+  </div>`;
+}
+function scaleInput(key, label, lo, hi, value) {
+  return `<div class="scale" data-name="${key}"><span class="small">${label}</span>
+    <input type="hidden" name="${key}" value="${esc(value ?? "")}">
+    <div class="opts">${[1, 2, 3, 4, 5].map((i) => `<button type="button" data-v="${i}" aria-pressed="${Number(value) === i}" aria-label="${label} ${i} van 5">${i}</button>`).join("")}</div>
+    <div class="ends"><span>${lo}</span><span>${hi}</span></div></div>`;
+}
+
+function initWidgets(root) {
+  // tag-invoer
+  $$(".tagfield", root).forEach((tf) => {
+    const hidden = $('input[type="hidden"]', tf);
+    const input = $('input[type="text"]', tf);
+    let values = JSON.parse(hidden.value || "[]");
+    const draw = () => {
+      hidden.value = JSON.stringify(values);
+      $(".tagitems", tf).innerHTML = values.map((v, i) => `<span class="tag">${esc(v)}<button type="button" data-i="${i}" aria-label="Verwijder ${esc(v)}">×</button></span>`).join("");
+      $$(".tagitems button", tf).forEach((b) => b.addEventListener("click", () => { values.splice(Number(b.dataset.i), 1); draw(); }));
+      $$("[data-q]", tf).forEach((b) => b.setAttribute("aria-pressed", String(values.some((v) => norm(v) === norm(b.dataset.q)))));
+    };
+    const add = (raw) => {
+      for (const part of String(raw).split(",")) {
+        const v = part.trim();
+        if (v && !values.some((x) => norm(x) === norm(v))) values.push(v);
+      }
+      input.value = "";
+      draw();
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(input.value); }
+      else if (e.key === "Backspace" && !input.value && values.length) { values.pop(); draw(); }
+    });
+    input.addEventListener("change", () => add(input.value));
+    $("[data-more]", tf)?.addEventListener("click", (e) => { e.target.parentElement.classList.remove("collapsed"); e.target.remove(); });
+    input.addEventListener("blur", () => add(input.value));
+    $$("[data-q]", tf).forEach((b) =>
+      b.addEventListener("click", () => {
+        const q = b.dataset.q;
+        const i = values.findIndex((v) => norm(v) === norm(q));
+        if (i >= 0) values.splice(i, 1);
+        else values.push(q);
+        draw();
+      }),
+    );
+    draw();
+  });
+  // sterren (halve sterren: tik op de linkerhelft)
+  $$(".starinput", root).forEach((si) => {
+    const hidden = $('input[type="hidden"]', si);
+    const draw = () => {
+      const v = hidden.value === "" ? null : Number(hidden.value);
+      $$("button[data-i]", si).forEach((b) => { b.innerHTML = starSvg(v == null ? 0 : Math.max(0, Math.min(1, v - Number(b.dataset.i) + 1))); });
+      $(".val", si).textContent = v == null ? "" : fmtRating(v);
+      $("[data-clear]", si).classList.toggle("hidden", v == null);
+      si.setAttribute("aria-valuenow", v ?? 0);
+    };
+    $$("button[data-i]", si).forEach((b) =>
+      b.addEventListener("click", (e) => {
+        const rect = b.getBoundingClientRect();
+        const half = e.detail > 0 && e.clientX - rect.left < rect.width / 2;
+        hidden.value = String(Number(b.dataset.i) - (half ? 0.5 : 0));
+        draw();
+      }),
+    );
+    $("[data-clear]", si).addEventListener("click", () => { hidden.value = ""; draw(); });
+    si.addEventListener("keydown", (e) => {
+      const v = hidden.value === "" ? 0 : Number(hidden.value);
+      if (e.key === "ArrowRight" || e.key === "ArrowUp") { hidden.value = String(Math.min(5, v + 0.5)); draw(); e.preventDefault(); }
+      if (e.key === "ArrowLeft" || e.key === "ArrowDown") { hidden.value = v <= 0.5 ? "" : String(v - 0.5); draw(); e.preventDefault(); }
+    });
+    draw();
+  });
+  // schalen 1–5 (nogmaals tikken = wissen)
+  $$(".scale", root).forEach((sc) => {
+    const hidden = $('input[type="hidden"]', sc);
+    $$("button", sc).forEach((b) =>
+      b.addEventListener("click", () => {
+        hidden.value = hidden.value === b.dataset.v ? "" : b.dataset.v;
+        $$("button", sc).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.v === hidden.value)));
+      }),
+    );
+  });
+  // keuzechips die je ook weer kunt uitzetten
+  $$("[data-radio][data-allow-none] input", root).forEach((input) => {
+    input.addEventListener("click", () => {
+      if (input.dataset.was === "1") {
+        input.checked = false;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      $$(`input[name="${input.name}"]`, root).forEach((x) => { x.dataset.was = x.checked ? "1" : ""; });
+    });
+    input.dataset.was = input.checked ? "1" : "";
+  });
+}
+
+function readForm(form) {
+  const out = {};
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === "radio") {
+      if (!(el.name in out)) out[el.name] = null;
+      if (el.checked) out[el.name] = el.value;
+    } else if (el.type === "checkbox") out[el.name] = el.checked;
+    else if (el.type === "hidden" && el.closest(".tagfield")) out[el.name] = JSON.parse(el.value || "[]");
+    else out[el.name] = el.value.trim();
+  }
+  return out;
+}
+
+function suggestionLists() {
+  const wines = state.wines || [];
+  return {
+    producers: distinct(wines.map((w) => w.producer)),
+    countries: distinct([...COUNTRIES, ...wines.map((w) => w.country)]),
+    regions: distinct(wines.map((w) => w.region)),
+    appellations: distinct(wines.map((w) => w.appellation)),
+    grapes: distinct([...COMMON_GRAPES, ...wines.flatMap((w) => w.grapes || [])]),
+    sources: distinct(wines.map((w) => w.source)),
+  };
+}
+
+function wineFields(w = {}) {
+  const s = suggestionLists();
+  return `<div class="stack">
+    ${field("Producent / domein", textInput("producer", w.producer, 'list="dl-producers" autocapitalize="words"'))}
+    ${field("Naam / cuvée", textInput("name", w.name, 'autocapitalize="words"'))}
+    <div class="grid2">
+      ${field("Jaartal", textInput("vintage", w.vintage, 'inputmode="numeric" maxlength="4" placeholder="leeg = NV"'))}
+      ${field("Alcohol %", textInput("alcohol", w.alcohol != null ? String(w.alcohol).replace(".", ",") : "", 'inputmode="decimal" placeholder="bv. 13,5"'))}
+    </div>
+    <div class="field"><span class="label">Type</span>${chipRadios("wine_type", TYPES.map((t) => [t, `<span class="typedot t-${t}"></span>${t}`]), w.wine_type)}</div>
+    <div class="grid2">
+      ${field("Land", textInput("country", w.country, 'list="dl-countries" autocapitalize="words"'))}
+      ${field("Regio", textInput("region", w.region, 'list="dl-regions" autocapitalize="words"'))}
+    </div>
+    <div class="grid2">
+      ${field("Appellation", textInput("appellation", w.appellation, 'list="dl-appellations" autocapitalize="words"'))}
+      ${field("Classificatie", textInput("classification", w.classification, 'placeholder="bv. Grand Cru"'))}
+    </div>
+    <div class="field"><span class="label">Druif / druiven</span>${tagField("grapes", w.grapes || [], { suggestions: s.grapes, placeholder: "Typ een druif…" })}</div>
+    <div class="grid3">
+      ${field("Fles", `<select name="bottle_ml">${[["", "—"], [187, "18,7 cl"], [375, "37,5 cl"], [500, "50 cl"], [750, "75 cl"], [1500, "1,5 l (magnum)"], [3000, "3 l"]]
+        .map(([v, l]) => `<option value="${v}" ${String(w.bottle_ml ?? "") === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+      ${field("Drinken vanaf", textInput("drink_from", w.drink_from, 'inputmode="numeric" maxlength="4"'))}
+      ${field("Drinken tot", textInput("drink_until", w.drink_until, 'inputmode="numeric" maxlength="4"'))}
+    </div>
+    ${field("Achtergrond", `<textarea name="description" rows="3">${esc(w.description ?? "")}</textarea>`)}
+    ${datalist("dl-producers", s.producers)}${datalist("dl-countries", s.countries)}${datalist("dl-regions", s.regions)}${datalist("dl-appellations", s.appellations)}
+  </div>`;
+}
+
+function acquisitionFields(w = {}) {
+  const s = suggestionLists();
+  const acq = w.acquisition || "gekocht";
+  return `<div class="stack">
+    <div class="field"><span class="label">Hoe kom je aan deze wijn?</span>${chipRadios("acquisition", Object.entries(ACQ), acq, { allowNone: false })}</div>
+    ${field(`<span id="sourcelabel">${SOURCE_LABEL[acq]}</span>`, textInput("source", w.source, 'list="dl-sources" autocapitalize="sentences"'))}
+    <div class="grid2">
+      ${field("Prijs (€)", textInput("price", w.price != null ? String(w.price).replace(".", ",") : "", 'inputmode="decimal" placeholder="bv. 14,95"'))}
+      <div class="field"><span class="label">Per</span>${chipRadios("price_unit", [["fles", "fles"], ["glas", "glas"]], w.price_unit || "fles", { allowNone: false })}</div>
+    </div>
+    <div class="grid2">
+      ${field("Datum", `<input type="date" name="acquired_on" value="${esc(w.acquired_on ?? "")}">`)}
+      ${field("Op voorraad", textInput("stock", w.stock, 'inputmode="numeric" placeholder="aantal flessen"'))}
+    </div>
+    ${datalist("dl-sources", s.sources)}
+  </div>`;
+}
+function bindAcquisition(root) {
+  $$('input[name="acquisition"]', root).forEach((r) =>
+    r.addEventListener("change", () => { if (r.checked) $("#sourcelabel", root).textContent = SOURCE_LABEL[r.value]; }),
+  );
+}
+
+function noteFields(n = {}) {
+  return `<div class="stack">
+    <div class="field"><span class="label">Score</span>${starInput("rating", n.rating)}<span class="hint">Tik op de linkerhelft van een ster voor een halve ster.</span></div>
+    ${field("Geproefd op", `<input type="date" name="tasted_on" value="${esc(n.tasted_on ?? today())}">`)}
+    ${field("Kleur / uiterlijk", textInput("appearance", n.appearance, 'placeholder="bv. helder robijnrood"'))}
+    <div class="field"><span class="label">Aroma's</span>${tagField("aromas", n.aromas || [], { quick: AROMAS, suggestions: AROMAS, placeholder: "Ander aroma…" })}</div>
+    ${field("Neus", `<textarea name="nose" rows="2" placeholder="Wat ruik je?">${esc(n.nose ?? "")}</textarea>`)}
+    ${field("Smaak", `<textarea name="palate" rows="2" placeholder="Wat proef je?">${esc(n.palate ?? "")}</textarea>`)}
+    ${field("Afdronk", textInput("finish", n.finish, 'placeholder="bv. lang, kruidig"'))}
+    <div class="field"><span class="label">Structuur</span>${SCALES.map(([k, label, lo, hi]) => scaleInput(k, label, lo, hi, n[k])).join("")}</div>
+    ${field("Past bij (eten)", textInput("food_pairing", n.food_pairing, 'placeholder="bv. lamsrack, oude kaas"'))}
+    ${field("Gelegenheid / met wie", textInput("occasion", n.occasion, 'placeholder="bv. verjaardag Dorien"'))}
+    ${field("Algemene indruk", `<textarea name="text" rows="4" placeholder="Je proefnotitie in eigen woorden">${esc(n.text ?? "")}</textarea>`)}
+    <div class="field"><span class="label">Zou je deze wijn nog eens kopen?</span>${chipRadios("buy_again", [["1", "Ja"], ["0", "Nee"]], n.buy_again == null ? "" : String(n.buy_again))}</div>
+  </div>`;
+}
+
+// ---------- detail ----------
+function factsHtml(w) {
+  const rows = [
+    ["Type", w.wine_type ? `<span class="typedot t-${esc(w.wine_type)}"></span>${esc(w.wine_type)}` : ""],
+    ["Jaartal", esc(w.vintage ?? "")],
+    ["Land", esc(w.country ?? "")],
+    ["Regio", esc(w.region ?? "")],
+    ["Appellation", esc(w.appellation ?? "")],
+    ["Classificatie", esc(w.classification ?? "")],
+    ["Druiven", esc((w.grapes || []).join(", "))],
+    ["Alcohol", w.alcohol != null ? `${fmtRating(w.alcohol)}%` : ""],
+    ["Fles", w.bottle_ml ? `${String(w.bottle_ml / 10).replace(".", ",")} cl` : ""],
+    ["Drinkvenster", w.drink_from || w.drink_until ? `${w.drink_from ?? "…"} – ${w.drink_until ?? "…"}` : ""],
+  ].filter(([, v]) => v);
+  return rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>` : '<p class="muted">Geen gegevens.</p>';
+}
+function acquisitionHtml(w) {
+  const rows = [["Toegevoegd door", `${esc(userName(w.created_by))}, ${fmtDate(w.created_at)}`]];
+  if (w.acquisition) rows.push([ACQ[w.acquisition] || w.acquisition, esc(w.source || "—")]);
+  if (w.price != null) rows.push(["Prijs", `${fmtPrice(w.price)} per ${esc(w.price_unit || "fles")}`]);
+  if (w.acquired_on) rows.push(["Datum", fmtDate(w.acquired_on)]);
+  if (w.stock != null) rows.push(["Op voorraad", `${w.stock} ${w.stock === 1 ? "fles" : "flessen"}`]);
+  return `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+}
+function noteHtml(n) {
+  const scales = SCALES.filter(([k]) => n[k] != null);
+  const lines = [["Kleur", n.appearance], ["Neus", n.nose], ["Smaak", n.palate], ["Afdronk", n.finish], ["Past bij", n.food_pairing], ["Gelegenheid", n.occasion]].filter(([, v]) => v);
+  return `<div class="card note">
+    <div class="note-head">${avatar(n.user_id)}<div class="who"><b>${esc(userName(n.user_id))}</b><div class="small muted">${n.tasted_on ? `Geproefd ${fmtDate(n.tasted_on)}` : ""}</div></div>${starsHtml(n.rating)}</div>
+    ${n.aromas?.length ? `<div class="tags">${n.aromas.map((a) => `<span class="tag">${esc(a)}</span>`).join("")}</div>` : ""}
+    ${lines.map(([k, v]) => `<p><b>${k}:</b> ${esc(v)}</p>`).join("")}
+    ${scales.length ? `<div class="scales">${scales.map(([k, label]) => `<span class="muted">${label}</span><span class="bar">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= n[k] ? "on" : ""}"></i>`).join("")}</span>`).join("")}</div>` : ""}
+    ${n.text ? `<p>${esc(n.text)}</p>` : ""}
+    ${n.buy_again != null ? `<p class="small" style="color:${n.buy_again ? "var(--ok)" : "var(--muted)"}">${n.buy_again ? "✓ Zou ik nog eens kopen" : "✗ Zou ik niet nog eens kopen"}</p>` : ""}
+  </div>`;
+}
+
+async function getWineCached(id) {
+  const cached = state.wines?.find((w) => w.id === id);
+  if (cached) return cached;
+  const w = await api(`/api/wines/${encodeURIComponent(id)}`);
+  upsertLocal(w);
+  return w;
+}
+
+async function renderDetail(id) {
+  render(shell({ title: "Wijn", back: "#/", body: '<div class="loading"><div class="spinner dark"></div></div>' }));
+  let w;
+  try {
+    w = await getWineCached(id);
+  } catch (e) {
+    render(shell({ title: "Wijn", back: "#/", body: `<div class="empty">${esc(e.message)}</div>` }));
+    return;
+  }
+  drawDetail(w);
+  // ververs op de achtergrond (notities van anderen)
+  api(`/api/wines/${encodeURIComponent(id)}`)
+    .then((fresh) => {
+      upsertLocal(fresh);
+      if (location.hash === `#/wijn/${id}` && JSON.stringify(fresh) !== JSON.stringify(w)) drawDetail(fresh);
+    })
+    .catch(() => {});
+}
+
+function drawDetail(w) {
+  const me = state.user.id;
+  const mine = w.notes.find((n) => n.user_id === me);
+  const isOwner = w.created_by === me;
+  const avg = avgRating(w);
+  const isNew = state.justAdded === w.id;
+  render(shell({
+    title: wineTitle(w),
+    back: "#/",
+    actions: `<button class="icon-btn" data-act="share" aria-label="Delen">${icons.share}</button>`,
+    body: `
+    ${w.photo_url ? `<div class="hero"><img id="heroimg" src="${esc(photoSrc(w.photo_url))}" alt="Foto van de fles"></div>` : `<div class="hero noimg">${icons.bottle}</div>`}
+    ${isNew ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen!</b> Deel deze wijn meteen:</div>` : ""}
+    <div class="wine-head">
+      <h1>${esc(wineTitleFull(w))}</h1>
+      <div class="sub">${esc([w.wine_type, originLine(w)].filter(Boolean).join(" · "))}</div>
+      ${avg != null ? `<div style="margin-top:8px">${starsHtml(avg, { size: 20 })} <span class="small muted">(${w.notes.filter((n) => n.rating != null).length}×)</span></div>` : ""}
+    </div>
+    <div style="margin-top:14px">${shareButtons(w)}</div>
+    <a class="btn block ${mine ? "" : "primary"}" style="margin-top:14px" href="#/wijn/${esc(w.id)}/notitie">${icons.edit} ${mine ? "Mijn proefnotitie bewerken" : "Mijn proefnotitie toevoegen"}</a>
+
+    <div class="section-title">Proefnotities (${w.notes.length})</div>
+    ${w.notes.length ? `<div class="stack">${w.notes.map(noteHtml).join("")}</div>` : '<p class="muted">Nog geen proefnotities.</p>'}
+
+    <div class="section-title">De wijn</div>
+    <div class="card">${factsHtml(w)}
+      ${w.description ? `<p class="small" style="margin:12px 0 0"><span class="ai-badge">AI</span> ${esc(w.description)}</p>` : ""}</div>
+
+    <div class="section-title">Herkomst</div>
+    <div class="card">${acquisitionHtml(w)}</div>
+
+    ${isOwner ? `<div class="section-title">Beheer</div>
+      <div class="btn-row">
+        <a class="btn" href="#/wijn/${esc(w.id)}/bewerk">${icons.edit} Bewerken</a>
+        <label class="btn">${icons.camera} Nieuwe foto<input type="file" accept="image/*" id="replacephoto" hidden></label>
+      </div>
+      <button class="btn danger block" style="margin-top:10px" id="delwine">Wijn verwijderen</button>` : ""}
+    `,
+  }));
+  bindShare($("#app"), w);
+  prefetchPhoto(w);
+  $("#heroimg")?.addEventListener("click", () => openLightbox(photoSrc(w.photo_url)));
+  $("#delwine")?.addEventListener("click", async () => {
+    if (!confirm(`“${wineTitleFull(w)}” en alle proefnotities verwijderen? Dit kan niet ongedaan worden gemaakt.`)) return;
+    try {
+      await api(`/api/wines/${encodeURIComponent(w.id)}`, { method: "DELETE" });
+      state.wines = state.wines?.filter((x) => x.id !== w.id) ?? null;
+      toast("Wijn verwijderd");
+      location.hash = "#/";
+    } catch (e) {
+      toast(e.message);
+    }
+  });
+  $("#replacephoto")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      toast("Foto uploaden…");
+      const { photo, thumb } = await processPhoto(file);
+      const form = new FormData();
+      form.append("photo", photo, "photo.jpg");
+      form.append("thumb", thumb, "thumb.jpg");
+      const fresh = await api(`/api/wines/${encodeURIComponent(w.id)}/photo`, { method: "POST", form });
+      state.photoFiles.delete(w.id);
+      upsertLocal(fresh);
+      drawDetail(fresh);
+      toast("Foto vervangen");
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+}
+
+function openLightbox(src) {
+  const el = document.createElement("div");
+  el.className = "lightbox";
+  el.innerHTML = `<img src="${esc(src)}" alt="Foto van de fles"><button class="icon-btn" aria-label="Sluiten">${icons.close}</button>`;
+  el.addEventListener("click", () => el.remove());
+  document.body.appendChild(el);
+}
+
+// ---------- wijn toevoegen ----------
+function findDuplicate(wine) {
+  if (!state.wines || (!wine.producer && !wine.name)) return null;
+  const key = (w) => `${norm(w.producer)}|${norm(w.name)}|${w.vintage ?? ""}`;
+  const k = key(wine);
+  return state.wines.find((w) => key(w) === k) || null;
+}
+
+function aiToWine(ai) {
+  if (!ai || ai.is_wine === false) return {};
+  const pick = ["producer", "name", "vintage", "wine_type", "country", "region", "appellation", "classification", "grapes", "alcohol", "bottle_ml", "drink_from", "drink_until", "description"];
+  const w = {};
+  for (const k of pick) if (ai[k] != null && ai[k] !== "") w[k] = ai[k];
+  return w;
+}
+
+function renderAdd() {
+  if (!state.draft) state.draft = { step: 1, photo: null, thumb: null, preview: null, ai: null, aiError: null, recognizing: false, wine: {}, note: {} };
+  const d = state.draft;
+  if (!state.wines) api("/api/wines").then((w) => { state.wines = w; }).catch(() => {});
+  const steps = `<div class="steps">${[1, 2, 3].map((i) => `<i class="${i <= d.step ? "on" : ""}"></i>`).join("")}</div>`;
+  const cancel = `<button class="icon-btn" id="cancel" aria-label="Annuleren">${icons.close}</button>`;
+  const preview = d.preview ? `<div class="photo-preview"><img src="${esc(d.preview)}" alt="Gekozen foto">${d.recognizing ? '<div class="scanning"><div class="spinner"></div>Wijn herkennen…</div>' : ""}</div>` : "";
+
+  if (d.step === 1) {
+    render(shell({
+      title: "Wijn toevoegen", nav: false, actions: cancel,
+      body: `${steps}<h2>Foto van de fles</h2><p class="muted" style="margin-top:4px">Fotografeer het etiket recht van voren; de AI herkent de wijn en jij controleert het resultaat.</p>
+      <div class="photo-pick">
+        ${preview}
+        ${d.recognizing ? "" : `
+        <label class="btn primary block">${icons.camera} Foto maken<input type="file" accept="image/*" capture="environment" data-photo hidden></label>
+        <label class="btn block">${icons.image} Kies uit galerij<input type="file" accept="image/*" data-photo hidden></label>
+        <button class="linkbtn" id="nophoto" style="margin-top:6px">Zonder foto verder (handmatig invullen)</button>`}
+      </div>`,
+    }));
+    $$("[data-photo]").forEach((inp) => inp.addEventListener("change", () => onPhotoChosen(inp.files?.[0])));
+    $("#nophoto")?.addEventListener("click", () => { d.step = 2; renderAdd(); });
+  } else if (d.step === 2) {
+    const ai = d.ai;
+    const dup = findDuplicate(d.wine);
+    let aiBox = "";
+    if (d.aiError) aiBox = `<div class="notice warn">${esc(d.aiError)} Vul de gegevens zelf in.</div>`;
+    else if (ai && ai.is_wine === false) aiBox = `<div class="notice warn">De AI ziet geen wijnetiket op deze foto. Maak een nieuwe foto of vul de gegevens zelf in.</div>`;
+    else if (ai) {
+      const conf = { hoog: "zeker", middel: "redelijk zeker", laag: "onzeker" }[ai.confidence] || "";
+      aiBox = `<div class="notice"><span class="ai-badge">AI</span> Herkend (${conf}). Controleer en corrigeer waar nodig.${ai.grapes_on_label === false && ai.grapes?.length ? "<br><span class=\"small\">Druiven staan niet op het etiket; afgeleid uit de herkomst.</span>" : ""}${ai.remarks ? `<br><span class="small">${esc(ai.remarks)}</span>` : ""}</div>`;
+    }
+    render(shell({
+      title: "Klopt dit?", nav: false, actions: cancel,
+      body: `${steps}
+      ${d.preview ? `<div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:12px"><img src="${esc(d.preview)}" alt="" style="width:72px;height:96px;object-fit:cover;border-radius:10px"><div style="flex:1">${aiBox}</div></div>` : aiBox ? `<div style="margin-bottom:12px">${aiBox}</div>` : ""}
+      <div id="dupbox"></div>
+      <form id="wineform">${wineFields(d.wine)}
+        <div class="btn-row" style="margin-top:18px">
+          <button type="button" class="btn" id="back1">Andere foto</button>
+          <button type="submit" class="btn primary">Klopt, verder</button>
+        </div>
+      </form>`,
+    }));
+    const form = $("#wineform");
+    initWidgets(form);
+    const showDup = () => {
+      const cur = readForm(form);
+      const dupNow = findDuplicate({ ...cur, vintage: cur.vintage ? Number(cur.vintage) : null });
+      $("#dupbox").innerHTML = dupNow
+        ? `<div class="notice warn" style="margin-bottom:12px">Deze wijn staat al in de lijst (toegevoegd door ${esc(userName(dupNow.created_by))}). <a href="#/wijn/${esc(dupNow.id)}/notitie" id="dupgo">Voeg je notitie daar toe</a> of ga door om een nieuwe fles vast te leggen.</div>`
+        : "";
+      $("#dupgo")?.addEventListener("click", () => { state.draft = null; });
+    };
+    if (dup) showDup();
+    $$('input[name="producer"], input[name="name"], input[name="vintage"]', form).forEach((i) => i.addEventListener("change", showDup));
+    $("#back1").addEventListener("click", () => { d.wine = readForm(form); d.step = 1; renderAdd(); });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const wine = readForm(form);
+      if (!wine.producer && !wine.name) return toast("Vul minimaal producent of naam in");
+      if (wine.vintage && !/^\d{4}$/.test(wine.vintage)) return toast("Jaartal moet 4 cijfers zijn");
+      d.wine = { ...d.wine, ...wine };
+      d.step = 3;
+      renderAdd();
+      window.scrollTo(0, 0);
+    });
+  } else {
+    render(shell({
+      title: "Proefnotitie", nav: false, actions: cancel,
+      body: `${steps}<p class="muted" style="margin-top:0">${esc(wineTitleFull(d.wine))}</p>
+      <form id="noteform">
+        ${noteFields(d.note)}
+        <div class="section-title">Gekocht of gekregen</div>
+        ${acquisitionFields(d.wine)}
+        <div class="btn-row" style="margin-top:20px">
+          <button type="button" class="btn" id="back2">Vorige</button>
+          <button type="submit" class="btn primary" id="save">Opslaan</button>
+        </div>
+      </form>`,
+    }));
+    const form = $("#noteform");
+    initWidgets(form);
+    bindAcquisition(form);
+    const split = () => {
+      const all = readForm(form);
+      const acqKeys = ["acquisition", "source", "price", "price_unit", "acquired_on", "stock"];
+      const note = {};
+      for (const [k, v] of Object.entries(all)) if (acqKeys.includes(k)) d.wine[k] = v; else note[k] = v;
+      d.note = note;
+    };
+    $("#back2").addEventListener("click", () => { split(); d.step = 2; renderAdd(); });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      split();
+      const btn = $("#save");
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner" style="width:18px;height:18px;border-width:2px"></span> Opslaan…';
+      try {
+        const fd = new FormData();
+        fd.append("data", JSON.stringify({ wine: d.wine, note: d.note, ai: d.ai }));
+        if (d.photo) fd.append("photo", d.photo, "photo.jpg");
+        if (d.thumb) fd.append("thumb", d.thumb, "thumb.jpg");
+        const wine = await api("/api/wines", { method: "POST", form: fd });
+        if (d.photo) state.photoFiles.set(wine.id, new File([d.photo], photoFileName(wine), { type: "image/jpeg" }));
+        upsertLocal(wine);
+        if (d.preview) URL.revokeObjectURL(d.preview);
+        state.draft = null;
+        state.justAdded = wine.id;
+        location.hash = `#/wijn/${wine.id}`;
+      } catch (err) {
+        toast(err.message);
+        btn.disabled = false;
+        btn.textContent = "Opslaan";
+      }
+    });
+  }
+  $("#cancel")?.addEventListener("click", () => {
+    if (d.step > 1 && !confirm("Toevoegen annuleren? Ingevulde gegevens gaan verloren.")) return;
+    if (d.preview) URL.revokeObjectURL(d.preview);
+    state.draft = null;
+    history.length > 1 ? history.back() : (location.hash = "#/");
+  });
+}
+
+async function onPhotoChosen(file) {
+  const d = state.draft;
+  if (!file || !d) return;
+  try {
+    const { photo, thumb } = await processPhoto(file);
+    if (d.preview) URL.revokeObjectURL(d.preview);
+    Object.assign(d, { photo, thumb, preview: URL.createObjectURL(photo), ai: null, aiError: null, recognizing: true });
+    renderAdd();
+    try {
+      const ai = await api("/api/recognize", { method: "POST", body: { image: await blobToBase64(photo), media_type: "image/jpeg" } });
+      d.ai = ai;
+      d.wine = { ...aiToWine(ai) };
+    } catch (e) {
+      d.aiError = `Herkennen lukte niet: ${e.message}.`;
+    }
+    d.recognizing = false;
+    if (state.draft === d && location.hash === "#/nieuw") {
+      d.step = 2;
+      renderAdd();
+    }
+  } catch (e) {
+    d.recognizing = false;
+    toast(e.message);
+    renderAdd();
+  }
+}
+
+// ---------- bewerken ----------
+async function renderEditWine(id) {
+  let w;
+  try { w = await getWineCached(id); } catch (e) { return toast(e.message); }
+  if (w.created_by !== state.user.id) { toast("Alleen degene die de wijn toevoegde kan hem bewerken"); location.hash = `#/wijn/${id}`; return; }
+  render(shell({
+    title: "Wijn bewerken", back: `#/wijn/${id}`, nav: false,
+    body: `<form id="ef">${wineFields(w)}<div class="section-title">Gekocht of gekregen</div>${acquisitionFields(w)}
+      <button class="btn primary block" style="margin-top:20px" type="submit">Opslaan</button></form>`,
+  }));
+  const form = $("#ef");
+  initWidgets(form);
+  bindAcquisition(form);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const data = readForm(form);
+    if (!data.producer && !data.name) return toast("Vul minimaal producent of naam in");
+    if (data.vintage && !/^\d{4}$/.test(data.vintage)) return toast("Jaartal moet 4 cijfers zijn");
+    try {
+      const fresh = await api(`/api/wines/${encodeURIComponent(id)}`, { method: "PUT", body: data });
+      upsertLocal(fresh);
+      toast("Opgeslagen");
+      location.hash = `#/wijn/${id}`;
+    } catch (err) { toast(err.message); }
+  });
+}
+
+async function renderEditNote(id) {
+  let w;
+  try { w = await getWineCached(id); } catch (e) { return toast(e.message); }
+  const mine = w.notes.find((n) => n.user_id === state.user.id);
+  render(shell({
+    title: mine ? "Notitie bewerken" : "Proefnotitie", back: `#/wijn/${id}`, nav: false,
+    body: `<p class="muted" style="margin-top:0">${esc(wineTitleFull(w))}</p>
+    <form id="nf">${noteFields(mine || {})}
+      <button class="btn primary block" style="margin-top:20px" type="submit">Opslaan</button>
+      ${mine ? '<button class="btn danger block" style="margin-top:10px" type="button" id="delnote">Mijn notitie verwijderen</button>' : ""}
+    </form>`,
+  }));
+  const form = $("#nf");
+  initWidgets(form);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "PUT", body: readForm(form) });
+      upsertLocal(fresh);
+      toast("Notitie opgeslagen");
+      location.hash = `#/wijn/${id}`;
+    } catch (err) { toast(err.message); }
+  });
+  $("#delnote")?.addEventListener("click", async () => {
+    if (!confirm("Je proefnotitie verwijderen?")) return;
+    try {
+      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "DELETE" });
+      upsertLocal(fresh);
+      location.hash = `#/wijn/${id}`;
+    } catch (err) { toast(err.message); }
+  });
+}
+
+// ---------- profiel ----------
+function csvExport() {
+  const wines = state.wines || [];
+  const cols = ["Producent", "Naam", "Jaartal", "Type", "Land", "Regio", "Appellation", "Druiven", "Alcohol", "Herkomst", "Waar/van wie", "Prijs", "Per", "Datum", "Voorraad",
+    "Proever", "Geproefd op", "Score", "Aroma's", "Neus", "Smaak", "Afdronk", "Past bij", "Notitie", "Nog eens kopen", "Toegevoegd door", "Link"];
+  const cell = (v) => {
+    const s = v == null ? "" : String(v);
+    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = [];
+  for (const w of wines) {
+    const base = [w.producer, w.name, w.vintage, w.wine_type, w.country, w.region, w.appellation, (w.grapes || []).join(", "), w.alcohol, ACQ[w.acquisition] || "", w.source,
+      w.price != null ? String(w.price).replace(".", ",") : "", w.price_unit, w.acquired_on, w.stock];
+    const tail = [userName(w.created_by), shareUrl(w)];
+    const notes = w.notes.length ? w.notes : [null];
+    for (const n of notes) {
+      rows.push([...base, n ? userName(n.user_id) : "", n?.tasted_on, n?.rating != null ? fmtRating(n.rating) : "", (n?.aromas || []).join(", "), n?.nose, n?.palate, n?.finish,
+        n?.food_pairing, n?.text, n?.buy_again == null ? "" : n.buy_again ? "ja" : "nee", ...tail]);
+    }
+  }
+  const csv = "﻿" + [cols, ...rows].map((r) => r.map(cell).join(";")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `wijnnotities-${today()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+async function renderProfile() {
+  if (!state.wines) {
+    try { state.wines = await api("/api/wines"); } catch (e) { toast(e.message); }
+  }
+  const wines = state.wines || [];
+  const me = state.user;
+  const statsFor = (id) => {
+    const notes = wines.flatMap((w) => w.notes.filter((n) => n.user_id === id));
+    const rated = notes.filter((n) => n.rating != null);
+    return {
+      added: wines.filter((w) => w.created_by === id).length,
+      notes: notes.length,
+      avg: rated.length ? Math.round((rated.reduce((s, n) => s + n.rating, 0) / rated.length) * 10) / 10 : null,
+    };
+  };
+  render(shell({
+    title: "Profiel", active: "profile",
+    body: `<div class="card" style="display:flex;align-items:center;gap:14px">${avatar(me.id, "lg")}<div><h2>${esc(me.name)}</h2><div class="muted small">Ingelogd op dit apparaat</div></div></div>
+    <div class="section-title">Statistieken</div>
+    <div class="card"><dl class="facts">${USERS.map((u) => { const s = statsFor(u.id); return `<dt>${avatar(u.id)} ${esc(u.name)}</dt><dd>${s.added} toegevoegd · ${s.notes} notities${s.avg != null ? ` · gem. ${fmtRating(s.avg)} ★` : ""}</dd>`; }).join("")}</dl></div>
+    <div class="section-title">Pincode wijzigen</div>
+    <form class="card stack" id="pinform">
+      ${field("Huidige pincode", '<input type="password" name="current" inputmode="numeric" pattern="\\d{4}" maxlength="4" autocomplete="current-password" required>')}
+      ${field("Nieuwe pincode", '<input type="password" name="next" inputmode="numeric" pattern="\\d{4}" maxlength="4" autocomplete="new-password" required>')}
+      ${field("Herhaal nieuwe pincode", '<input type="password" name="again" inputmode="numeric" pattern="\\d{4}" maxlength="4" autocomplete="new-password" required>')}
+      <button class="btn primary" type="submit">Pincode wijzigen</button>
+      <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.</p>
+    </form>
+    <div class="section-title">Gegevens</div>
+    <div class="stack">
+      <button class="btn block" id="csv">Exporteer alles naar CSV (Excel)</button>
+      <button class="btn danger block" id="logout">Uitloggen</button>
+    </div>
+    <p class="small muted" style="margin-top:20px">Tip: zet de app op je beginscherm. iPhone: Safari → Deel-knop → “Zet op beginscherm”. Android: Chrome-menu → “Toevoegen aan startscherm”.</p>`,
+  }));
+  $$('#pinform input').forEach((i) => { i.style.cssText = "width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);min-height:46px;letter-spacing:.4em"; });
+  $("#pinform").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const { current, next, again } = Object.fromEntries(new FormData(e.target));
+    if (!/^\d{4}$/.test(next)) return toast("De nieuwe pincode moet uit 4 cijfers bestaan");
+    if (next !== again) return toast("De nieuwe pincodes zijn niet gelijk");
+    try {
+      const res = await api("/api/pin", { method: "POST", body: { current, next } });
+      setSession(res.token);
+      e.target.reset();
+      toast("Pincode gewijzigd");
+    } catch (err) { toast(err.message); }
+  });
+  $("#csv").addEventListener("click", csvExport);
+  $("#logout").addEventListener("click", () => { if (confirm("Uitloggen op dit apparaat?")) logout(); });
+}
+
+// ---------- start ----------
+if (!API) {
+  document.getElementById("app").innerHTML = '<div class="empty">De app is nog niet gekoppeld aan de server (config.js → apiUrl).</div>';
+} else {
+  route();
+}

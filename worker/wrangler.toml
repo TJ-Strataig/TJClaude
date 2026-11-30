@@ -1,0 +1,30 @@
+# Cloudflare Worker: API, foto-opslag en openbare deelpagina's voor de Wijnapp.
+name = "wijnapp-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Komma-gescheiden lijst van origins die de API mogen aanroepen (je GitHub Pages-URL).
+# Wordt bij uitrollen via GitHub Actions overschreven met de repository-variabele APP_ORIGIN.
+ALLOWED_ORIGINS = "http://localhost:8080"
+# Volledige URL van de webapp (voor de knop 'Open in de app' op deelpagina's).
+APP_URL = "http://localhost:8080/"
+AI_MODEL = "claude-opus-5-5"
+AI_EFFORT = "low"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wijnapp"
+# Wordt bij uitrollen vervangen door de GitHub-variabele D1_DATABASE_ID.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "wijnapp-fotos"
+
+# Geheimen (niet in dit bestand!):
+#   ANTHROPIC_API_KEY  - Claude API-sleutel voor wijnherkenning
+#   SESSION_SECRET     - willekeurige lange tekenreeks voor het ondertekenen van sessies
+#   INITIAL_PINS       - startpincodes, bv. "angela:1234,dorien:5678,tije:9012"
