@@ -19,6 +19,10 @@ Een mobiele webapp voor Angela, Dorien en Tije om wijnproefnotities bij te houde
   - **Aroma's** kies je in een aromawiel-popup per categorie en subgroep, met zoeken en eigen aroma's. Bij smaak kan "zelfde als geur" in één tik.
   - Elke sectie heeft een vrij tekstveld. Daarnaast zijn er velden voor wat erbij past, de gelegenheid, een algemene indruk en of je de wijn nog eens zou kopen.
 - **Herkomst:** gekocht, gekregen, restaurant/bar of proeverij, met waar of van wie, prijs (per fles of per glas), datum en voorraad.
+- **Gedeeld of privé:**
+  - Standaard zien alle gebruikers je proefnotitie.
+  - Met **🔒 Alleen voor mij** is een notitie alleen voor jou zichtbaar. Bij een nieuwe fles die je zelf toevoegt, geldt dat ook voor de fles.
+  - Privé-notities en privé-flessen staan nooit op een openbare deelpagina. Een privé-fles kan niet gedeeld worden.
 - **Meerdere proevers per wijn:** iedereen kan een eigen notitie toevoegen aan een wijn die een ander heeft ingevoerd: via **+ → Proefnotitie bij een fles uit de lijst**, of via de knop in de wijn zelf. De app waarschuwt als je een wijn toevoegt die al in de lijst staat.
 - **Totaaloverzicht voor iedereen:**
   - zoeken in naam, druif, aroma en notitie
@@ -152,6 +156,7 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 - **Oud adres (`wijnapp-api….workers.dev`):**
   - Dat adres stuurt alleen nog oude deellinks door naar het nieuwe adres en toont oude foto's.
   - De API is daar niet meer bereikbaar.
+- **Privé:** de server geeft privé-notities en privé-flessen alleen aan de maker. Andere gebruikers en de openbare deelpagina krijgen ze ook niet via de API.
 - **Wie mag wat wijzigen:** alleen degene die een wijn heeft toegevoegd kan die bewerken of verwijderen. Iedereen beheert alleen de eigen proefnotitie.
 - **Foto's naar Anthropic:** voor de herkenning gaan foto's naar de Claude API van Anthropic. Zet geen persoonlijke dingen in beeld.
 

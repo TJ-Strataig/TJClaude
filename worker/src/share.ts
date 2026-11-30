@@ -12,6 +12,21 @@ function stars(r: number | null | undefined): string {
   return "★".repeat(shown) + (half ? "½" : "") + ` ${String(r).replace(".", ",")}/5`;
 }
 
+const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+function fmtDate(v: unknown): string {
+  if (!v) return "";
+  const d = typeof v === "number" ? new Date(v) : new Date(`${v}T12:00:00Z`);
+  return isNaN(d.getTime()) ? String(v) : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+const fmtNum = (n: unknown) => String(n).replace(".", ",");
+const euro = (n: unknown) => `€ ${Number(n).toFixed(2).replace(".", ",")}`;
+
+/** Feitenlijst (label, waarde) → <dl>; lege waarden worden overgeslagen. Waarden worden hier ge-escaped. */
+function factsHtml(rows: [string, unknown][]): string {
+  const filled = rows.filter(([, v]) => v !== null && v !== undefined && v !== "");
+  return filled.length ? `<dl class="facts">${filled.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`).join("")}</dl>` : "";
+}
+
 export function wineTitle(w: { producer?: unknown; name?: unknown; vintage?: unknown }): string {
   const base = [w.producer, w.name].filter(Boolean).join(" – ") || "Wijn";
   return [base, w.vintage].filter(Boolean).join(" ");
@@ -19,7 +34,7 @@ export function wineTitle(w: { producer?: unknown; name?: unknown; vintage?: unk
 
 /** Openbare alleen-lezen pagina voor één wijn, met Open Graph-tags voor de WhatsApp-preview. */
 export async function sharePage(env: Env, url: URL, id: string): Promise<Response> {
-  const wine = await getWine(env, id);
+  const wine = await getWine(env, id, null); // openbaar: alleen gedeelde wijn en notities
   if (!wine) return new Response("Wijn niet gevonden", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   const w = wine as Record<string, any>;
   const title = wineTitle(w);
@@ -29,19 +44,35 @@ export async function sharePage(env: Env, url: URL, id: string): Promise<Respons
   const origin = [...new Set([w.appellation, w.region, w.country].filter(Boolean))].join(", ");
   const grapes = (w.grapes as string[]).join(", ");
   const firstText = notes.find((n) => n.text)?.text ?? notes.find((n) => n.conclusion_note)?.conclusion_note ?? "";
-  const descParts = [origin, grapes, avg != null ? `${stars(avg)}` : "", firstText].filter(Boolean);
+  const descParts = [w.wine_type, origin, grapes, avg != null ? `${stars(avg)}` : "", firstText].filter(Boolean);
   const description = descParts.join(" · ").slice(0, 280);
   const img = w.thumb_url ? `${url.origin}${w.thumb_url}` : "";
   const bigImg = w.photo_url ? `${url.origin}${w.photo_url}` : img;
   const appLink = env.APP_URL ? `${env.APP_URL.replace(/#.*$/, "")}#/wijn/${encodeURIComponent(id)}` : "";
 
-  let acquisition = "";
-  if (w.acquisition === "gekocht" || w.acquisition === "restaurant") {
-    const price = w.price != null ? ` · € ${Number(w.price).toFixed(2).replace(".", ",")}${w.price_unit === "glas" ? " per glas" : ""}` : "";
-    acquisition = `${w.acquisition === "restaurant" ? "Gedronken bij" : "Gekocht bij"} ${escapeHtml(w.source || "—")}${price}`;
-  } else if (w.acquisition === "gekregen") {
-    acquisition = "Gekregen";
-  }
+  const wineFacts = factsHtml([
+    ["Wijnhuis", w.producer],
+    ["Wijn", w.name],
+    ["Jaartal", w.vintage],
+    ["Type", w.wine_type],
+    ["Land", w.country],
+    ["Regio", w.region],
+    ["Appellation", w.appellation],
+    ["Classificatie", w.classification],
+    ["Druiven", grapes],
+    ["Alcohol", w.alcohol != null ? `${fmtNum(w.alcohol)}%` : ""],
+    ["Fles", w.bottle_ml ? `${fmtNum(w.bottle_ml / 10)} cl` : ""],
+    ["Drinkvenster", w.drink_from || w.drink_until ? `${w.drink_from ?? "…"} – ${w.drink_until ?? "…"}` : ""],
+  ]);
+
+  // Herkomst: wel winkel/restaurant, prijs en datum; niet van wie een wijn gekregen is.
+  const acqLabel: Record<string, string> = { gekocht: "Gekocht bij", restaurant: "Gedronken bij", proeverij: "Geproefd op" };
+  const acqFacts = factsHtml([
+    [acqLabel[w.acquisition] ?? (w.acquisition === "gekregen" ? "Herkomst" : ""), w.acquisition === "gekregen" ? "gekregen" : w.acquisition === "anders" ? "" : w.source],
+    ["Prijs", w.price != null && w.acquisition !== "gekregen" ? `${euro(w.price)} per ${w.price_unit === "glas" ? "glas" : "fles"}` : ""],
+    ["Datum", fmtDate(w.acquired_on)],
+    ["Toegevoegd door", `${USERS[w.created_by] ?? w.created_by}, ${fmtDate(w.created_at)}`],
+  ].filter(([k]) => k) as [string, unknown][]);
 
   const notesHtml = notes.map(noteHtml).join("");
 
@@ -69,6 +100,12 @@ img.hero{width:100%;max-height:70vh;object-fit:contain;border-radius:14px;backgr
 h1{font-size:1.4rem;margin:16px 0 4px}.muted{color:var(--muted)}.stars{color:#c9932b;white-space:nowrap}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
 .note+.note{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.who{font-weight:600}
+.house{margin-top:16px;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:700}
+h1{margin-top:2px}
+h2{font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:22px 0 8px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}.facts dt{color:var(--muted)}.facts dd{margin:0}
+.desc{margin:12px 0 0;font-size:.92rem;color:var(--muted)}
+.when{font-weight:400;color:var(--muted);font-size:.85rem}
 .sec{margin:8px 0 0}.sec b{color:var(--accent)}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tags span{background:var(--line);border-radius:99px;padding:2px 10px;font-size:.85rem}
 p{margin:6px 0}a.btn{display:inline-block;margin-top:16px;background:var(--accent);color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none}
@@ -77,12 +114,13 @@ p{margin:6px 0}a.btn{display:inline-block;margin-top:16px;background:var(--accen
 <body><main>
 ${bigImg ? `<img class="hero" src="${escapeHtml(bigImg)}" alt="Foto van de fles">` : ""}
 ${w.back_photo_url ? `<img class="hero" style="margin-top:10px" src="${escapeHtml(url.origin + w.back_photo_url)}" alt="Achteretiket">` : ""}
-<h1>${escapeHtml(title)}</h1>
+${w.producer ? `<div class="house">${escapeHtml(w.producer)}</div>` : ""}
+<h1>${escapeHtml([w.name || w.producer || "Wijn", w.vintage].filter(Boolean).join(" "))}</h1>
 <div class="muted">${escapeHtml([w.wine_type, origin].filter(Boolean).join(" · "))}</div>
-${grapes ? `<div class="muted">${escapeHtml(grapes)}</div>` : ""}
-${avg != null ? `<div class="stars" style="margin-top:6px;font-size:1.1rem">${stars(avg)}</div>` : ""}
-${acquisition ? `<div class="muted" style="margin-top:6px">${acquisition}</div>` : ""}
-${notesHtml ? `<div class="card">${notesHtml}</div>` : ""}
+${avg != null ? `<div class="stars" style="margin-top:6px;font-size:1.1rem">${stars(avg)} <span class="muted" style="font-size:.85rem">(${rated.length}× beoordeeld)</span></div>` : ""}
+${wineFacts ? `<h2>De wijn</h2><div class="card">${wineFacts}${w.description ? `<p class="desc">${escapeHtml(w.description)}</p>` : ""}</div>` : ""}
+${notesHtml ? `<h2>Proefnotities (${notes.length})</h2><div class="card">${notesHtml}</div>` : ""}
+${acqFacts ? `<h2>Herkomst</h2><div class="card">${acqFacts}</div>` : ""}
 ${appLink ? `<a class="btn" href="${escapeHtml(appLink)}">Open in de wijnapp</a>` : ""}
 </main></body></html>`;
   return new Response(html, {
@@ -106,7 +144,8 @@ function noteHtml(n: Record<string, any>): string {
     return parts.length ? `<p class="sec"><b>${sec.label}</b> · ${parts.join(" · ")}</p>` : "";
   }).join("");
   const extra = [["Past bij", n.food_pairing]].filter(([, v]) => v).map(([k, v]) => `<p><b>${k}:</b> ${escapeHtml(v)}</p>`).join("");
-  return `<div class="note"><div class="who">${escapeHtml(USERS[n.user_id] ?? n.user_id)}${n.rating != null ? ` <span class="stars">${stars(n.rating)}</span>` : ""}</div>
+  const again = n.buy_again === 1 ? "<p>✓ Zou deze wijn nog eens kopen</p>" : n.buy_again === 0 ? "<p>✗ Zou deze wijn niet nog eens kopen</p>" : "";
+  return `<div class="note"><div class="who">${escapeHtml(USERS[n.user_id] ?? n.user_id)}${n.rating != null ? ` <span class="stars">${stars(n.rating)}</span>` : ""}${n.tasted_on ? ` <span class="when">· geproefd ${fmtDate(n.tasted_on)}</span>` : ""}</div>
 ${sections}${extra}
-${n.text ? `<p>${escapeHtml(n.text).replace(/\n/g, "<br>")}</p>` : ""}</div>`;
+${n.text ? `<p>${escapeHtml(n.text).replace(/\n/g, "<br>")}</p>` : ""}${again}</div>`;
 }
