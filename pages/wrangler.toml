@@ -1,0 +1,9 @@
+# Cloudflare Pages-project: serveert de webapp op https://wijnnotities.pages.dev
+# en stuurt /api, /photo en /s (deellinks) door naar de Worker "wijnapp-api".
+name = "wijnnotities"
+pages_build_output_dir = "./public"
+compatibility_date = "2026-11-01"
+
+[[services]]
+binding = "API"
+service = "wijnapp-api"

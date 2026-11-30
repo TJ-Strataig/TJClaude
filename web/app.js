@@ -1,5 +1,6 @@
 // Wijnnotities – mobiele webapp (vanilla JS, geen build-stap nodig)
 
+// Leeg = zelfde adres als de app (productie op Cloudflare Pages); anders een apart API-adres (lokaal ontwikkelen).
 const API = String(window.WIJN_CONFIG?.apiUrl || "").replace(/\/+$/, "");
 
 const USERS = [
@@ -94,7 +95,7 @@ function avgRating(w) {
   return r.length ? Math.round((r.reduce((a, b) => a + b, 0) / r.length) * 10) / 10 : null;
 }
 const photoSrc = (path) => (path ? API + path : "");
-const shareUrl = (w) => `${API}/s/${w.id}`;
+const shareUrl = (w) => `${API || location.origin}/s/${w.id}`;
 
 let toastTimer;
 function toast(msg) {
@@ -1403,8 +1404,4 @@ async function renderProfile() {
 }
 
 // ---------- start ----------
-if (!API) {
-  document.getElementById("app").innerHTML = '<div class="empty">De app is nog niet gekoppeld aan de server (config.js → apiUrl).</div>';
-} else {
-  route();
-}
+route();
