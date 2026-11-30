@@ -49,10 +49,31 @@ Regels:
 
 export type Recognition = Record<string, unknown>;
 
-export async function recognizeWine(env: Env, imageBase64: string, mediaType: string): Promise<Recognition> {
+export interface InputImage {
+  data: string;
+  media_type: string;
+}
+
+/** Herkent de wijn op 1 of 2 foto's: eerst de voorkant, optioneel daarna het achteretiket. */
+export async function recognizeWine(env: Env, images: InputImage[]): Promise<Recognition> {
+  if (images.length < 1 || images.length > 2) throw new HttpError(400, "Stuur 1 of 2 foto's");
   if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "AI-herkenning is niet geconfigureerd (ANTHROPIC_API_KEY ontbreekt).");
-  if (!["image/jpeg", "image/png", "image/webp"].includes(mediaType)) throw new HttpError(400, "Niet-ondersteund afbeeldingsformaat");
-  if (imageBase64.length > 5_000_000) throw new HttpError(413, "Foto is te groot");
+  for (const img of images) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(img.media_type)) throw new HttpError(400, "Niet-ondersteund afbeeldingsformaat");
+    if (typeof img.data !== "string" || !img.data || img.data.length > 5_000_000) throw new HttpError(413, "Foto is te groot of leeg");
+  }
+  const labels = images.length === 2 ? ["Foto 1: voorkant (hoofdetiket).", "Foto 2: achterkant (achteretiket)."] : ["Foto: voorkant (hoofdetiket)."];
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  images.forEach((img, i) => {
+    content.push({ type: "text", text: labels[i] });
+    content.push({ type: "image", source: { type: "base64", media_type: img.media_type as "image/jpeg", data: img.data } });
+  });
+  content.push({
+    type: "text",
+    text: images.length === 2
+      ? "Herken deze wijn. Combineer de informatie van beide etiketten; het achteretiket vermeldt vaak druiven, alcohol, flesinhoud en producent."
+      : "Herken deze wijn.",
+  });
 
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const effort = (["low", "medium", "high"].includes(env.AI_EFFORT) ? env.AI_EFFORT : "low") as "low" | "medium" | "high";
@@ -66,15 +87,7 @@ export async function recognizeWine(env: Env, imageBase64: string, mediaType: st
       fallbacks: "default",
       system: SYSTEM,
       output_config: { effort, format: { type: "json_schema", schema: SCHEMA } },
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "image", source: { type: "base64", media_type: mediaType as "image/jpeg", data: imageBase64 } },
-            { type: "text", text: "Herken deze wijn." },
-          ],
-        },
-      ],
+      messages: [{ role: "user", content }],
     });
   } catch (error) {
     if (error instanceof Anthropic.AuthenticationError) throw new HttpError(502, "AI: ongeldige API-sleutel");

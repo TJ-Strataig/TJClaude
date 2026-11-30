@@ -89,6 +89,7 @@ function publicWine(row: Record<string, unknown>) {
     ...w,
     photo_url: row.photo_key ? `/photo/${row.photo_key}` : null,
     thumb_url: row.thumb_key ? `/photo/${row.thumb_key}` : row.photo_key ? `/photo/${row.photo_key}` : null,
+    back_photo_url: row.back_photo_key ? `/photo/${row.back_photo_key}` : null,
   };
 }
 
@@ -154,10 +155,11 @@ export async function createWine(env: Env, user: SessionUser, req: Request) {
   const now = Date.now();
   const photoKey = await storePhoto(env, form.get("photo"), "photos", id);
   const thumbKey = await storePhoto(env, form.get("thumb"), "thumbs", id);
+  const backKey = await storePhoto(env, form.get("back_photo"), "photos", id);
 
   const stmts = [];
   const w = insertSql("wines", {
-    ...wine, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey,
+    ...wine, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey, back_photo_key: backKey,
     ai_data: payload.ai ? JSON.stringify(payload.ai).slice(0, 20000) : null,
   });
   stmts.push(env.DB.prepare(w.sql).bind(...w.values));
@@ -170,9 +172,9 @@ export async function createWine(env: Env, user: SessionUser, req: Request) {
 }
 
 async function requireOwnWine(env: Env, user: SessionUser, id: string) {
-  const row = await env.DB.prepare("SELECT id, created_by, photo_key, thumb_key FROM wines WHERE id = ?")
+  const row = await env.DB.prepare("SELECT id, created_by, photo_key, thumb_key, back_photo_key FROM wines WHERE id = ?")
     .bind(id)
-    .first<{ id: string; created_by: string; photo_key: string | null; thumb_key: string | null }>();
+    .first<{ id: string; created_by: string; photo_key: string | null; thumb_key: string | null; back_photo_key: string | null }>();
   if (!row) throw new HttpError(404, "Wijn niet gevonden");
   if (row.created_by !== user.id) throw new HttpError(403, "Alleen degene die de wijn heeft toegevoegd kan dit wijzigen");
   return row;
@@ -188,16 +190,32 @@ export async function updateWine(env: Env, user: SessionUser, id: string, body: 
   return getWine(env, id);
 }
 
+/** Voorkant (`photo` + `thumb`) en/of achterkant (`back_photo`) vervangen; `remove_back=1` verwijdert de achterkant. */
 export async function replacePhoto(env: Env, user: SessionUser, id: string, req: Request) {
   const row = await requireOwnWine(env, user, id);
   const form = await req.formData();
   const photoKey = await storePhoto(env, form.get("photo"), "photos", id);
-  const thumbKey = await storePhoto(env, form.get("thumb"), "thumbs", id);
-  if (!photoKey) throw new HttpError(400, "Geen foto ontvangen");
-  await env.DB.prepare("UPDATE wines SET photo_key = ?, thumb_key = ?, updated_at = ? WHERE id = ?")
-    .bind(photoKey, thumbKey, Date.now(), id)
-    .run();
-  const old = [row.photo_key, row.thumb_key].filter((k): k is string => !!k);
+  const thumbKey = photoKey ? await storePhoto(env, form.get("thumb"), "thumbs", id) : null;
+  const backKey = await storePhoto(env, form.get("back_photo"), "photos", id);
+  const removeBack = form.get("remove_back") === "1";
+  if (!photoKey && !backKey && !removeBack) throw new HttpError(400, "Geen foto ontvangen");
+
+  const old: string[] = [];
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  if (photoKey) {
+    sets.push("photo_key = ?", "thumb_key = ?");
+    values.push(photoKey, thumbKey);
+    old.push(...[row.photo_key, row.thumb_key].filter((k): k is string => !!k));
+  }
+  if (backKey || removeBack) {
+    sets.push("back_photo_key = ?");
+    values.push(backKey);
+    if (row.back_photo_key) old.push(row.back_photo_key);
+  }
+  sets.push("updated_at = ?");
+  values.push(Date.now(), id);
+  await env.DB.prepare(`UPDATE wines SET ${sets.join(", ")} WHERE id = ?`).bind(...values).run();
   if (old.length) await env.PHOTOS.delete(old);
   return getWine(env, id);
 }
@@ -208,7 +226,7 @@ export async function deleteWine(env: Env, user: SessionUser, id: string) {
     env.DB.prepare("DELETE FROM notes WHERE wine_id = ?").bind(id),
     env.DB.prepare("DELETE FROM wines WHERE id = ?").bind(id),
   ]);
-  const keys = [row.photo_key, row.thumb_key].filter((k): k is string => !!k);
+  const keys = [row.photo_key, row.thumb_key, row.back_photo_key].filter((k): k is string => !!k);
   if (keys.length) await env.PHOTOS.delete(keys);
 }
 

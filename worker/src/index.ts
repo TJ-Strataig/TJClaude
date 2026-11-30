@@ -52,9 +52,14 @@ async function handle(req: Request, env: Env): Promise<Response> {
   }
 
   if (method === "POST" && path === "/api/recognize") {
-    const body = await readJson<{ image?: string; media_type?: string }>(req);
-    if (!body.image) throw new HttpError(400, "Geen foto ontvangen");
-    return json(await recognizeWine(env, body.image, body.media_type || "image/jpeg"));
+    const body = await readJson<{ images?: { data?: string; media_type?: string }[]; image?: string; media_type?: string }>(req);
+    const images = Array.isArray(body.images)
+      ? body.images.map((i) => ({ data: String(i?.data ?? ""), media_type: String(i?.media_type || "image/jpeg") }))
+      : body.image
+        ? [{ data: body.image, media_type: body.media_type || "image/jpeg" }]
+        : [];
+    if (!images.length) throw new HttpError(400, "Geen foto ontvangen");
+    return json(await recognizeWine(env, images));
   }
 
   if (path === "/api/wines") {

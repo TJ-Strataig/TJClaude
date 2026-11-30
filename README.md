@@ -6,8 +6,8 @@ Een mobiele webapp voor Angela, Dorien en Tije om wijnproefnotities bij te houde
 
 - **Inloggen:** drie accounts, elk met een eigen pincode van 4 cijfers. Na 5 foute pogingen wordt het account een tijd geblokkeerd, en die blokkade wordt telkens langer.
 - **Wijn toevoegen in drie stappen:**
-  1. Foto maken of kiezen.
-  2. De AI (Claude) herkent de wijn en jij controleert het resultaat en keurt het goed.
+  1. Foto van de voorkant maken of kiezen, en optioneel ook van het achteretiket.
+  2. De AI (Claude) herkent de wijn op basis van één of beide foto's, en jij controleert het resultaat en keurt het goed.
   3. Proefnotitie invullen.
 - **Wat de AI invult:** producent, naam, jaartal, type, land, regio, appellation, classificatie, druiven, alcohol, flesformaat, drinkvenster en een korte achtergrond. Alles blijft aanpasbaar.
 - **De proefnotitie:**
