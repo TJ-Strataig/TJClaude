@@ -96,14 +96,14 @@ async function handle(req: Request, env: Env): Promise<Response> {
   }
 
   if (path === "/api/wines") {
-    if (method === "GET") return json(await listWines(env));
+    if (method === "GET") return json(await listWines(env, user.id));
     if (method === "POST") return json(await createWine(env, user, req), 201);
   }
 
   if ((m = path.match(/^\/api\/wines\/([\w-]+)$/))) {
     const id = m[1];
     if (method === "GET") {
-      const w = await getWine(env, id);
+      const w = await getWine(env, id, user.id);
       if (!w) throw new HttpError(404, "Wijn niet gevonden");
       return json(w);
     }

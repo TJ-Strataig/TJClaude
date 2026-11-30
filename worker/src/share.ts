@@ -34,7 +34,7 @@ export function wineTitle(w: { producer?: unknown; name?: unknown; vintage?: unk
 
 /** Openbare alleen-lezen pagina voor één wijn, met Open Graph-tags voor de WhatsApp-preview. */
 export async function sharePage(env: Env, url: URL, id: string): Promise<Response> {
-  const wine = await getWine(env, id);
+  const wine = await getWine(env, id, null); // openbaar: alleen gedeelde wijn en notities
   if (!wine) return new Response("Wijn niet gevonden", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   const w = wine as Record<string, any>;
   const title = wineTitle(w);

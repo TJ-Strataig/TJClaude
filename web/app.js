@@ -38,7 +38,7 @@ const SORTS = {
 };
 const EMPTY_FILTERS = {
   q: "", users: [], types: [], country: "", region: "", grape: "", vintageFrom: "", vintageTo: "",
-  minRating: 0, acquisition: "", priceMax: "", buyAgain: false, inStock: false, sort: "new",
+  minRating: 0, acquisition: "", priceMax: "", buyAgain: false, inStock: false, privateOnly: false, sort: "new",
 };
 
 // ---------- opslag (per apparaat) ----------
@@ -242,13 +242,14 @@ function shareText(w, withUrl = true) {
   const origin = originLine(w);
   if (origin) lines.push(origin);
   if (w.grapes?.length) lines.push(w.grapes.join(", "));
-  for (const n of w.notes) {
+  const shared = w.notes.filter((n) => n.is_private !== 1);
+  for (const n of shared) {
     if (n.rating == null && !n.quality) continue;
     lines.push(`${n.rating != null ? `⭐ ${fmtRating(n.rating)}/5` : "🍷"}${n.quality ? ` (${n.quality})` : ""} – ${userName(n.user_id)}`);
   }
-  const aromas = [...new Set(w.notes.flatMap((n) => [...(n.nose_aromas || []), ...(n.palate_aromas || [])]))].slice(0, 8);
+  const aromas = [...new Set(shared.flatMap((n) => [...(n.nose_aromas || []), ...(n.palate_aromas || [])]))].slice(0, 8);
   if (aromas.length) lines.push(`👃 ${aromas.join(", ")}`);
-  const t = w.notes.find((n) => n.text)?.text;
+  const t = shared.find((n) => n.text)?.text;
   if (t) lines.push(`“${t.length > 220 ? `${t.slice(0, 217)}…` : t}”`);
   if (withUrl) lines.push(shareUrl(w));
   return lines.join("\n");
@@ -409,7 +410,7 @@ function saveFilters() {
 }
 function activeFilterCount(f = state.filters) {
   return (f.users.length ? 1 : 0) + (f.types.length ? 1 : 0) + ["country", "region", "grape", "acquisition", "priceMax"].filter((k) => f[k]).length +
-    (f.vintageFrom || f.vintageTo ? 1 : 0) + (f.minRating ? 1 : 0) + (f.buyAgain ? 1 : 0) + (f.inStock ? 1 : 0);
+    (f.vintageFrom || f.vintageTo ? 1 : 0) + (f.minRating ? 1 : 0) + (f.buyAgain ? 1 : 0) + (f.inStock ? 1 : 0) + (f.privateOnly ? 1 : 0);
 }
 function searchText(w) {
   return [w.producer, w.name, w.vintage, w.country, w.region, w.appellation, w.classification, w.source, w.description, ...(w.grapes || []),
@@ -431,6 +432,7 @@ function applyFilters(wines, f) {
     if (f.priceMax && !(w.price != null && w.price <= Number(String(f.priceMax).replace(",", ".")))) return false;
     if (f.buyAgain && !w.notes.some((n) => n.buy_again === 1)) return false;
     if (f.inStock && !(w.stock > 0)) return false;
+    if (f.privateOnly && !(w.is_private === 1 || w.notes.some((n) => n.is_private === 1))) return false;
     if (q && !q.split(/\s+/).every((part) => norm(searchText(w)).includes(part))) return false;
     return true;
   });
@@ -470,7 +472,7 @@ function wineCard(w) {
   return `<a class="card winecard" href="#/wijn/${esc(w.id)}">
     ${w.thumb_url ? `<img class="thumb" loading="lazy" src="${esc(photoSrc(w.thumb_url))}" alt="">` : `<div class="thumb placeholder">${icons.bottle}</div>`}
     <div class="info">
-      <div class="title"><span class="typedot t-${esc(w.wine_type || "none")}" title="${esc(w.wine_type || "")}"></span>${esc(wineTitle(w))}</div>
+      <div class="title"><span class="typedot t-${esc(w.wine_type || "none")}" title="${esc(w.wine_type || "")}"></span>${w.is_private === 1 ? '<span title="Privé" aria-label="Privé">🔒 </span>' : ""}${esc(wineTitle(w))}</div>
       ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
       ${w.grapes?.length ? `<div class="sub">${esc(w.grapes.join(", "))}</div>` : ""}
       <div class="bottom">
@@ -533,6 +535,7 @@ function filterChipsData() {
   if (f.priceMax) chips.push(["priceMax", `≤ € ${f.priceMax}`]);
   if (f.buyAgain) chips.push(["buyAgain", "Nog eens kopen"]);
   if (f.inStock) chips.push(["inStock", "Op voorraad"]);
+  if (f.privateOnly) chips.push(["privateOnly", "🔒 Privé"]);
   return chips;
 }
 function clearFilter(key) {
@@ -615,6 +618,7 @@ function openFilterSheet() {
       <label class="field"><span class="label">Maximale prijs (€)</span><input type="text" inputmode="decimal" data-f="priceMax" value="${esc(f.priceMax)}" placeholder="bv. 20"></label>
       <label class="check"><input type="checkbox" data-f="buyAgain" ${f.buyAgain ? "checked" : ""}> Alleen wijnen die iemand nog eens wil kopen</label>
       <label class="check"><input type="checkbox" data-f="inStock" ${f.inStock ? "checked" : ""}> Alleen wijnen op voorraad</label>
+      <label class="check"><input type="checkbox" data-f="privateOnly" ${f.privateOnly ? "checked" : ""}> Alleen mijn privé-wijnen en -notities</label>
     </div>
     <div class="sheet-foot"><button class="btn primary" id="fdone"></button></div>
   </div></div>`;
@@ -868,7 +872,19 @@ const colorHex = (name) => {
 };
 
 /** Proefnotitie volgens het proefformulier: Kleur, Geur, Smaak, Oordeel, plus persoonlijke velden. */
-function noteFields(n = {}, wineType = "") {
+/**
+ * privacy: "wine" = eigen fles zonder notities van anderen (privé geldt voor fles én notitie),
+ *          "note" = alleen deze notitie.
+ */
+function privacyField(n, privacy) {
+  const label = privacy === "wine" ? "🔒 Alleen voor mij: deze fles en notitie zijn niet zichtbaar voor anderen" : "🔒 Alleen voor mij: deze notitie is niet zichtbaar voor anderen";
+  return `<div class="privacy-box">
+    <label class="check"><input type="checkbox" name="is_private" ${n.is_private === 1 ? "checked" : ""}> <span>${label}</span></label>
+    <p class="small muted" style="margin:6px 0 0">Standaard is je proefnotitie zichtbaar voor alle gebruikers. Privé-notities staan ook nooit op een openbare deelpagina.</p>
+  </div>`;
+}
+
+function noteFields(n = {}, wineType = "", privacy = "note") {
   const sectionHtml = (sec) => `
     <section class="tsec" id="sec-${sec.key}">
       <h3 class="tsec-head"><span aria-hidden="true">${sec.icon}</span> ${sec.label}</h3>
@@ -884,6 +900,7 @@ function noteFields(n = {}, wineType = "") {
     </section>`;
   return `<div class="stack">
     <nav class="tnav" aria-label="Onderdelen">${TASTING.map((s2) => `<button type="button" data-jump="sec-${s2.key}">${s2.icon} ${s2.label}</button>`).join("")}</nav>
+    ${privacyField(n, privacy)}
     ${field("Geproefd op", `<input type="date" name="tasted_on" value="${esc(n.tasted_on ?? today())}">`)}
     ${TASTING.map(sectionHtml).join("")}
     <section class="tsec">
@@ -1095,7 +1112,7 @@ function noteHtml(n) {
   }).join("");
   const extra = [["Past bij", n.food_pairing], ["Gelegenheid", n.occasion]].filter(([, v]) => v);
   return `<div class="card note">
-    <div class="note-head">${avatar(n.user_id)}<div class="who"><b>${esc(userName(n.user_id))}</b><div class="small muted">${n.tasted_on ? `Geproefd ${fmtDate(n.tasted_on)}` : ""}</div></div>${starsHtml(n.rating)}</div>
+    <div class="note-head">${avatar(n.user_id)}<div class="who"><b>${esc(userName(n.user_id))}</b>${n.is_private === 1 ? ' <span class="lock-badge">🔒 privé</span>' : ""}<div class="small muted">${n.tasted_on ? `Geproefd ${fmtDate(n.tasted_on)}` : ""}</div></div>${starsHtml(n.rating)}</div>
     ${sections}
     ${extra.map(([k, v]) => `<p><b>${k}:</b> ${esc(v)}</p>`).join("")}
     ${n.text ? `<p>${esc(n.text)}</p>` : ""}
@@ -1136,10 +1153,15 @@ function drawDetail(w) {
   const isOwner = w.created_by === me;
   const avg = avgRating(w);
   const isNew = state.justAdded === w.id;
+  const privateWine = w.is_private === 1;
+  const sharedNotes = w.notes.filter((n) => n.is_private !== 1).length;
+  const shareBlock = privateWine
+    ? '<div class="notice">🔒 <b>Privé fles</b>: alleen jij ziet deze fles en je notitie. Delen is uitgeschakeld. Zet je notitie op gedeeld om de fles met de anderen te delen.</div>'
+    : `${shareButtons(w)}${mine?.is_private === 1 ? '<p class="small muted" style="margin:8px 0 0">🔒 Je eigen notitie is privé en staat niet op de deelpagina.</p>' : ""}`;
   render(shell({
     title: wineTitle(w),
     back: "#/",
-    actions: `<button class="icon-btn" data-act="share" aria-label="Delen">${icons.share}</button>`,
+    actions: privateWine ? "" : `<button class="icon-btn" data-act="share" aria-label="Delen">${icons.share}</button>`,
     body: `
     ${w.photo_url
       ? `<div class="hero ${w.back_photo_url ? "gallery" : ""}">
@@ -1147,16 +1169,17 @@ function drawDetail(w) {
           ${w.back_photo_url ? `<img data-zoom src="${esc(photoSrc(w.back_photo_url))}" alt="Achteretiket">` : ""}
         </div>${w.back_photo_url ? '<div class="gallery-hint small muted">Voorkant · Achterkant — veeg opzij</div>' : ""}`
       : `<div class="hero noimg">${icons.bottle}</div>`}
-    ${isNew ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen!</b> Deel deze wijn meteen:</div>` : ""}
+    ${isNew && !privateWine ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen!</b> Deel deze wijn meteen:</div>` : ""}
+    ${isNew && privateWine ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen</b> als privé fles.</div>` : ""}
     <div class="wine-head">
       <h1>${esc(wineTitleFull(w))}</h1>
       <div class="sub">${esc([w.wine_type, originLine(w)].filter(Boolean).join(" · "))}</div>
       ${avg != null ? `<div style="margin-top:8px">${starsHtml(avg, { size: 20 })} <span class="small muted">(${w.notes.filter((n) => n.rating != null).length}×)</span></div>` : ""}
     </div>
-    <div style="margin-top:14px">${shareButtons(w)}</div>
+    <div style="margin-top:14px">${shareBlock}</div>
     <a class="btn block ${mine ? "" : "primary"}" style="margin-top:14px" href="#/wijn/${esc(w.id)}/notitie">${icons.edit} ${mine ? "Mijn proefnotitie bewerken" : "Mijn proefnotitie toevoegen"}</a>
 
-    <div class="section-title">Proefnotities (${w.notes.length})</div>
+    <div class="section-title">Proefnotities (${w.notes.length})${!privateWine && sharedNotes !== w.notes.length ? ` · ${sharedNotes} gedeeld` : ""}</div>
     ${w.notes.length ? `<div class="stack">${w.notes.map(noteHtml).join("")}</div>` : '<p class="muted">Nog geen proefnotities.</p>'}
 
     <div class="section-title">De wijn</div>
@@ -1384,7 +1407,7 @@ function renderAdd() {
       title: "Proefnotitie", nav: false, actions: cancel,
       body: `${steps}<p class="muted" style="margin-top:0">${esc(wineTitleFull(d.wine))}</p>
       <form id="noteform">
-        ${noteFields(d.note, d.wine.wine_type)}
+        ${noteFields(d.note, d.wine.wine_type, "wine")}
         <div class="section-title">Gekocht of gekregen</div>
         ${acquisitionFields(d.wine)}
         <div class="btn-row" style="margin-top:20px">
@@ -1518,7 +1541,7 @@ async function renderEditNote(id) {
   render(shell({
     title: mine ? "Notitie bewerken" : "Proefnotitie", back: `#/wijn/${id}`, nav: false,
     body: `<p class="muted" style="margin-top:0">${esc(wineTitleFull(w))}</p>
-    <form id="nf">${noteFields(mine || {}, w.wine_type)}
+    <form id="nf">${noteFields(mine || {}, w.wine_type, w.created_by === state.user.id && w.notes.every((x) => x.user_id === state.user.id) ? "wine" : "note")}
       <button class="btn primary block" style="margin-top:20px" type="submit">Opslaan</button>
       ${mine ? '<button class="btn danger block" style="margin-top:10px" type="button" id="delnote">Mijn notitie verwijderen</button>' : ""}
     </form>`,
@@ -1549,7 +1572,7 @@ function csvExport() {
   const wines = state.wines || [];
   const cols = ["Producent", "Naam", "Jaartal", "Type", "Land", "Regio", "Appellation", "Druiven", "Alcohol", "Herkomst", "Waar/van wie", "Prijs", "Per", "Datum", "Voorraad",
     "Proever", "Geproefd op", "Score", ...TASTING.flatMap((sec) => [...sec.fields.map((f) => `${sec.label}: ${f.label}`), `${sec.label}: toelichting`]),
-    "Past bij", "Gelegenheid", "Algemene indruk", "Nog eens kopen", "Toegevoegd door", "Link"];
+    "Past bij", "Gelegenheid", "Algemene indruk", "Nog eens kopen", "Privé", "Toegevoegd door", "Link"];
   const cell = (v) => {
     const s = v == null ? "" : String(v);
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -1563,7 +1586,7 @@ function csvExport() {
     for (const n of notes) {
       const tasting = TASTING.flatMap((sec) => [...sec.fields.map((f) => (f.kind === "aromas" ? (n?.[f.key] || []).join(", ") : n?.[f.key])), n?.[sec.note]]);
       rows.push([...base, n ? userName(n.user_id) : "", n?.tasted_on, n?.rating != null ? fmtRating(n.rating) : "", ...tasting,
-        n?.food_pairing, n?.occasion, n?.text, n?.buy_again == null ? "" : n.buy_again ? "ja" : "nee", ...tail]);
+        n?.food_pairing, n?.occasion, n?.text, n?.buy_again == null ? "" : n.buy_again ? "ja" : "nee", n?.is_private === 1 || w.is_private === 1 ? "ja" : "", ...tail]);
     }
   }
   const csv = "﻿" + [cols, ...rows].map((r) => r.map(cell).join(";")).join("\r\n");

@@ -20,7 +20,7 @@ const NOTE_FIELDS: Record<string, FieldKind> = {
   sweetness_level: "text", acidity_level: "text", palate_aromas: "list", alcohol_level: "text", tannin_level: "text",
   mouthfeel: "text", body_level: "text", flavor_intensity: "text", finish_level: "text", palate_note: "text",
   quality: "text", conclusion_note: "text",
-  food_pairing: "text", occasion: "text", text: "text", buy_again: "bool",
+  food_pairing: "text", occasion: "text", text: "text", buy_again: "bool", is_private: "bool",
 };
 const LONG_TEXT = ["text", "description", "color_note", "nose_note", "palate_note", "conclusion_note"];
 const NOTE_LISTS = ["nose_aromas", "palate_aromas"];
@@ -80,6 +80,7 @@ function clean(input: Record<string, unknown>, fields: Record<string, FieldKind>
     if (typeof out[f] === "number" && ((out[f] as number) < 1 || (out[f] as number) > 5)) out[f] = null;
   }
   if (typeof out.price === "number" && out.price < 0) out.price = null;
+  if ("is_private" in out) out.is_private = out.is_private ? 1 : 0;
   return out;
 }
 
@@ -115,10 +116,11 @@ function publicNote(row: Record<string, unknown>) {
   return n;
 }
 
-export async function listWines(env: Env) {
+/** Alleen wat `viewer` mag zien: gedeelde wijnen/notities plus de eigen privé-items. */
+export async function listWines(env: Env, viewer: string) {
   const [wines, notes] = await env.DB.batch([
-    env.DB.prepare("SELECT * FROM wines ORDER BY created_at DESC"),
-    env.DB.prepare("SELECT * FROM notes ORDER BY created_at ASC"),
+    env.DB.prepare("SELECT * FROM wines WHERE is_private = 0 OR created_by = ? ORDER BY created_at DESC").bind(viewer),
+    env.DB.prepare("SELECT * FROM notes WHERE is_private = 0 OR user_id = ? ORDER BY created_at ASC").bind(viewer),
   ]);
   const byWine = new Map<string, unknown[]>();
   for (const n of notes.results as Record<string, unknown>[]) {
@@ -132,10 +134,15 @@ export async function listWines(env: Env) {
   }));
 }
 
-export async function getWine(env: Env, id: string) {
-  const wine = await env.DB.prepare("SELECT * FROM wines WHERE id = ?").bind(id).first<Record<string, unknown>>();
+/** Eén wijn zoals `viewer` hem mag zien; viewer null = openbare deelpagina (alleen gedeelde wijn en notities). */
+export async function getWine(env: Env, id: string, viewer: string | null) {
+  const wine = await env.DB.prepare("SELECT * FROM wines WHERE id = ? AND (is_private = 0 OR created_by = ?)")
+    .bind(id, viewer ?? "")
+    .first<Record<string, unknown>>();
   if (!wine) return null;
-  const notes = await env.DB.prepare("SELECT * FROM notes WHERE wine_id = ? ORDER BY created_at ASC").bind(id).all();
+  const notes = await env.DB.prepare("SELECT * FROM notes WHERE wine_id = ? AND (is_private = 0 OR user_id = ?) ORDER BY created_at ASC")
+    .bind(id, viewer ?? "")
+    .all();
   return { ...publicWine(wine), notes: (notes.results as Record<string, unknown>[]).map(publicNote) };
 }
 
@@ -189,18 +196,19 @@ export async function createWine(env: Env, user: SessionUser, req: Request) {
   const thumbKey = await storePhoto(env, form.get("thumb"), "thumbs", id);
   const backKey = await storePhoto(env, form.get("back_photo"), "photos", id);
 
+  const note = payload.note ? clean(payload.note, NOTE_FIELDS) : null;
   const stmts = [];
   const w = insertSql("wines", {
-    ...wine, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey, back_photo_key: backKey,
+    ...wine, is_private: note?.is_private === 1 ? 1 : 0, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey, back_photo_key: backKey,
     ai_data: payload.ai ? JSON.stringify(payload.ai).slice(0, 20000) : null,
   });
   stmts.push(env.DB.prepare(w.sql).bind(...w.values));
-  if (payload.note) {
-    const n = insertSql("notes", { ...clean(payload.note, NOTE_FIELDS), id: crypto.randomUUID(), wine_id: id, user_id: user.id, created_at: now, updated_at: now });
+  if (note) {
+    const n = insertSql("notes", { ...note, id: crypto.randomUUID(), wine_id: id, user_id: user.id, created_at: now, updated_at: now });
     stmts.push(env.DB.prepare(n.sql).bind(...n.values));
   }
   await env.DB.batch(stmts);
-  return getWine(env, id);
+  return getWine(env, id, user.id);
 }
 
 async function requireOwnWine(env: Env, user: SessionUser, id: string) {
@@ -219,7 +227,7 @@ export async function updateWine(env: Env, user: SessionUser, id: string, body: 
     const u = updateSql("wines", { ...data, updated_at: Date.now() }, id);
     await env.DB.prepare(u.sql).bind(...u.values).run();
   }
-  return getWine(env, id);
+  return getWine(env, id, user.id);
 }
 
 /** Voorkant (`photo` + `thumb`) en/of achterkant (`back_photo`) vervangen; `remove_back=1` verwijdert de achterkant. */
@@ -249,7 +257,7 @@ export async function replacePhoto(env: Env, user: SessionUser, id: string, req:
   values.push(Date.now(), id);
   await env.DB.prepare(`UPDATE wines SET ${sets.join(", ")} WHERE id = ?`).bind(...values).run();
   if (old.length) await env.PHOTOS.delete(old);
-  return getWine(env, id);
+  return getWine(env, id, user.id);
 }
 
 export async function deleteWine(env: Env, user: SessionUser, id: string) {
@@ -264,8 +272,10 @@ export async function deleteWine(env: Env, user: SessionUser, id: string) {
 
 /** Eigen proefnotitie aanmaken of bijwerken (één per gebruiker per wijn). */
 export async function upsertNote(env: Env, user: SessionUser, wineId: string, body: Record<string, unknown>) {
-  const exists = await env.DB.prepare("SELECT id FROM wines WHERE id = ?").bind(wineId).first();
-  if (!exists) throw new HttpError(404, "Wijn niet gevonden");
+  const wine = await env.DB.prepare("SELECT id, created_by, is_private FROM wines WHERE id = ? AND (is_private = 0 OR created_by = ?)")
+    .bind(wineId, user.id)
+    .first<{ id: string; created_by: string; is_private: number }>();
+  if (!wine) throw new HttpError(404, "Wijn niet gevonden");
   const data = clean(body, NOTE_FIELDS);
   const now = Date.now();
   const current = await env.DB.prepare("SELECT id FROM notes WHERE wine_id = ? AND user_id = ?")
@@ -278,10 +288,17 @@ export async function upsertNote(env: Env, user: SessionUser, wineId: string, bo
     const n = insertSql("notes", { ...data, id: crypto.randomUUID(), wine_id: wineId, user_id: user.id, created_at: now, updated_at: now });
     await env.DB.prepare(n.sql).bind(...n.values).run();
   }
-  return getWine(env, wineId);
+  // Is dit de fles van de maker en heeft niemand anders er een notitie bij? Dan volgt de fles de privacy van de notitie.
+  if (wine.created_by === user.id && "is_private" in data) {
+    const others = await env.DB.prepare("SELECT COUNT(*) AS c FROM notes WHERE wine_id = ? AND user_id <> ?").bind(wineId, user.id).first<{ c: number }>();
+    if (!others?.c) {
+      await env.DB.prepare("UPDATE wines SET is_private = ?, updated_at = ? WHERE id = ?").bind(data.is_private, now, wineId).run();
+    }
+  }
+  return getWine(env, wineId, user.id);
 }
 
 export async function deleteNote(env: Env, user: SessionUser, wineId: string) {
   await env.DB.prepare("DELETE FROM notes WHERE wine_id = ? AND user_id = ?").bind(wineId, user.id).run();
-  return getWine(env, wineId);
+  return getWine(env, wineId, user.id);
 }

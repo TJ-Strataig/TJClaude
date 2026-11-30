@@ -334,3 +334,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .picker .sheet-backdrop { z-index: 0; }
 .picker-sheet { z-index: 1; }
 .picker .search { display: block; position: relative; flex: none; }
+
+/* Privé */
+.privacy-box { border: 1px dashed var(--line); border-radius: var(--radius); padding: 12px; background: var(--card); }
+.privacy-box .check { align-items: flex-start; font-weight: 600; }
+.privacy-box .check input { margin-top: 2px; flex: none; }
+.lock-badge { font-size: .72rem; font-weight: 700; background: var(--soft); color: var(--muted); border-radius: 99px; padding: 1px 8px; margin-left: 4px; vertical-align: 1px; }
