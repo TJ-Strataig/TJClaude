@@ -33,6 +33,25 @@ Een mobiele webapp voor Angela, Dorien en Tije om wijnproefnotities bij te houde
   - **WhatsApp** opent WhatsApp met tekst en een link naar een openbare alleen-lezen pagina van die ene wijn. WhatsApp toont daarbij de foto als preview.
   - Het totaaloverzicht blijft achter de pincode.
 - **Overig:** exporteren naar CSV (Excel), pincode wijzigen, donkere modus, en op het beginscherm te zetten als app.
+- **Wijnkelder (alleen Angela en Tije):** zie *Koppeling met de wijnkelder* hieronder. Proef een fles uit jullie wijnkelder, met de gegevens en etiketfoto uit de kelder, en verplaats daarna de gedronken fles(sen) naar de historie van de wijnkelder.
+
+## Koppeling met de wijnkelder
+
+Proefnotities maak je voortaan hier, ook voor wijnen uit de wijnkelder van Angela en Tije (https://tj-strataig.github.io/wijnkelder/). De wijnkelder houdt alleen de voorraad bij.
+
+- **Alleen voor Angela en Tije.** De server staat het koppelen alleen toe voor de accounts in `CELLAR_USERS` (`angela,tije` in `worker/wrangler.toml`). Dorien ziet geen wijnkelderknoppen en krijgt op alle wijnkelderroutes een 403.
+- **Koppelen:** *Profiel → Koppel met wijnkelder*. Je logt in de wijnkelder in met je eigen passkey en geeft toestemming. Daarna kom je terug op `#/wijnkelder-koppeling`; dat werkt ook als de wijnkelder in een ander venster opende, zoals Safari buiten de app op het beginscherm. De server controleert dat de voornaam van het wijnkelderaccount gelijk is aan die van jouw account, en dat een wijnkelderaccount aan maar één Wijnnotities-account hangt. De toegangssleutel staat versleuteld (AES-GCM, afgeleid van `SESSION_SECRET`) in D1 en komt nooit in de browser.
+- **Fles uit de wijnkelder:** *+ → Fles uit de wijnkelder*. Je ziet de wijnen met voorraad. Kies er een: de gegevens (wijnhuis, naam, jaargang, type, herkomst, druiven, alcohol, inhoud, drinkvenster, beschrijving) en de etiketfoto komen mee, zonder aankoopprijs of kelderlocatie. Heeft de ander die wijn net toegevoegd en heb jij er nog geen notitie bij, dan schrijf je je notitie bij dezelfde fles. Anders komt er een nieuwe fles bij. Een link vanuit de historie van de wijnkelder (`#/wijnkelder/<id>`) werkt hetzelfde.
+- **Naar de historie:** na het opslaan van je notitie vraagt de app of de fles naar de historie in de wijnkelder moet. Je kiest welke fles(sen); bij meerdere flessen zie je per fles de plek en aankoopdatum. Kies je *Nee*, dan kan het later via de knop op de wijnpagina.
+- **Oude proefnotities overzetten:** *Profiel → Proefnotities uit de wijnkelder overzetten*. Je eigen notities uit de wijnkelder komen mee, met de etiketfoto. Scores worden omgerekend naar sterren zoals de wijnkelder ze toonde: score / 20, afgerond op halve sterren, minimaal 0,5. Dus 90 = 4,5, 86 = 4,5 en 80 = 4. Kleur, neus, smaak en afdronk, notities, gelegenheid, gerecht en "opnieuw kopen" gaan naar de overeenkomende velden. Per fles heeft iedereen één notitie; heb je dezelfde kelderwijn vaker geproefd, dan komt elke notitie bij een eigen fles. Opnieuw overzetten slaat al overgezette notities over. Overgezette notities zijn gedeeld, zoals elke notitie die niet op *Alleen voor mij* staat. Etiketfoto's in HEIC-formaat kunnen niet worden overgenomen; dat meldt de app.
+- **Ontkoppelen** in Profiel trekt ook de sleutel in de wijnkelder in. Intrekken kan ook in de wijnkelder (*Instellingen → Gekoppelde apps*); Wijnnotities merkt dat bij de volgende aanroep.
+- **Instellingen** in `worker/wrangler.toml`:
+  - `CELLAR_USERS`: wie mag koppelen;
+  - `CELLAR_API_URL`: adres van de wijnkelder-API;
+  - `CELLAR_APP_URL`: adres van de wijnkelder-webapp.
+  
+  Het terugkeeradres is `<APP_URL-origin>/#/wijnkelder-koppeling` en moet exact gelijk zijn aan `WIJNNOTITIES_REDIRECT` in de wijnkelder. De vlag `global_fetch_strictly_public` zorgt dat de Worker de wijnkelder-API via het openbare internet aanroept; zonder die vlag kan Cloudflare een aanroep tussen Workers van hetzelfde account weigeren.
+- **Migratie** `0006_wijnkelder.sql` wordt bij de uitrol automatisch uitgevoerd.
 
 ## Hoe het in elkaar zit
 

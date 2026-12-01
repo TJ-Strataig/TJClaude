@@ -1,4 +1,5 @@
 import { recognizeWine } from "./ai";
+import { cellarBottles, cellarStatus, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, unlink } from "./cellar";
 import { authenticate, changePin, clientKey, failedLoginsToday, login, logoutAll, releaseDailySlot, takeDailySlot, validPin } from "./auth";
 import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
@@ -51,6 +52,11 @@ async function handle(req: Request, env: Env): Promise<Response> {
     const body = await readJson<{ user?: string; pin?: string }>(req);
     if (!body.user || !validPin(body.pin)) throw new HttpError(400, "Kies een gebruiker en vul 4 cijfers in");
     return json(await login(env, String(body.user).toLowerCase(), body.pin, ip));
+  }
+
+  // Terugkomst uit de wijnkelder na toestemming; de eenmalige, geheime state bepaalt de gebruiker (zie cellar.ts).
+  if (method === "POST" && path === "/api/cellar/link/finish") {
+    return json(await finishLink(env, await readJson(req)));
   }
 
   // ---- Ingelogd ----
@@ -116,6 +122,22 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
   if (method === "POST" && (m = path.match(/^\/api\/wines\/([\w-]+)\/photo$/))) {
     return json(await replacePhoto(env, user, m[1], req));
+  }
+
+  // ---- Wijnkelder (alleen voor gebruikers in CELLAR_USERS) ----
+  if (method === "GET" && path === "/api/cellar") return json(await cellarStatus(env, user));
+  if (path === "/api/cellar/link") {
+    if (method === "POST") return json(await startLink(env, user));
+    if (method === "DELETE") return json(await unlink(env, user));
+  }
+  if (method === "GET" && path === "/api/cellar/wines") return json(await listCellarWines(env, user));
+  if (method === "POST" && path === "/api/cellar/import") return json(await importCellarTastings(env, user));
+  if ((m = path.match(/^\/api\/cellar\/wines\/([\w-]+)(?:\/(select|bottles|consume))?$/))) {
+    const [, cellarId, action] = m;
+    if (method === "GET" && !action) return json(await getCellarWine(env, user, cellarId));
+    if (method === "POST" && action === "select") return json(await selectCellarWine(env, user, cellarId));
+    if (method === "GET" && action === "bottles") return json(await cellarBottles(env, user, cellarId));
+    if (method === "POST" && action === "consume") return json(await consumeCellarBottles(env, user, cellarId, await readJson(req)));
   }
 
   if ((m = path.match(/^\/api\/wines\/([\w-]+)\/note$/))) {

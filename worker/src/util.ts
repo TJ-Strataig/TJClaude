@@ -9,6 +9,9 @@ export interface Env {
   SESSION_SECRET?: string;
   INITIAL_PINS?: string;
   AI_DAILY_LIMIT?: string;
+  CELLAR_USERS?: string;
+  CELLAR_API_URL?: string;
+  CELLAR_APP_URL?: string;
 }
 
 export class HttpError extends Error {
