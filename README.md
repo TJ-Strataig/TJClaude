@@ -164,6 +164,7 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
   - Wie al ingelogd is, merkt niets van een blokkade.
   - Onder **Profiel** zie je hoeveel mislukte inlogpogingen er vandaag op jouw account zijn gedaan.
   - **E-mail bij een blokkade:** zodra een account de 5e foute pincode van de dag krijgt, gaat er één e-mail naar `ALERT_EMAIL`, met het account, het tijdstip, het aantal netwerken met foute pogingen en wat je kunt doen. Verstuurd via Resend, vanaf `onboarding@resend.dev`. Zonder `RESEND_API_KEY` of `ALERT_EMAIL` wordt er niets verstuurd; de uitrol waarschuwt dan.
+- **CSV-export:** tekst die met `=`, `+`, `-` of `@` begint, krijgt een apostrof ervoor. Zo voert Excel (of Numbers, Google Sheets) iets als `=HYPERLINK(...)` uit een notitie nooit als formule uit.
 - **Invoer:** datums (proefdatum, aankoopdatum) worden op de server alleen als echte datum `JJJJ-MM-DD` geaccepteerd, en de app en de deelpagina escapen alle tekst voordat die in de pagina komt.
 - **Security-headers:**
   - De app heeft een strikte Content-Security-Policy (alleen eigen scripts en verbindingen), `nosniff` en een verbod op inbedden in een frame (`web/_headers`).

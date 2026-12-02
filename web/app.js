@@ -1839,8 +1839,11 @@ function csvExport() {
     "Proever", "Geproefd op", "Score", ...TASTING.flatMap((sec) => [...sec.fields.map((f) => `${sec.label}: ${f.label}`), `${sec.label}: toelichting`]),
     "Past bij", "Gelegenheid", "Algemene indruk", "Nog eens kopen", "Privé", "Toegevoegd door", "Link"];
   const cell = (v) => {
-    const s = v == null ? "" : String(v);
-    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    let s = v == null ? "" : String(v);
+    // Tegen formule-injectie (Excel, Numbers, Google Sheets): tekst die met =, +, -, @, tab of CR begint wordt als
+    // tekst gemarkeerd met een apostrof, zodat bijv. "=HYPERLINK(...)" uit een notitie nooit als formule wordt uitgevoerd.
+    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[";\n\r\t']/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const rows = [];
   for (const w of wines) {
