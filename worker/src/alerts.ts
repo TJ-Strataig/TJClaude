@@ -5,6 +5,7 @@
  * van het eigen Resend-account; daarom gaat de melding naar één vast adres (ALERT_EMAIL).
  * Geheimen (niet in de code): RESEND_API_KEY en ALERT_EMAIL. Ontbreekt er een, dan wordt er niets verstuurd.
  */
+import { unblockTime } from "./auth";
 import { Env } from "./util";
 
 const RESEND_URL = "https://api.resend.com/emails";
@@ -38,7 +39,7 @@ export function blockedMail(user: { id: string; name: string }, now: number, net
       "",
       "Wat betekent dit?",
       "- Met dit account kan vandaag niet meer worden ingelogd op een nieuw apparaat. Apparaten waarop al is ingelogd blijven werken.",
-      "- De blokkade vervalt om 01:00 (wintertijd) of 02:00 (zomertijd).",
+      `- De blokkade vervalt ${unblockTime(now)}.`,
       `- Was dit niet ${user.name} zelf? Wijzig dan de pincode (Profiel → Pincode wijzigen) zodra het weer kan, of kies "Uitloggen op alle apparaten".`,
       `- Eerder vrijgeven kan in het Cloudflare-dashboard (D1 → wijnapp → Console): DELETE FROM daily_counters WHERE kind = 'login' AND user_id = '${user.id}';`,
       "",
