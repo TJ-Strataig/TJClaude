@@ -3,7 +3,7 @@ import { Env, HttpError, b64urlDecode, b64urlEncode, utcDay } from "./util";
 const SESSION_DAYS = 180;
 const PBKDF2_ITERATIONS = 100_000; // maximum dat Cloudflare Workers toestaat
 const ATTEMPTS_PER_CYCLE = 5; // na elke 5 foute pogingen (per gebruiker + IP) volgt een blokkade
-const DAILY_FAILED_LIMIT = 50; // maximaal aantal foute pogingen per gebruiker per dag (alle IP's samen)
+const DAILY_FAILED_LIMIT = 5; // maximaal aantal foute pogingen per gebruiker per dag (UTC), alle IP's en apparaten samen
 const enc = new TextEncoder();
 
 export interface UserRow {

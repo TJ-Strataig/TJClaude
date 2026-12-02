@@ -11,7 +11,7 @@
  */
 import { SessionUser } from "./auth";
 import { Env, HttpError, b64urlDecode, b64urlEncode, randomId } from "./util";
-import { NOTE_FIELDS, WINE_FIELDS, clean, getWine, insertSql, storePhotoBytes } from "./wines";
+import { NOTE_FIELDS, WINE_FIELDS, clean, getWine, insertSql, isIsoDate, storePhotoBytes } from "./wines";
 
 const CLIENT = "wijnnotities";
 const REQUEST_TTL_MS = 10 * 60 * 1000;
@@ -368,7 +368,7 @@ export function noteFromCellar(t: CellarTasting) {
   const palate = [t.palate, t.finish ? `Afdronk: ${t.finish}` : null].filter((x) => x && String(x).trim()).join("\n");
   return clean(
     {
-      tasted_on: t.tasted_at ? t.tasted_at.slice(0, 10) : null,
+      tasted_on: t.tasted_at && isIsoDate(t.tasted_at.slice(0, 10)) ? t.tasted_at.slice(0, 10) : null,
       rating: convertRating(t.rating),
       color_note: t.appearance,
       nose_note: t.nose,
@@ -405,7 +405,7 @@ export async function importCellarTastings(env: Env, user: SessionUser) {
     if (imported >= NOTE_BUDGET) break;
     const c = wineById.get(t.wine_id);
     if (!c) { missingWine++; continue; }
-    const tastedOn = t.tasted_at ? t.tasted_at.slice(0, 10) : null;
+    const tastedOn = t.tasted_at && isIsoDate(t.tasted_at.slice(0, 10)) ? t.tasted_at.slice(0, 10) : null;
     // Liefst de fles waar de ander dezelfde dag een notitie bij schreef; anders een fles zonder notitie van jou.
     const target = await env.DB.prepare(
       `SELECT w.id FROM wines w WHERE w.cellar_wine_id = ?1 AND (w.is_private = 0 OR w.created_by = ?2)
