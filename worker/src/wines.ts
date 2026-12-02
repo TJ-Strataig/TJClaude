@@ -3,18 +3,18 @@ import { TASTING_ENUMS } from "./tasting";
 import { SessionUser } from "./auth";
 import { Env, HttpError, randomId } from "./util";
 
-type FieldKind = "text" | "int" | "num" | "list" | "bool";
+type FieldKind = "text" | "int" | "num" | "list" | "bool" | "date";
 
 export const WINE_FIELDS: Record<string, FieldKind> = {
   producer: "text", name: "text", vintage: "int", wine_type: "text", country: "text", region: "text",
   appellation: "text", classification: "text", grapes: "list", alcohol: "num", bottle_ml: "int",
-  acquisition: "text", source: "text", price: "num", price_unit: "text", acquired_on: "text", stock: "int",
+  acquisition: "text", source: "text", price: "num", price_unit: "text", acquired_on: "date", stock: "int",
   drink_from: "int", drink_until: "int", description: "text",
 };
 
 // Proefnotitie volgens het proefformulier (zie tasting.ts) plus persoonlijke velden.
 export const NOTE_FIELDS: Record<string, FieldKind> = {
-  tasted_on: "text", rating: "num",
+  tasted_on: "date", rating: "num",
   clarity: "text", color_intensity: "text", color_hue: "text", color_note: "text",
   nose_condition: "text", nose_intensity: "text", nose_aromas: "list", oak: "text", development: "text", nose_note: "text",
   sweetness_level: "text", acidity_level: "text", palate_aromas: "list", alcohol_level: "text", tannin_level: "text",
@@ -28,6 +28,16 @@ const NOTE_LISTS = ["nose_aromas", "palate_aromas"];
 const ACQUISITIONS = ["gekocht", "gekregen", "restaurant", "proeverij", "anders"];
 const PRICE_UNITS = ["fles", "glas"];
 const SCALE_FIELDS = ["sweetness", "acidity", "tannin", "body", "finish_length"];
+
+/** Alleen een bestaande kalenderdatum als JJJJ-MM-DD (1900–2100); al het andere wordt geweigerd. */
+export function isIsoDate(v: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (y < 1900 || y > 2100) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
 
 export function clean(input: Record<string, unknown>, fields: Record<string, FieldKind>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -56,6 +66,13 @@ export function clean(input: Record<string, unknown>, fields: Record<string, Fie
         const arr = Array.isArray(v) ? v : String(v).split(",");
         const list = [...new Set(arr.map((s) => String(s).trim()).filter(Boolean).map((s) => s.slice(0, 60)))].slice(0, 30);
         out[key] = JSON.stringify(list);
+        break;
+      }
+      case "date": {
+        const d = String(v).trim();
+        if (!d) { out[key] = null; break; }
+        if (!isIsoDate(d)) throw new HttpError(400, `Ongeldige datum voor ${key}: gebruik JJJJ-MM-DD`);
+        out[key] = d;
         break;
       }
       case "bool":

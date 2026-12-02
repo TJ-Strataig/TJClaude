@@ -145,7 +145,7 @@ function noteHtml(n: Record<string, any>): string {
   }).join("");
   const extra = [["Past bij", n.food_pairing]].filter(([, v]) => v).map(([k, v]) => `<p><b>${k}:</b> ${escapeHtml(v)}</p>`).join("");
   const again = n.buy_again === 1 ? "<p>✓ Zou deze wijn nog eens kopen</p>" : n.buy_again === 0 ? "<p>✗ Zou deze wijn niet nog eens kopen</p>" : "";
-  return `<div class="note"><div class="who">${escapeHtml(USERS[n.user_id] ?? n.user_id)}${n.rating != null ? ` <span class="stars">${stars(n.rating)}</span>` : ""}${n.tasted_on ? ` <span class="when">· geproefd ${fmtDate(n.tasted_on)}</span>` : ""}</div>
+  return `<div class="note"><div class="who">${escapeHtml(USERS[n.user_id] ?? n.user_id)}${n.rating != null ? ` <span class="stars">${stars(n.rating)}</span>` : ""}${n.tasted_on ? ` <span class="when">· geproefd ${escapeHtml(fmtDate(n.tasted_on))}</span>` : ""}</div>
 ${sections}${extra}
 ${n.text ? `<p>${escapeHtml(n.text).replace(/\n/g, "<br>")}</p>` : ""}${again}</div>`;
 }

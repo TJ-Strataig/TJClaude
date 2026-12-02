@@ -4,7 +4,7 @@ Een mobiele webapp voor Angela, Dorien en Tije om wijnproefnotities bij te houde
 
 **Wat kan de app?**
 
-- **Inloggen:** drie accounts, elk met een eigen pincode van 4 cijfers. Na 5 foute pogingen wordt het account een tijd geblokkeerd, en die blokkade wordt telkens langer.
+- **Inloggen:** drie accounts, elk met een eigen pincode van 4 cijfers. Na 5 foute pogingen per dag kan het account die dag niet meer inloggen op een nieuw apparaat.
 - **Wijn toevoegen in drie stappen:**
   1. Foto van de voorkant maken of kiezen, en optioneel ook van het achteretiket.
   2. De AI (Claude) herkent de wijn op basis van één of beide foto's, en jij controleert het resultaat en keurt het goed.
@@ -113,6 +113,8 @@ Maak op **https://platform.claude.com/settings/keys** een API-sleutel aan (begin
 | `CLOUDFLARE_ACCOUNT_ID` | je Cloudflare Account ID |
 | `ANTHROPIC_API_KEY` | de Claude API-sleutel (begint met `sk-ant-`) |
 | `INITIAL_PINS` | startpincodes, bv. `angela:4821,dorien:1937,tije:6054` |
+| `RESEND_API_KEY` | (optioneel) API-sleutel van [Resend](https://resend.com) voor de e-mail bij een geblokkeerd account (begint met `re_`) |
+| `ALERT_EMAIL` | (optioneel) ontvanger van die e-mail; zonder eigen domein bij Resend moet dit het e-mailadres van je Resend-account zijn |
 
 **Settings → Secrets and variables → Actions → *Variables***:
 
@@ -139,11 +141,13 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 - **Eerste keer inloggen:** iedereen logt in met de startpincode uit `INITIAL_PINS` en moet daarna direct een eigen pincode kiezen. Daarvoor werkt de app niet.
 - **Zwakke pincodes:** 4× hetzelfde cijfer (1111), een reeks (1234, 4321) en een herhaald paar (1212) worden geweigerd.
 - **Pincode wijzigen:** kan altijd onder **Profiel**. Daarbij word je op je andere apparaten uitgelogd.
+- **Vandaag 5× fout en geblokkeerd?** Log in op een apparaat waar je al bent ingelogd, of wacht tot de volgende dag (01:00 of 02:00 Nederlandse tijd). Vrijgeven kan ook in het Cloudflare-dashboard (D1 → `wijnapp` → Console): `DELETE FROM daily_counters WHERE kind = 'login' AND user_id = 'tije';`
 - **Telefoon kwijt?** Gebruik **Profiel → Uitloggen op alle apparaten**, of wijzig je pincode.
 - **Pincode vergeten?** Voer in het Cloudflare-dashboard (D1 → `wijnapp` → Console) uit:
   ```sql
   UPDATE users SET pin_hash = NULL, pin_salt = NULL, pin_is_initial = 1 WHERE id = 'dorien';
   DELETE FROM login_attempts WHERE user_id = 'dorien';
+  DELETE FROM daily_counters WHERE kind = 'login' AND user_id = 'dorien';
   ```
   Daarna geldt weer de startpincode uit `INITIAL_PINS`, en die moet dan opnieuw worden gewijzigd.
 
@@ -156,9 +160,11 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 - **Bescherming tegen raden:**
   - Elke poging wordt vóór de controle in één databasestap geteld. Ook veel pogingen tegelijk komen zo niet langs de blokkade.
   - Per gebruiker + IP-adres (IPv6 per /64) volgt na elke 5 foute pogingen een blokkade die steeds langer wordt: 5 min, 10 min, 20 min … tot 24 uur.
-  - Per gebruiker geldt bovendien een plafond van 50 foute pogingen per dag, over alle IP-adressen samen.
+  - Per gebruiker geldt bovendien een plafond van **5 foute pogingen per dag** (UTC-dag, dus tot 01:00 of 02:00 Nederlandse tijd), over alle IP-adressen en apparaten samen. Daarna kan dat account die dag niet meer inloggen op een nieuw apparaat; wie al ingelogd is, merkt niets.
   - Wie al ingelogd is, merkt niets van een blokkade.
   - Onder **Profiel** zie je hoeveel mislukte inlogpogingen er vandaag op jouw account zijn gedaan.
+  - **E-mail bij een blokkade:** zodra een account de 5e foute pincode van de dag krijgt, gaat er één e-mail naar `ALERT_EMAIL`, met het account, het tijdstip, het aantal netwerken met foute pogingen en wat je kunt doen. Verstuurd via Resend, vanaf `onboarding@resend.dev`. Zonder `RESEND_API_KEY` of `ALERT_EMAIL` wordt er niets verstuurd; de uitrol waarschuwt dan.
+- **Invoer:** datums (proefdatum, aankoopdatum) worden op de server alleen als echte datum `JJJJ-MM-DD` geaccepteerd, en de app en de deelpagina escapen alle tekst voordat die in de pagina komt.
 - **Security-headers:**
   - De app heeft een strikte Content-Security-Policy (alleen eigen scripts en verbindingen), `nosniff` en een verbod op inbedden in een frame (`web/_headers`).
   - De API, de deelpagina's en de foto's hebben eigen strikte headers.

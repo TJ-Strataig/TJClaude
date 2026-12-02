@@ -1098,10 +1098,10 @@ function factsHtml(w) {
   return rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>` : '<p class="muted">Geen gegevens.</p>';
 }
 function acquisitionHtml(w) {
-  const rows = [["Toegevoegd door", `${esc(userName(w.created_by))}, ${fmtDate(w.created_at)}`]];
-  if (w.acquisition) rows.push([ACQ[w.acquisition] || w.acquisition, esc(w.source || "—")]);
+  const rows = [["Toegevoegd door", `${esc(userName(w.created_by))}, ${esc(fmtDate(w.created_at))}`]];
+  if (w.acquisition) rows.push([esc(ACQ[w.acquisition] || w.acquisition), esc(w.source || "—")]);
   if (w.price != null) rows.push(["Prijs", `${fmtPrice(w.price)} per ${esc(w.price_unit || "fles")}`]);
-  if (w.acquired_on) rows.push(["Datum", fmtDate(w.acquired_on)]);
+  if (w.acquired_on) rows.push(["Datum", esc(fmtDate(w.acquired_on))]);
   if (w.stock != null) rows.push(["Op voorraad", `${w.stock} ${w.stock === 1 ? "fles" : "flessen"}`]);
   return `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
 }
@@ -1122,7 +1122,7 @@ function noteHtml(n) {
   }).join("");
   const extra = [["Past bij", n.food_pairing], ["Gelegenheid", n.occasion]].filter(([, v]) => v);
   return `<div class="card note">
-    <div class="note-head">${avatar(n.user_id)}<div class="who"><b>${esc(userName(n.user_id))}</b>${n.is_private === 1 ? ' <span class="lock-badge">🔒 privé</span>' : ""}<div class="small muted">${n.tasted_on ? `Geproefd ${fmtDate(n.tasted_on)}` : ""}</div></div>${starsHtml(n.rating)}</div>
+    <div class="note-head">${avatar(n.user_id)}<div class="who"><b>${esc(userName(n.user_id))}</b>${n.is_private === 1 ? ' <span class="lock-badge">🔒 privé</span>' : ""}<div class="small muted">${n.tasted_on ? `Geproefd ${esc(fmtDate(n.tasted_on))}` : ""}</div></div>${starsHtml(n.rating)}</div>
     ${sections}
     ${extra.map(([k, v]) => `<p><b>${k}:</b> ${esc(v)}</p>`).join("")}
     ${n.text ? `<p>${esc(n.text)}</p>` : ""}
