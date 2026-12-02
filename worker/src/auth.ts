@@ -2,7 +2,6 @@ import { Env, HttpError, b64urlDecode, b64urlEncode, utcDay } from "./util";
 
 const SESSION_DAYS = 180;
 const PBKDF2_ITERATIONS = 100_000; // maximum dat Cloudflare Workers toestaat
-const ATTEMPTS_PER_CYCLE = 5; // na elke 5 foute pogingen (per gebruiker + IP) volgt een blokkade
 const DAILY_FAILED_LIMIT = 5; // maximaal aantal foute pogingen per gebruiker per dag (UTC), alle IP's en apparaten samen
 const enc = new TextEncoder();
 
@@ -113,6 +112,16 @@ export async function failedLoginsToday(env: Env, userId: string): Promise<numbe
  * (per gebruiker + IP). De 5e, 10e, … poging zet direct een blokkade (5 min, 10, 20 … max 24 uur),
  * zodat ook veel gelijktijdige pogingen niet langs de blokkade komen.
  */
+/** Wanneer de dagblokkade vervalt: begin van de volgende UTC-dag, in Nederlandse tijd ("morgen 01:00"). */
+export function unblockTime(now = Date.now()): string {
+  const d = new Date(now);
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+  const time = new Date(next).toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" });
+  const nlToday = d.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" });
+  const nlNext = new Date(next).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" });
+  return `${nlNext === nlToday ? "vannacht" : "morgen"} ${time} (Nederlandse tijd)`;
+}
+
 /** onBlocked wordt aangeroepen bij de foute poging die het dagplafond bereikt (precies één keer per blokkade). */
 export type OnBlocked = (user: { id: string; name: string }, limit: number) => void;
 
@@ -129,35 +138,14 @@ export async function login(env: Env, userId: string, pin: string, ip: string, o
     ]);
   }
 
-  // 1. Poging reserveren per gebruiker + IP (atomisch).
-  await env.DB.prepare("INSERT OR IGNORE INTO login_attempts (user_id, ip, updated_at) VALUES (?, ?, ?)").bind(user.id, ip, now).run();
-  const slot = await env.DB.prepare(
-    `UPDATE login_attempts
-        SET failed = failed + 1,
-            updated_at = ?1,
-            locked_until = CASE WHEN (failed + 1) % ${ATTEMPTS_PER_CYCLE} = 0
-              THEN ?1 + MIN(300000 * (1 << MIN((failed + 1) / ${ATTEMPTS_PER_CYCLE} - 1, 10)), 86400000)
-              ELSE locked_until END
-      WHERE user_id = ?2 AND ip = ?3 AND locked_until <= ?1
-      RETURNING failed, locked_until`,
-  )
-    .bind(now, user.id, ip)
-    .first<{ failed: number; locked_until: number }>();
-  if (!slot) {
-    const row = await env.DB.prepare("SELECT locked_until FROM login_attempts WHERE user_id = ? AND ip = ?")
-      .bind(user.id, ip)
-      .first<{ locked_until: number }>();
-    const min = Math.max(1, Math.ceil(((row?.locked_until ?? now) - now) / 60_000));
-    throw new HttpError(429, `Te veel foute pogingen vanaf dit netwerk. Probeer het over ${min} min opnieuw.`);
-  }
-
-  // 2. Dagplafond per gebruiker (beschermt tegen raden vanaf veel IP-adressen tegelijk).
+  // 1. Dagplafond per account, atomisch vóór de controle van de pincode (ook veel gelijktijdige pogingen komen er niet
+  //    langs). Geldt over alle netwerken en apparaten samen; een geslaagde poging telt achteraf niet mee.
   const failedToday = await takeDailySlot(env, "login", user.id, DAILY_FAILED_LIMIT);
   if (failedToday === null) {
-    throw new HttpError(429, "Te veel foute inlogpogingen voor dit account vandaag. Probeer het morgen opnieuw of log in op een apparaat waar je al bent ingelogd.");
+    throw new HttpError(429, `Dit account is geblokkeerd tot ${unblockTime(now)} na ${DAILY_FAILED_LIMIT} foute pincodes vandaag. Apparaten waarop je al bent ingelogd blijven werken.`);
   }
 
-  // 3. Pincode controleren.
+  // 2. Pincode controleren.
   let ok = false;
   if (user.pin_hash && user.pin_salt) {
     const { hash } = await hashPin(pin, user.pin_salt);
@@ -177,13 +165,20 @@ export async function login(env: Env, userId: string, pin: string, ip: string, o
     }
   }
 
-  if (!ok && failedToday >= DAILY_FAILED_LIMIT) onBlocked?.({ id: user.id, name: user.name }, DAILY_FAILED_LIMIT);
   if (!ok) {
-    const locked = slot.locked_until > now;
-    throw new HttpError(
-      401,
-      locked ? `Onjuiste pincode. Inloggen vanaf dit netwerk is ${Math.round((slot.locked_until - now) / 60_000)} min geblokkeerd.` : "Onjuiste pincode",
-    );
+    // Per netwerk bijhouden (alleen ter informatie, voor de e-mail bij een blokkade).
+    await env.DB.prepare(
+      `INSERT INTO login_attempts (user_id, ip, failed, updated_at) VALUES (?1, ?2, 1, ?3)
+       ON CONFLICT (user_id, ip) DO UPDATE SET failed = failed + 1, updated_at = ?3`,
+    )
+      .bind(user.id, ip, now)
+      .run();
+    if (failedToday >= DAILY_FAILED_LIMIT) {
+      onBlocked?.({ id: user.id, name: user.name }, DAILY_FAILED_LIMIT);
+      throw new HttpError(401, `Onjuiste pincode. Dit account is nu geblokkeerd tot ${unblockTime(now)} na ${DAILY_FAILED_LIMIT} foute pincodes vandaag. Apparaten waarop je al bent ingelogd blijven werken.`);
+    }
+    const left = DAILY_FAILED_LIMIT - failedToday;
+    throw new HttpError(401, `Onjuiste pincode. Nog ${left} ${left === 1 ? "poging" : "pogingen"} vandaag; daarna is dit account tot ${unblockTime(now)} geblokkeerd.`);
   }
 
   // Gelukt: teller voor dit IP wissen en deze poging niet als mislukt meetellen.

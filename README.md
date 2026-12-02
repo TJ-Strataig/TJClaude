@@ -158,9 +158,9 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
   - Pincodes worden gehasht opgeslagen (PBKDF2-SHA256 met een unieke salt per gebruiker).
   - Sessies zijn ondertekend (HMAC) en 180 dagen geldig.
 - **Bescherming tegen raden:**
-  - Elke poging wordt vóór de controle in één databasestap geteld. Ook veel pogingen tegelijk komen zo niet langs de blokkade.
-  - Per gebruiker + IP-adres (IPv6 per /64) volgt na elke 5 foute pogingen een blokkade die steeds langer wordt: 5 min, 10 min, 20 min … tot 24 uur.
-  - Per gebruiker geldt bovendien een plafond van **5 foute pogingen per dag** (UTC-dag, dus tot 01:00 of 02:00 Nederlandse tijd), over alle IP-adressen en apparaten samen. Daarna kan dat account die dag niet meer inloggen op een nieuw apparaat; wie al ingelogd is, merkt niets.
+  - Elke poging wordt vóór de controle in één databasestap geteld; een geslaagde poging telt achteraf niet mee. Ook veel pogingen tegelijk komen zo niet langs de blokkade.
+  - Per account geldt een plafond van **5 foute pogingen per dag** (UTC-dag, dus tot 01:00 of 02:00 Nederlandse tijd), over alle netwerken en apparaten samen. Na elke foute poging zie je hoeveel pogingen je nog hebt; na de 5e is het account geblokkeerd tot dat tijdstip, ook voor de juiste pincode. Wie al ingelogd is, merkt niets.
+  - Per netwerk (IP-adres, IPv6 per /64) wordt bijgehouden waar de foute pogingen vandaan kwamen, alleen ter informatie in de e-mail bij een blokkade.
   - Wie al ingelogd is, merkt niets van een blokkade.
   - Onder **Profiel** zie je hoeveel mislukte inlogpogingen er vandaag op jouw account zijn gedaan.
   - **E-mail bij een blokkade:** zodra een account de 5e foute pincode van de dag krijgt, gaat er één e-mail naar `ALERT_EMAIL`, met het account, het tijdstip, het aantal netwerken met foute pogingen en wat je kunt doen. Verstuurd via Resend, vanaf `onboarding@resend.dev`. Zonder `RESEND_API_KEY` of `ALERT_EMAIL` wordt er niets verstuurd; de uitrol waarschuwt dan.
