@@ -1,17 +1,20 @@
 import { recognizeWine } from "./ai";
+import { notifyAccountBlocked } from "./alerts";
 import { cellarBottles, cellarStatus, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, unlink } from "./cellar";
 import { authenticate, changePin, clientKey, failedLoginsToday, login, logoutAll, releaseDailySlot, takeDailySlot, validPin } from "./auth";
 import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
 import { createWine, deleteNote, deleteWine, getWine, listWines, replacePhoto, updateWine, upsertNote } from "./wines";
 
-async function handle(req: Request, env: Env): Promise<Response> {
+async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const method = req.method;
   let m: RegExpMatchArray | null;
   // IP van de bezoeker: de Pages-proxy zet x-wijn-client-ip (en overschrijft wat de bezoeker meestuurt).
   const ip = clientKey(req.headers.get("x-wijn-client-ip") || req.headers.get("cf-connecting-ip"));
+  // Account geblokkeerd (5 foute pincodes vandaag): mail de beheerder op de achtergrond, zonder het antwoord op te houden.
+  const onBlocked = (u: { id: string; name: string }, limit: number) => ctx.waitUntil(notifyAccountBlocked(env, u, limit));
 
   // ---- Oud adres (*.workers.dev): alleen oude foto's tonen en deellinks doorsturen ----
   if (url.hostname.endsWith(".workers.dev") && env.APP_URL) {
@@ -51,7 +54,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
   if (method === "POST" && path === "/api/login") {
     const body = await readJson<{ user?: string; pin?: string }>(req);
     if (!body.user || !validPin(body.pin)) throw new HttpError(400, "Kies een gebruiker en vul 4 cijfers in");
-    return json(await login(env, String(body.user).toLowerCase(), body.pin, ip));
+    return json(await login(env, String(body.user).toLowerCase(), body.pin, ip, onBlocked));
   }
 
   // Terugkomst uit de wijnkelder na toestemming; de eenmalige, geheime state bepaalt de gebruiker (zie cellar.ts).
@@ -68,7 +71,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
   if (method === "POST" && path === "/api/pin") {
     const body = await readJson<{ current?: string; next?: string }>(req);
     if (!validPin(body.current) || !validPin(body.next)) throw new HttpError(400, "Pincodes moeten uit 4 cijfers bestaan");
-    return json({ token: await changePin(env, user.id, body.current, body.next, ip) });
+    return json({ token: await changePin(env, user.id, body.current, body.next, ip, onBlocked) });
   }
 
   if (method === "POST" && path === "/api/logout-all") {
@@ -149,12 +152,12 @@ async function handle(req: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const cors = corsHeaders(req, env);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     let res: Response;
     try {
-      res = await handle(req, env);
+      res = await handle(req, env, ctx);
     } catch (e) {
       if (e instanceof HttpError) {
         res = json({ error: e.message }, e.status);

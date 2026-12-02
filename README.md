@@ -113,6 +113,8 @@ Maak op **https://platform.claude.com/settings/keys** een API-sleutel aan (begin
 | `CLOUDFLARE_ACCOUNT_ID` | je Cloudflare Account ID |
 | `ANTHROPIC_API_KEY` | de Claude API-sleutel (begint met `sk-ant-`) |
 | `INITIAL_PINS` | startpincodes, bv. `angela:4821,dorien:1937,tije:6054` |
+| `RESEND_API_KEY` | (optioneel) API-sleutel van [Resend](https://resend.com) voor de e-mail bij een geblokkeerd account (begint met `re_`) |
+| `ALERT_EMAIL` | (optioneel) ontvanger van die e-mail; zonder eigen domein bij Resend moet dit het e-mailadres van je Resend-account zijn |
 
 **Settings → Secrets and variables → Actions → *Variables***:
 
@@ -161,6 +163,7 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
   - Per gebruiker geldt bovendien een plafond van **5 foute pogingen per dag** (UTC-dag, dus tot 01:00 of 02:00 Nederlandse tijd), over alle IP-adressen en apparaten samen. Daarna kan dat account die dag niet meer inloggen op een nieuw apparaat; wie al ingelogd is, merkt niets.
   - Wie al ingelogd is, merkt niets van een blokkade.
   - Onder **Profiel** zie je hoeveel mislukte inlogpogingen er vandaag op jouw account zijn gedaan.
+  - **E-mail bij een blokkade:** zodra een account de 5e foute pincode van de dag krijgt, gaat er één e-mail naar `ALERT_EMAIL`, met het account, het tijdstip, het aantal netwerken met foute pogingen en wat je kunt doen. Verstuurd via Resend, vanaf `onboarding@resend.dev`. Zonder `RESEND_API_KEY` of `ALERT_EMAIL` wordt er niets verstuurd; de uitrol waarschuwt dan.
 - **Invoer:** datums (proefdatum, aankoopdatum) worden op de server alleen als echte datum `JJJJ-MM-DD` geaccepteerd, en de app en de deelpagina escapen alle tekst voordat die in de pagina komt.
 - **Security-headers:**
   - De app heeft een strikte Content-Security-Policy (alleen eigen scripts en verbindingen), `nosniff` en een verbod op inbedden in een frame (`web/_headers`).

@@ -38,3 +38,5 @@ bucket_name = "wijnapp-fotos"
 #   ANTHROPIC_API_KEY  - Claude API-sleutel voor wijnherkenning
 #   SESSION_SECRET     - willekeurige lange tekenreeks voor het ondertekenen van sessies
 #   INITIAL_PINS       - startpincodes, bv. "angela:1234,dorien:5678,tije:9012"
+#   RESEND_API_KEY     - (optioneel) Resend-sleutel voor de e-mail bij een geblokkeerd account
+#   ALERT_EMAIL        - (optioneel) ontvanger van die e-mail; zonder eigen domein het adres van je Resend-account

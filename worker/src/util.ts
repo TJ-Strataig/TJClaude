@@ -12,6 +12,8 @@ export interface Env {
   CELLAR_USERS?: string;
   CELLAR_API_URL?: string;
   CELLAR_APP_URL?: string;
+  RESEND_API_KEY?: string;
+  ALERT_EMAIL?: string;
 }
 
 export class HttpError extends Error {

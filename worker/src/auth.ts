@@ -83,8 +83,8 @@ export function clientKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((g) => parseInt(g || "0", 16).toString(16)).join(":")}::/64`;
 }
 
-/** Atomisch een dagteller ophogen, maar alleen zolang die onder de limiet blijft. Geeft false bij overschrijding. */
-export async function takeDailySlot(env: Env, kind: string, userId: string, limit: number): Promise<boolean> {
+/** Atomisch een dagteller ophogen, maar alleen zolang die onder de limiet blijft. Geeft de nieuwe stand, of null bij overschrijding. */
+export async function takeDailySlot(env: Env, kind: string, userId: string, limit: number): Promise<number | null> {
   const row = await env.DB.prepare(
     `INSERT INTO daily_counters (kind, user_id, day, count) VALUES (?1, ?2, ?3, 1)
      ON CONFLICT (kind, user_id, day) DO UPDATE SET count = count + 1 WHERE count < ?4
@@ -92,7 +92,7 @@ export async function takeDailySlot(env: Env, kind: string, userId: string, limi
   )
     .bind(kind, userId, utcDay(), limit)
     .first<{ count: number }>();
-  return !!row;
+  return row ? row.count : null;
 }
 
 export async function releaseDailySlot(env: Env, kind: string, userId: string): Promise<void> {
@@ -113,7 +113,10 @@ export async function failedLoginsToday(env: Env, userId: string): Promise<numbe
  * (per gebruiker + IP). De 5e, 10e, … poging zet direct een blokkade (5 min, 10, 20 … max 24 uur),
  * zodat ook veel gelijktijdige pogingen niet langs de blokkade komen.
  */
-export async function login(env: Env, userId: string, pin: string, ip: string): Promise<{ token: string; user: SessionUser }> {
+/** onBlocked wordt aangeroepen bij de foute poging die het dagplafond bereikt (precies één keer per blokkade). */
+export type OnBlocked = (user: { id: string; name: string }, limit: number) => void;
+
+export async function login(env: Env, userId: string, pin: string, ip: string, onBlocked?: OnBlocked): Promise<{ token: string; user: SessionUser }> {
   const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first<UserRow>();
   if (!user) throw new HttpError(401, "Onbekende gebruiker");
   const now = Date.now();
@@ -149,7 +152,8 @@ export async function login(env: Env, userId: string, pin: string, ip: string): 
   }
 
   // 2. Dagplafond per gebruiker (beschermt tegen raden vanaf veel IP-adressen tegelijk).
-  if (!(await takeDailySlot(env, "login", user.id, DAILY_FAILED_LIMIT))) {
+  const failedToday = await takeDailySlot(env, "login", user.id, DAILY_FAILED_LIMIT);
+  if (failedToday === null) {
     throw new HttpError(429, "Te veel foute inlogpogingen voor dit account vandaag. Probeer het morgen opnieuw of log in op een apparaat waar je al bent ingelogd.");
   }
 
@@ -173,6 +177,7 @@ export async function login(env: Env, userId: string, pin: string, ip: string): 
     }
   }
 
+  if (!ok && failedToday >= DAILY_FAILED_LIMIT) onBlocked?.({ id: user.id, name: user.name }, DAILY_FAILED_LIMIT);
   if (!ok) {
     const locked = slot.locked_until > now;
     throw new HttpError(
@@ -225,11 +230,11 @@ export async function authenticate(req: Request, env: Env): Promise<SessionUser>
 }
 
 /** Pincode wijzigen; alle andere sessies van deze gebruiker worden ongeldig. */
-export async function changePin(env: Env, userId: string, current: string, next: string, ip: string): Promise<string> {
+export async function changePin(env: Env, userId: string, current: string, next: string, ip: string, onBlocked?: OnBlocked): Promise<string> {
   if (next === current) throw new HttpError(400, "Kies een andere pincode dan je huidige");
   if (weakPin(next)) throw new HttpError(400, "Deze pincode is te makkelijk te raden (zoals 1111, 1234 of 1212). Kies een andere.");
   if (next === initialPinFor(env, userId)) throw new HttpError(400, "Kies een andere pincode dan je startpincode");
-  await login(env, userId, current, ip); // controleert huidige pincode, met dezelfde blokkade
+  await login(env, userId, current, ip, onBlocked); // controleert huidige pincode, met dezelfde blokkade
   const { hash, salt } = await hashPin(next);
   await env.DB.prepare(
     "UPDATE users SET pin_hash = ?, pin_salt = ?, pin_is_initial = 0, session_version = session_version + 1 WHERE id = ?",
