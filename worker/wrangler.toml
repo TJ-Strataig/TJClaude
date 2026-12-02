@@ -2,7 +2,10 @@
 name = "wijnapp-api"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
-compatibility_flags = ["nodejs_compat"]
+# global_fetch_strictly_public: fetch() naar de wijnkelder-API (een andere Worker op workers.dev, mogelijk in
+# hetzelfde Cloudflare-account) gaat via het openbare internet. Zonder deze vlag kan Cloudflare zo'n aanroep
+# tussen Workers van hetzelfde account weigeren (foutcode 1042).
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
 [vars]
 # Komma-gescheiden lijst van origins die de API mogen aanroepen (je GitHub Pages-URL).
@@ -14,6 +17,11 @@ AI_MODEL = "claude-opus-5-5"
 AI_EFFORT = "low"
 # Maximaal aantal AI-herkenningen per persoon per dag.
 AI_DAILY_LIMIT = "50"
+# Koppeling met de wijnkelder-app (zie src/cellar.ts). Alleen deze gebruikers kunnen koppelen;
+# het wijnkelderaccount moet dezelfde voornaam hebben als het Wijnnotities-account.
+CELLAR_USERS = "angela,tije"
+CELLAR_API_URL = "https://wijnkelder-api.rotman-tije.workers.dev"
+CELLAR_APP_URL = "https://tj-strataig.github.io/wijnkelder/"
 
 [[d1_databases]]
 binding = "DB"

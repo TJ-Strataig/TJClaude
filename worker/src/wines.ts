@@ -5,7 +5,7 @@ import { Env, HttpError, randomId } from "./util";
 
 type FieldKind = "text" | "int" | "num" | "list" | "bool";
 
-const WINE_FIELDS: Record<string, FieldKind> = {
+export const WINE_FIELDS: Record<string, FieldKind> = {
   producer: "text", name: "text", vintage: "int", wine_type: "text", country: "text", region: "text",
   appellation: "text", classification: "text", grapes: "list", alcohol: "num", bottle_ml: "int",
   acquisition: "text", source: "text", price: "num", price_unit: "text", acquired_on: "text", stock: "int",
@@ -13,7 +13,7 @@ const WINE_FIELDS: Record<string, FieldKind> = {
 };
 
 // Proefnotitie volgens het proefformulier (zie tasting.ts) plus persoonlijke velden.
-const NOTE_FIELDS: Record<string, FieldKind> = {
+export const NOTE_FIELDS: Record<string, FieldKind> = {
   tasted_on: "text", rating: "num",
   clarity: "text", color_intensity: "text", color_hue: "text", color_note: "text",
   nose_condition: "text", nose_intensity: "text", nose_aromas: "list", oak: "text", development: "text", nose_note: "text",
@@ -29,7 +29,7 @@ const ACQUISITIONS = ["gekocht", "gekregen", "restaurant", "proeverij", "anders"
 const PRICE_UNITS = ["fles", "glas"];
 const SCALE_FIELDS = ["sweetness", "acidity", "tannin", "body", "finish_length"];
 
-function clean(input: Record<string, unknown>, fields: Record<string, FieldKind>): Record<string, unknown> {
+export function clean(input: Record<string, unknown>, fields: Record<string, FieldKind>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, kind] of Object.entries(fields)) {
     if (!(key in input)) continue;
@@ -154,21 +154,30 @@ function detectImageType(b: Uint8Array): "image/jpeg" | "image/png" | "image/web
   return null;
 }
 
+export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+
 async function storePhoto(env: Env, file: unknown, prefix: string, wineId: string): Promise<string | null> {
   if (!file || typeof file === "string") return null;
   const blob = file as File;
   if (blob.size === 0) return null;
-  if (blob.size > 8 * 1024 * 1024) throw new HttpError(413, "Foto is te groot (max 8 MB)");
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (blob.size > MAX_PHOTO_BYTES) throw new HttpError(413, "Foto is te groot (max 8 MB)");
+  const key = await storePhotoBytes(env, new Uint8Array(await blob.arrayBuffer()), prefix, wineId);
+  if (!key) throw new HttpError(400, "Dit bestand is geen geldige JPEG-, PNG- of WebP-foto");
+  return key;
+}
+
+/** Foto opslaan op basis van de inhoud; null als het geen JPEG, PNG of WebP is (bijv. HEIC) of te groot is. */
+export async function storePhotoBytes(env: Env, bytes: Uint8Array, prefix: string, wineId: string): Promise<string | null> {
+  if (bytes.length === 0 || bytes.length > MAX_PHOTO_BYTES) return null;
   const type = detectImageType(bytes);
-  if (!type) throw new HttpError(400, "Dit bestand is geen geldige JPEG-, PNG- of WebP-foto");
+  if (!type) return null;
   const ext = type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg";
   const key = `${prefix}/${wineId}-${randomId(6)}.${ext}`;
   await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: type } });
   return key;
 }
 
-function insertSql(table: string, data: Record<string, unknown>) {
+export function insertSql(table: string, data: Record<string, unknown>) {
   const cols = Object.keys(data);
   return { sql: `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, values: Object.values(data) };
 }

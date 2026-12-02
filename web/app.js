@@ -57,6 +57,11 @@ const state = {
   photoFiles: new Map(),
   justAdded: null,
   listScroll: 0,
+  cellar: null, // status van de wijnkelderkoppeling
+  cellarFlow: null, // net gekozen kelderwijn: na de notitie vragen of de fles naar de historie moet
+  pendingConsume: null,
+  cellarLinkResult: null,
+  cellarImportMsg: null,
 };
 
 // ---------- hulpfuncties ----------
@@ -164,6 +169,8 @@ function logout() {
   state.user = null;
   state.wines = null;
   state.draft = null;
+  state.cellar = null;
+  state.cellarFlow = null;
   store.set("wijn_token", null);
   store.set("wijn_user", null);
   if (location.hash && location.hash !== "#/") location.hash = "#/";
@@ -315,6 +322,8 @@ function render(html) {
 function route() {
   closeSheet();
   closePicker();
+  const rawHash = location.hash.replace(/^#\/?/, "");
+  if (rawHash.startsWith("wijnkelder-koppeling")) return renderCellarReturn(rawHash);
   if (!state.token) return renderLogin();
   if (!state.user) {
     api("/api/me")
@@ -328,6 +337,7 @@ function route() {
   if (parts[0] === "nieuw") return renderAdd();
   if (parts[0] === "toevoegen") return renderAddChoice();
   if (parts[0] === "kies-fles") return renderPickWine();
+  if (parts[0] === "wijnkelder") return parts[1] ? renderCellarSelect(parts[1]) : renderCellarList();
   if (parts[0] === "wijn" && parts[1]) {
     if (parts[2] === "bewerk") return renderEditWine(parts[1]);
     if (parts[2] === "notitie") return renderEditNote(parts[1]);
@@ -1178,6 +1188,7 @@ function drawDetail(w) {
     </div>
     <div style="margin-top:14px">${shareBlock}</div>
     <a class="btn block ${mine ? "" : "primary"}" style="margin-top:14px" href="#/wijn/${esc(w.id)}/notitie">${icons.edit} ${mine ? "Mijn proefnotitie bewerken" : "Mijn proefnotitie toevoegen"}</a>
+    ${w.cellar_wine_id ? '<div id="cellarbox" style="margin-top:10px"></div>' : ""}
 
     <div class="section-title">Proefnotities (${w.notes.length})${!privateWine && sharedNotes !== w.notes.length ? ` · ${sharedNotes} gedeeld` : ""}</div>
     ${w.notes.length ? `<div class="stack">${w.notes.map(noteHtml).join("")}</div>` : '<p class="muted">Nog geen proefnotities.</p>'}
@@ -1201,6 +1212,16 @@ function drawDetail(w) {
   }));
   bindShare($("#app"), w);
   prefetchPhoto(w);
+  if (w.cellar_wine_id) {
+    const pc = state.pendingConsume;
+    if (pc?.wineId === w.id) { state.pendingConsume = null; openConsumeSheet(w, pc); }
+    cellarStatus().then((st) => {
+      const box = $("#cellarbox");
+      if (!box || !st.linked) return;
+      box.innerHTML = `<button class="btn block" type="button" id="cconsume">🗄️ Fles uit de wijnkelder naar de historie</button>`;
+      $("#cconsume").addEventListener("click", () => openConsumeSheet(w, { cellarId: w.cellar_wine_id }));
+    });
+  }
   $$("[data-zoom]").forEach((img) => img.addEventListener("click", () => openLightbox(img.src)));
   $("#delwine")?.addEventListener("click", async () => {
     if (!confirm(`“${wineTitleFull(w)}” en alle proefnotities verwijderen? Dit kan niet ongedaan worden gemaakt.`)) return;
@@ -1263,14 +1284,18 @@ function openLightbox(src) {
 }
 
 // ---------- toevoegen: nieuwe fles of notitie bij bestaande fles ----------
-function renderAddChoice() {
+async function renderAddChoice() {
   render(shell({
     title: "Toevoegen", back: "#/", nav: false,
-    body: `<div class="stack" style="margin-top:8px">
+    body: `<div class="stack" style="margin-top:8px" id="addchoices">
       <a class="card choice" href="#/nieuw"><span class="choice-icon">📷</span><span><b>Nieuwe fles</b><br><span class="small muted">Foto maken, de AI herkent de wijn, daarna je proefnotitie.</span></span></a>
       <a class="card choice" href="#/kies-fles"><span class="choice-icon">🍷</span><span><b>Proefnotitie bij een fles uit de lijst</b><br><span class="small muted">Een fles die iemand al heeft toegevoegd; jij voegt je eigen notitie toe.</span></span></a>
     </div>`,
   }));
+  const st = await cellarStatus();
+  if (st.allowed && location.hash === "#/toevoegen") {
+    $("#addchoices")?.insertAdjacentHTML("beforeend", `<a class="card choice" href="#/wijnkelder"><span class="choice-icon">🗄️</span><span><b>Fles uit de wijnkelder</b><br><span class="small muted">Kies een wijn uit jullie kelder; gegevens en foto komen mee. Na je notitie kun je de fles naar de historie verplaatsen.</span></span></a>`);
+  }
 }
 
 async function renderPickWine() {
@@ -1551,9 +1576,14 @@ async function renderEditNote(id) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
-      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "PUT", body: readForm(form) });
+      const data = readForm(form);
+      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "PUT", body: data });
       upsertLocal(fresh);
       toast("Notitie opgeslagen");
+      if (state.cellarFlow?.wineId === id) {
+        if (state.cellarFlow.bottles > 0) state.pendingConsume = { wineId: id, cellarId: state.cellarFlow.cellarId, date: data.tasted_on || today() };
+        state.cellarFlow = null;
+      }
       location.hash = `#/wijn/${id}`;
     } catch (err) { toast(err.message); }
   });
@@ -1566,6 +1596,241 @@ async function renderEditNote(id) {
     } catch (err) { toast(err.message); }
   });
 }
+
+// ---------- wijnkelder (alleen voor wie toegang heeft: Angela en Tije) ----------
+async function cellarStatus(force = false) {
+  if (!force && state.cellar) return state.cellar;
+  try { state.cellar = await api("/api/cellar"); } catch { state.cellar = { allowed: false, linked: false }; }
+  return state.cellar;
+}
+
+async function startCellarLink(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const { url } = await api("/api/cellar/link", { method: "POST" });
+    state.cellar = null;
+    location.href = url;
+  } catch (e) {
+    toast(e.message);
+    if (btn) btn.disabled = false;
+  }
+}
+
+function cellarLinkPrompt(text) {
+  return `<div class="card stack"><p style="margin:0">${esc(text)}</p>
+    <p class="small muted" style="margin:0">Je gaat naar de wijnkelder, logt daar in met je eigen passkey en geeft toestemming. Daarna kom je hier terug.</p>
+    <button class="btn primary" type="button" data-act="cellar-link">Koppel met wijnkelder</button></div>`;
+}
+
+function bindCellarLink(root) {
+  $$('[data-act="cellar-link"]', root).forEach((b) => b.addEventListener("click", () => startCellarLink(b)));
+}
+
+/** Terugkomst uit de wijnkelder (#/wijnkelder-koppeling?code=…&state=…). Werkt ook zonder ingelogde sessie. */
+async function renderCellarReturn(rawHash) {
+  const q = new URLSearchParams(rawHash.split("?")[1] || "");
+  // Code direct uit de adresbalk en de geschiedenis halen.
+  history.replaceState(null, "", `${location.pathname}${location.search}#/wijnkelder-koppeling`);
+  const next = state.token ? '<a class="btn primary block" href="#/profiel">Naar je profiel</a>' : '<p class="small muted">Je kunt dit venster sluiten en teruggaan naar Wijnnotities.</p>';
+  if (!q.get("code") || !q.get("state")) {
+    if (state.cellarLinkResult) return render(shell({ title: "Wijnkelder", nav: false, body: `${state.cellarLinkResult}${next}` }));
+    return render(shell({ title: "Wijnkelder", nav: false, body: `<div class="empty">Geen koppelgegevens ontvangen. Start opnieuw via Profiel.</div>${next}` }));
+  }
+  render(shell({ title: "Wijnkelder", nav: false, body: '<div class="loading"><div class="spinner dark"></div></div><p class="center muted">Koppeling afronden…</p>' }));
+  try {
+    const r = await api("/api/cellar/link/finish", { method: "POST", body: { code: q.get("code"), state: q.get("state") } });
+    state.cellar = null;
+    state.cellarLinkResult = `<div class="notice"><b>Gekoppeld!</b> ${esc(r.user_name)} is nu gekoppeld met de wijnkelder (account ${esc(r.cellar_user_name)}). In Profiel kun je je oude proefnotities uit de wijnkelder overzetten.</div>`;
+  } catch (e) {
+    state.cellarLinkResult = `<div class="notice warn">${esc(e.message)}</div>`;
+  }
+  render(shell({ title: "Wijnkelder", nav: false, body: `${state.cellarLinkResult}<div style="margin-top:14px">${next}</div>` }));
+}
+
+function cellarWineTitle(c) {
+  return [[c.producer, c.name].filter(Boolean).join(" – "), c.vintage].filter(Boolean).join(" ");
+}
+
+async function renderCellarList() {
+  render(shell({
+    title: "Uit de wijnkelder", back: "#/toevoegen", nav: false,
+    body: `<div id="cellarbody"><div class="loading"><div class="spinner dark"></div></div></div>`,
+  }));
+  const st = await cellarStatus(true);
+  const box = $("#cellarbody");
+  if (!box) return;
+  if (!st.allowed) { box.innerHTML = '<div class="empty">Je hebt geen toegang tot de wijnkelder.</div>'; return; }
+  if (!st.linked) { box.innerHTML = cellarLinkPrompt("Koppel eerst Wijnnotities met de wijnkelder."); bindCellarLink(box); return; }
+  let wines;
+  try { ({ wines } = await api("/api/cellar/wines")); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  box.innerHTML = `<label class="search" style="display:block;margin-bottom:12px">${icons.search}<input id="cellarq" type="search" placeholder="Zoek in de kelder op naam, wijnhuis, jaartal…" autocomplete="off"></label>
+    <p class="small muted" style="margin-top:0">${wines.length} wijnen in de kelder. Kies de wijn die je proeft; de gegevens en de etiketfoto komen mee.</p>
+    <div id="cellarlist"></div>`;
+  const draw = () => {
+    const q = norm($("#cellarq")?.value || "");
+    const list = wines.filter((c) => !q || q.split(/\s+/).every((part) => norm([c.producer, c.name, c.vintage, c.region, c.country, ...(c.grapes || [])].join(" ")).includes(part)));
+    const el = $("#cellarlist");
+    if (!el) return;
+    el.innerHTML = list.length ? `<div class="winelist">${list.map((c) => `<a class="card winecard" href="#/wijnkelder/${esc(c.id)}">
+      <div class="thumb placeholder">${icons.bottle}</div>
+      <div class="info">
+        <div class="title"><span class="typedot t-${esc(c.type === "rose" ? "rosé" : c.type || "none")}"></span>${esc(cellarWineTitle(c))}</div>
+        <div class="sub">${esc([c.type === "rose" ? "rosé" : c.type, [c.region, c.country].filter(Boolean).join(", ")].filter(Boolean).join(" · "))}</div>
+        ${c.grapes?.length ? `<div class="sub">${esc(c.grapes.join(", "))}</div>` : ""}
+        <div class="bottom"><span class="small">${c.bottles_in_cellar} ${c.bottles_in_cellar === 1 ? "fles" : "flessen"} in de kelder${c.photo ? " · 📷" : ""}</span>
+          ${c.my_note ? '<span class="pill-mine">Al geproefd – nieuwe fles</span>' : ""}</div>
+      </div></a>`).join("")}</div>` : '<div class="empty">Geen wijn gevonden.</div>';
+  };
+  $("#cellarq").addEventListener("input", draw);
+  draw();
+}
+
+/** Kelderwijn kiezen → fles in Wijnnotities (bestaand of nieuw, met foto) → proefnotitie. */
+async function renderCellarSelect(cellarId) {
+  render(shell({ title: "Uit de wijnkelder", back: "#/wijnkelder", nav: false, body: '<div class="loading"><div class="spinner dark"></div></div><p class="center muted">Wijn en foto ophalen uit de wijnkelder…</p>' }));
+  const st = await cellarStatus(true);
+  const fail = (html) => render(shell({ title: "Uit de wijnkelder", back: "#/", nav: false, body: html }));
+  if (!st.allowed) return fail('<div class="empty">Je hebt geen toegang tot de wijnkelder.</div>');
+  if (!st.linked) { fail(cellarLinkPrompt("Koppel eerst Wijnnotities met de wijnkelder; daarna kun je deze wijn proeven.")); bindCellarLink($("#app")); return; }
+  try {
+    const r = await api(`/api/cellar/wines/${encodeURIComponent(cellarId)}/select`, { method: "POST" });
+    if (state.wines && !state.wines.some((w) => w.id === r.wine.id)) state.wines.unshift(r.wine);
+    else upsertLocal(r.wine);
+    state.cellarFlow = { wineId: r.wine.id, cellarId, bottles: r.bottles_in_cellar };
+    if (r.photo_skipped) toast("De etiketfoto kon niet worden overgenomen (onbekend formaat, bijv. HEIC).");
+    location.replace(`#/wijn/${encodeURIComponent(r.wine.id)}/notitie`);
+  } catch (e) {
+    fail(`<div class="empty">${esc(e.message)}</div><a class="btn block" href="#/wijnkelder">Terug naar de kelderlijst</a>`);
+  }
+}
+
+const sizeLabel = (ml) => (!ml || ml === 750 ? "" : ml >= 1000 ? `${String(ml / 1000).replace(".", ",")} l` : `${ml} ml`);
+
+/** Vraag na het proeven: fles(sen) van deze kelderwijn naar de historie in de wijnkelder verplaatsen? */
+async function openConsumeSheet(w, { cellarId, date }) {
+  closeSheet();
+  sheetEl = document.createElement("div");
+  sheetEl.innerHTML = `<div class="sheet-backdrop"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Naar de historie in de wijnkelder"><div class="sheet-inner">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><h2>Naar de historie?</h2></div>
+    <p class="small" style="margin-top:0">Wil je <b>${esc(wineTitleFull(w))}</b> in de wijnkelder naar de historie verplaatsen? Kies welke fles(sen) jullie hebben gedronken.</p>
+    <div id="cbottles"><div class="loading"><div class="spinner dark"></div></div></div>
+    <div class="stack" style="margin-top:14px" id="cactions"></div>
+  </div></div>`;
+  document.body.appendChild(sheetEl);
+  document.body.style.overflow = "hidden";
+  $(".sheet-backdrop", sheetEl).addEventListener("click", closeSheet);
+  const box = $("#cbottles", sheetEl);
+  const actions = $("#cactions", sheetEl);
+  let bottles;
+  try { ({ bottles } = await api(`/api/cellar/wines/${encodeURIComponent(cellarId)}/bottles`)); } catch (e) {
+    box.innerHTML = `<div class="notice warn">${esc(e.message)}</div>`;
+    actions.innerHTML = '<button class="btn block" type="button" data-close>Sluiten</button>';
+    $("[data-close]", actions).addEventListener("click", closeSheet);
+    return;
+  }
+  if (!bottles.length) {
+    box.innerHTML = '<p class="muted">Er liggen geen flessen van deze wijn (meer) in de kelder.</p>';
+    actions.innerHTML = '<button class="btn block" type="button" data-close>Sluiten</button>';
+    $("[data-close]", actions).addEventListener("click", closeSheet);
+    return;
+  }
+  box.innerHTML = `<div class="small muted" style="margin-bottom:6px">${bottles.length} ${bottles.length === 1 ? "fles" : "flessen"} in de kelder</div>
+    <div class="stack">${bottles.map((b, i) => `<label class="card" style="display:flex;gap:10px;align-items:center;padding:10px 12px">
+      <input type="checkbox" name="cb" value="${esc(b.id)}" ${i === 0 ? "checked" : ""}>
+      <span>Fles ${i + 1}${sizeLabel(b.size_ml) ? ` · ${esc(sizeLabel(b.size_ml))}` : ""}${b.gifted ? " · 🎁 gekregen" : ""}<br>
+        <span class="small muted">${esc([b.location ? `📍 ${b.location}` : null, b.purchase_date ? `gekocht ${fmtDate(b.purchase_date)}` : null].filter(Boolean).join(" · ") || "Geen plek vastgelegd")}</span></span>
+    </label>`).join("")}</div>
+    ${field("Gedronken op", `<input type="date" id="cdate" value="${esc(date || today())}" max="${esc(today())}">`)}`;
+  actions.innerHTML = `<button class="btn primary block" type="button" id="cgo"></button>
+    <button class="btn block" type="button" id="cno">Nee, in de kelder laten</button>`;
+  const go = $("#cgo", sheetEl);
+  const selected = () => $$('input[name="cb"]:checked', sheetEl).map((x) => x.value);
+  const label = () => {
+    const n = selected().length;
+    go.textContent = n ? `${n} ${n === 1 ? "fles" : "flessen"} naar de historie` : "Kies een fles";
+    go.disabled = !n;
+  };
+  $$('input[name="cb"]', sheetEl).forEach((x) => x.addEventListener("change", label));
+  label();
+  $("#cno", sheetEl).addEventListener("click", closeSheet);
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    try {
+      const r = await api(`/api/cellar/wines/${encodeURIComponent(cellarId)}/consume`, { method: "POST", body: { bottle_ids: selected(), date: $("#cdate", sheetEl).value } });
+      closeSheet();
+      toast(`${r.moved} ${r.moved === 1 ? "fles" : "flessen"} naar de historie · nog ${r.bottles_in_cellar} in de kelder`);
+    } catch (e) {
+      toast(e.message);
+      label();
+    }
+  });
+}
+
+/** Profiel: koppeling beheren en oude proefnotities overzetten. */
+async function drawCellarProfile() {
+  const box = $("#cellarsection");
+  if (!box) return;
+  const st = await cellarStatus(true);
+  if (!$("#cellarsection")) return;
+  if (!st.allowed) { box.remove(); return; }
+  const importMsg = state.cellarImportMsg;
+  state.cellarImportMsg = null;
+  if (!st.linked) {
+    box.innerHTML = `<div class="section-title">Wijnkelder</div>${cellarLinkPrompt("Koppel Wijnnotities met de wijnkelder om wijnen uit de kelder te proeven en je oude proefnotities over te zetten.")}`;
+    bindCellarLink(box);
+    return;
+  }
+  box.innerHTML = `<div class="section-title">Wijnkelder</div>
+    <div class="card stack">
+      <p style="margin:0">Gekoppeld met de wijnkelder als <b>${esc(st.cellar_user_name)}</b>.</p>
+      <button class="btn primary" type="button" id="cimport">${st.imported_at ? "Opnieuw controleren op proefnotities uit de wijnkelder" : "Proefnotities uit de wijnkelder overzetten"}</button>
+      <p class="small muted" style="margin:0" id="cimportinfo">${importMsg ? esc(importMsg) : st.imported_at ? `Overgezet op ${esc(fmtDate(st.imported_at))}. Al overgezette notities worden overgeslagen.` : "Je eigen proefnotities uit de wijnkelder komen hier, met de etiketfoto. Scores worden omgerekend naar sterren (bijv. 90 punten = 4,5 sterren). De notities zijn zichtbaar voor alle gebruikers."}</p>
+      <button class="btn danger" type="button" id="cunlink">Ontkoppelen</button>
+    </div>`;
+  $("#cimport").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const info = $("#cimportinfo");
+    btn.disabled = true;
+    let total = 0;
+    let skipped = 0;
+    try {
+      for (let round = 0; round < 100; round++) {
+        const r = await api("/api/cellar/import", { method: "POST" });
+        total += r.imported;
+        skipped += r.photos_skipped;
+        info.textContent = `${total} overgezet${r.remaining ? `, nog ${r.remaining} te gaan…` : ""}`;
+        if (r.done || !r.imported) break;
+      }
+      state.wines = null;
+      state.cellar = null;
+      state.cellarImportMsg = `${total} ${total === 1 ? "proefnotitie" : "proefnotities"} overgezet.${skipped ? ` ${skipped} etiketfoto's konden niet worden overgenomen (onbekend formaat, bijv. HEIC).` : ""}`;
+      toast("Overzetten klaar");
+      return renderProfile(); // statistieken bijwerken
+    } catch (err) {
+      toast(err.message);
+      info.textContent = `${total} overgezet; daarna ging er iets mis: ${err.message}. Probeer het opnieuw: al overgezette notities worden overgeslagen.`;
+    }
+    btn.disabled = false;
+  });
+  $("#cunlink").addEventListener("click", async () => {
+    if (!confirm("Ontkoppelen van de wijnkelder? Overgezette notities blijven bewaard.")) return;
+    try {
+      await api("/api/cellar/link", { method: "DELETE" });
+      toast("Ontkoppeld");
+      drawCellarProfile();
+    } catch (err) { toast(err.message); }
+  });
+}
+
+// Terug in de app na koppelen in de wijnkelder (bijv. vanuit Safari op de iPhone): status verversen.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !state.token) return;
+  state.cellar = null;
+  if (location.hash === "#/profiel") drawCellarProfile();
+  if (location.hash === "#/wijnkelder") route();
+});
 
 // ---------- profiel ----------
 function csvExport() {
@@ -1621,6 +1886,7 @@ async function renderProfile() {
     ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. Was jij dat niet? Kies hieronder een nieuwe pincode.</div>` : ""}
     <div class="section-title">Statistieken</div>
     <div class="card"><dl class="facts">${USERS.map((u) => { const s = statsFor(u.id); return `<dt>${avatar(u.id)} ${esc(u.name)}</dt><dd>${s.added} toegevoegd · ${s.notes} notities${s.avg != null ? ` · gem. ${fmtRating(s.avg)} ★` : ""}</dd>`; }).join("")}</dl></div>
+    <div id="cellarsection"></div>
     <div class="section-title">Pincode wijzigen</div>
     <form class="card stack" id="pinform">${pinFormFields(true)}
       <button class="btn primary" type="submit">Pincode wijzigen</button>
@@ -1636,6 +1902,7 @@ async function renderProfile() {
     <p class="small muted" style="margin-top:20px">Tip: zet de app op je beginscherm. iPhone: Safari → Deel-knop → “Zet op beginscherm”. Android: Chrome-menu → “Toevoegen aan startscherm”.</p>`,
   }));
   bindPinForm($("#pinform"), () => toast("Pincode gewijzigd"));
+  drawCellarProfile();
   $("#csv").addEventListener("click", csvExport);
   $("#logout").addEventListener("click", () => { if (confirm("Uitloggen op dit apparaat?")) logout(); });
   $("#logoutall").addEventListener("click", async () => {
