@@ -41,6 +41,7 @@ export interface CellarWine {
   description: string | null;
   bottles_in_cellar: number;
   photo: { type: string } | null;
+  back_photo?: { type: string } | null; // achteretiket (wijnkelder met migratie 0011)
 }
 
 export interface CellarTasting {
@@ -289,13 +290,14 @@ export async function getCellarWine(env: Env, user: SessionUser, cellarId: strin
   return { wine };
 }
 
-/** Etiketfoto uit de wijnkelder kopiëren. HEIC en andere formaten slaan we over (de app toont alleen JPEG/PNG/WebP). */
-async function copyPhoto(env: Env, userId: string, cellar: CellarWine, wineId: string): Promise<string | null> {
-  if (!cellar.photo) return null;
+/** Etiketfoto (voor- of achterkant) uit de wijnkelder kopiëren. HEIC en andere formaten slaan we over (de app toont alleen JPEG/PNG/WebP). */
+async function copyPhoto(env: Env, userId: string, cellar: CellarWine, wineId: string, side: "front" | "back" = "front"): Promise<string | null> {
+  if (side === "front" ? !cellar.photo : !cellar.back_photo) return null;
   requireAllowed(env, userId);
   const link = await getLink(env, userId);
   if (!link) return null;
-  const res = await cellarFetch(env, `/api/link/wines/${encodeURIComponent(cellar.id)}/photo`, { token: await decryptToken(env, link.token_enc) });
+  const path = side === "front" ? "photo" : "back-photo";
+  const res = await cellarFetch(env, `/api/link/wines/${encodeURIComponent(cellar.id)}/${path}`, { token: await decryptToken(env, link.token_enc) });
   if (!res.ok) return null;
   return storePhotoBytes(env, new Uint8Array(await res.arrayBuffer()), "photos", wineId);
 }
@@ -313,13 +315,14 @@ function wineFromCellar(c: CellarWine) {
 
 async function createFromCellar(env: Env, user: SessionUser, c: CellarWine, createdAt: number) {
   const id = crypto.randomUUID();
-  const photoKey = await copyPhoto(env, user.id, c, id);
+  const photoKey = await copyPhoto(env, user.id, c, id, "front");
+  const backKey = await copyPhoto(env, user.id, c, id, "back");
   const w = insertSql("wines", {
     ...wineFromCellar(c), id, created_by: user.id, created_at: createdAt, updated_at: Date.now(), is_private: 0,
-    photo_key: photoKey, thumb_key: null, cellar_wine_id: c.id,
+    photo_key: photoKey, thumb_key: null, back_photo_key: backKey, cellar_wine_id: c.id,
   });
   await env.DB.prepare(w.sql).bind(...w.values).run();
-  return { id, photo: !!photoKey, photoSkipped: !!c.photo && !photoKey };
+  return { id, photo: !!photoKey, photoSkipped: (!!c.photo && !photoKey) || (!!c.back_photo && !backKey) };
 }
 
 /**
@@ -416,8 +419,9 @@ export async function importCellarTastings(env: Env, user: SessionUser) {
       .first<{ id: string }>();
     let wineId = target?.id;
     if (!wineId) {
-      if (c.photo && photos >= PHOTO_BUDGET) break; // volgende ronde verder
-      if (c.photo) photos++;
+      const needed = (c.photo ? 1 : 0) + (c.back_photo ? 1 : 0);
+      if (needed && photos + needed > PHOTO_BUDGET) break; // volgende ronde verder
+      photos += needed;
       const made = await createFromCellar(env, user, c, parseCellarTime(t.created_at) ?? parseCellarTime(t.tasted_at) ?? Date.now());
       if (made.photoSkipped) photosSkipped++;
       wineId = made.id;
