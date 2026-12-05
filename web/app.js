@@ -10,6 +10,16 @@ const USERS = [
   { id: "tije", name: "Tije" },
 ];
 const userName = (id) => USERS.find((u) => u.id === id)?.name ?? id;
+/** Proevers van een notitie: de maker plus de mede-proevers (app-gebruikers). */
+const noteMembers = (n) => [n.user_id, ...(n.co_tasters || [])];
+const isMember = (n, u) => noteMembers(n).includes(u);
+const myNote = (w, me) => w.notes.find((n) => isMember(n, me));
+/** "Tije & Dorien + Piet" */
+function namesText(n) {
+  const who = noteMembers(n).map(userName);
+  const base = who.length > 1 ? `${who.slice(0, -1).join(", ")} & ${who[who.length - 1]}` : who[0];
+  return base + (n.guests?.length ? ` + ${n.guests.join(", ")}` : "");
+}
 
 const TYPES = ["rood", "wit", "rosé", "mousserend", "oranje", "dessert", "versterkt"];
 const ACQ = { gekocht: "Gekocht", gekregen: "Gekregen", restaurant: "Restaurant / bar", proeverij: "Proeverij / beurs", anders: "Anders" };
@@ -252,7 +262,7 @@ function shareText(w, withUrl = true) {
   const shared = w.notes.filter((n) => n.is_private !== 1);
   for (const n of shared) {
     if (n.rating == null && !n.quality) continue;
-    lines.push(`${n.rating != null ? `⭐ ${fmtRating(n.rating)}/5` : "🍷"}${n.quality ? ` (${n.quality})` : ""} – ${userName(n.user_id)}`);
+    lines.push(`${n.rating != null ? `⭐ ${fmtRating(n.rating)}/5` : "🍷"}${n.quality ? ` (${n.quality})` : ""} – ${namesText(n)}`);
   }
   const aromas = [...new Set(shared.flatMap((n) => [...(n.nose_aromas || []), ...(n.palate_aromas || [])]))].slice(0, 8);
   if (aromas.length) lines.push(`👃 ${aromas.join(", ")}`);
@@ -424,13 +434,13 @@ function activeFilterCount(f = state.filters) {
 }
 function searchText(w) {
   return [w.producer, w.name, w.vintage, w.country, w.region, w.appellation, w.classification, w.source, w.description, ...(w.grapes || []),
-    ...w.notes.flatMap((n) => [n.text, n.color_hue, n.color_note, n.nose_note, n.palate_note, n.conclusion_note, n.quality, n.food_pairing, n.occasion,
+    ...w.notes.flatMap((n) => [...(n.guests || []), n.text, n.color_hue, n.color_note, n.nose_note, n.palate_note, n.conclusion_note, n.quality, n.food_pairing, n.occasion,
       ...(n.nose_aromas || []), ...(n.palate_aromas || [])])].join(" ");
 }
 function applyFilters(wines, f) {
   const q = norm(f.q);
   const list = wines.filter((w) => {
-    if (f.users.length && !f.users.some((u) => w.created_by === u || w.notes.some((n) => n.user_id === u))) return false;
+    if (f.users.length && !f.users.some((u) => w.created_by === u || w.notes.some((n) => isMember(n, u)))) return false;
     if (f.types.length && !f.types.includes(w.wine_type)) return false;
     if (f.country && norm(w.country) !== norm(f.country)) return false;
     if (f.region && norm(w.region) !== norm(f.region)) return false;
@@ -710,6 +720,7 @@ function starInput(name, value) {
 
 function initWidgets(root) {
   initTastingWidgets(root);
+  bindTasters(root);
   // tag-invoer
   $$(".tagfield", root).forEach((tf) => {
     const hidden = $('input[type="hidden"]', tf);
@@ -890,11 +901,49 @@ function privacyField(n, privacy) {
   const label = privacy === "wine" ? "🔒 Alleen voor mij: deze fles en notitie zijn niet zichtbaar voor anderen" : "🔒 Alleen voor mij: deze notitie is niet zichtbaar voor anderen";
   return `<div class="privacy-box">
     <label class="check"><input type="checkbox" name="is_private" ${n.is_private === 1 ? "checked" : ""}> <span>${label}</span></label>
-    <p class="small muted" style="margin:6px 0 0">Standaard is je proefnotitie zichtbaar voor alle gebruikers. Privé-notities staan ook nooit op een openbare deelpagina.</p>
+    <p class="small muted" style="margin:6px 0 0">Standaard is je proefnotitie zichtbaar voor alle gebruikers. Mede-proevers zien een privé-notitie ook. Privé-notities staan nooit op een openbare deelpagina.</p>
   </div>`;
 }
 
-function noteFields(n = {}, wineType = "", privacy = "note") {
+/**
+ * "Geproefd door": de maker plus mede-proevers (app-gebruikers) en gasten zonder account.
+ * tasters = { author, editable, blocked: [ids die al een eigen notitie bij deze fles hebben] }
+ */
+function tastersField(n, tasters) {
+  const author = tasters.author;
+  const others = USERS.filter((u) => u.id !== author);
+  const chosen = n.co_tasters || [];
+  if (!tasters.editable) {
+    return `<div class="tasters-box"><div class="label">👥 Geproefd door</div>
+      <p style="margin:4px 0 0">${esc(namesText(n))}</p>
+      <p class="small muted" style="margin:6px 0 0">Dit is een gezamenlijke notitie die ${esc(userName(author))} heeft aangemaakt. Je kunt de inhoud mee bewerken; alleen ${esc(userName(author))} past aan wie er bij horen.</p></div>`;
+  }
+  return `<div class="tasters-box">
+    <div class="label">👥 Geproefd door</div>
+    <div class="chips" style="margin-top:6px">
+      <span class="chip-btn" aria-pressed="true" aria-disabled="true">${avatar(author)} ${esc(author === state.user.id ? "Jij" : userName(author))}</span>
+      ${others.map((u) => {
+        const blocked = tasters.blocked.includes(u.id) && !chosen.includes(u.id);
+        return `<button type="button" class="chip-btn taster-chip" data-u="${u.id}" aria-pressed="${chosen.includes(u.id)}" ${blocked ? 'disabled title="Heeft al een eigen notitie bij deze fles"' : ""}>${avatar(u.id)} ${esc(u.name)}${blocked ? " <i>(eigen notitie)</i>" : ""}</button>`;
+      }).join("")}
+    </div>
+    <input type="hidden" name="co_tasters" data-json="1" value="${esc(JSON.stringify(chosen))}">
+    <p class="small muted" style="margin:6px 0 10px">Samen geproefd? Tik de anderen aan: dan is dit één notitie voor jullie allemaal en hoeft niet iedereen een eigen notitie in te vullen.</p>
+    <div class="field"><span class="label">Andere personen <i class="muted">(zonder account)</i></span>${tagField("guests", n.guests || [], { placeholder: "Naam en Enter…" })}</div>
+  </div>`;
+}
+
+function bindTasters(root) {
+  $$(".taster-chip", root).forEach((b) => b.addEventListener("click", () => {
+    const hidden = root.querySelector('input[name="co_tasters"]');
+    let list = JSON.parse(hidden.value || "[]");
+    list = list.includes(b.dataset.u) ? list.filter((x) => x !== b.dataset.u) : [...list, b.dataset.u];
+    hidden.value = JSON.stringify(list);
+    b.setAttribute("aria-pressed", String(list.includes(b.dataset.u)));
+  }));
+}
+
+function noteFields(n = {}, wineType = "", privacy = "note", tasters = null) {
   const sectionHtml = (sec) => `
     <section class="tsec" id="sec-${sec.key}">
       <h3 class="tsec-head"><span aria-hidden="true">${sec.icon}</span> ${sec.label}</h3>
@@ -910,6 +959,7 @@ function noteFields(n = {}, wineType = "", privacy = "note") {
     </section>`;
   return `<div class="stack">
     <nav class="tnav" aria-label="Onderdelen">${TASTING.map((s2) => `<button type="button" data-jump="sec-${s2.key}">${s2.icon} ${s2.label}</button>`).join("")}</nav>
+    ${tasters ? tastersField(n, tasters) : ""}
     ${privacyField(n, privacy)}
     ${field("Geproefd op", `<input type="date" name="tasted_on" value="${esc(n.tasted_on ?? today())}">`)}
     ${TASTING.map(sectionHtml).join("")}
@@ -1122,7 +1172,7 @@ function noteHtml(n) {
   }).join("");
   const extra = [["Past bij", n.food_pairing], ["Gelegenheid", n.occasion]].filter(([, v]) => v);
   return `<div class="card note">
-    <div class="note-head">${avatar(n.user_id)}<div class="who"><b>${esc(userName(n.user_id))}</b>${n.is_private === 1 ? ' <span class="lock-badge">🔒 privé</span>' : ""}<div class="small muted">${n.tasted_on ? `Geproefd ${esc(fmtDate(n.tasted_on))}` : ""}</div></div>${starsHtml(n.rating)}</div>
+    <div class="note-head"><span class="avatars">${noteMembers(n).map((u) => avatar(u)).join("")}</span><div class="who"><b>${esc(namesText(n))}</b>${noteMembers(n).length + (n.guests?.length || 0) > 1 ? ' <span class="lock-badge">👥 samen</span>' : ""}${n.is_private === 1 ? ' <span class="lock-badge">🔒 privé</span>' : ""}<div class="small muted">${n.tasted_on ? `Geproefd ${esc(fmtDate(n.tasted_on))}` : ""}</div></div>${starsHtml(n.rating)}</div>
     ${sections}
     ${extra.map(([k, v]) => `<p><b>${k}:</b> ${esc(v)}</p>`).join("")}
     ${n.text ? `<p>${esc(n.text)}</p>` : ""}
@@ -1159,7 +1209,7 @@ async function renderDetail(id) {
 
 function drawDetail(w) {
   const me = state.user.id;
-  const mine = w.notes.find((n) => n.user_id === me);
+  const mine = myNote(w, me);
   const isOwner = w.created_by === me;
   const avg = avgRating(w);
   const isNew = state.justAdded === w.id;
@@ -1314,7 +1364,7 @@ async function renderPickWine() {
     const el = $("#picklist");
     if (!el) return;
     el.innerHTML = list.length ? `<div class="winelist">${list.map((w) => {
-      const mine = w.notes.some((n) => n.user_id === me);
+      const mine = w.notes.some((n) => isMember(n, me));
       return wineCard(w).replace(`href="#/wijn/${esc(w.id)}"`, `href="#/wijn/${esc(w.id)}/notitie"`)
         .replace('<div class="info">', `<div class="info">${mine ? '<span class="pill-mine">Jouw notitie staat er al – bewerken</span>' : ""}`);
     }).join("")}</div>` : '<div class="empty">Geen fles gevonden.</div>';
@@ -1432,7 +1482,7 @@ function renderAdd() {
       title: "Proefnotitie", nav: false, actions: cancel,
       body: `${steps}<p class="muted" style="margin-top:0">${esc(wineTitleFull(d.wine))}</p>
       <form id="noteform">
-        ${noteFields(d.note, d.wine.wine_type, "wine")}
+        ${noteFields(d.note, d.wine.wine_type, "wine", { author: state.user.id, editable: true, blocked: [] })}
         <div class="section-title">Gekocht of gekregen</div>
         ${acquisitionFields(d.wine)}
         <div class="btn-row" style="margin-top:20px">
@@ -1562,13 +1612,19 @@ async function renderEditWine(id) {
 async function renderEditNote(id) {
   let w;
   try { w = await getWineCached(id); } catch (e) { return toast(e.message); }
-  const mine = w.notes.find((n) => n.user_id === state.user.id);
+  const me = state.user.id;
+  const mine = myNote(w, me);
+  const author = mine?.user_id ?? me;
+  const iAmAuthor = author === me;
+  const blocked = w.notes.filter((x) => x !== mine).flatMap(noteMembers);
+  const privacy = w.created_by === author && w.notes.every((x) => x.user_id === author) ? "wine" : "note";
+  const delLabel = !mine ? "" : iAmAuthor ? ((mine.co_tasters?.length || mine.guests?.length) ? "Notitie verwijderen (voor iedereen)" : "Mijn notitie verwijderen") : "Mij uit deze notitie halen";
   render(shell({
     title: mine ? "Notitie bewerken" : "Proefnotitie", back: `#/wijn/${id}`, nav: false,
     body: `<p class="muted" style="margin-top:0">${esc(wineTitleFull(w))}</p>
-    <form id="nf">${noteFields(mine || {}, w.wine_type, w.created_by === state.user.id && w.notes.every((x) => x.user_id === state.user.id) ? "wine" : "note")}
+    <form id="nf">${noteFields(mine || {}, w.wine_type, privacy, { author, editable: iAmAuthor, blocked })}
       <button class="btn primary block" style="margin-top:20px" type="submit">Opslaan</button>
-      ${mine ? '<button class="btn danger block" style="margin-top:10px" type="button" id="delnote">Mijn notitie verwijderen</button>' : ""}
+      ${mine ? `<button class="btn danger block" style="margin-top:10px" type="button" id="delnote">${delLabel}</button>` : ""}
     </form>`,
   }));
   const form = $("#nf");
@@ -1588,9 +1644,15 @@ async function renderEditNote(id) {
     } catch (err) { toast(err.message); }
   });
   $("#delnote")?.addEventListener("click", async () => {
-    if (!confirm("Je proefnotitie verwijderen?")) return;
+    if (!confirm(iAmAuthor ? "Deze proefnotitie verwijderen?" : "Jezelf uit deze gezamenlijke notitie halen?")) return;
     try {
       const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "DELETE" });
+      if (!fresh) {
+        // de fles was privé en is nu niet meer zichtbaar voor jou
+        state.wines = state.wines?.filter((x) => x.id !== id) ?? null;
+        location.hash = "#/";
+        return;
+      }
       upsertLocal(fresh);
       location.hash = `#/wijn/${id}`;
     } catch (err) { toast(err.message); }
@@ -1853,7 +1915,7 @@ function csvExport() {
     const notes = w.notes.length ? w.notes : [null];
     for (const n of notes) {
       const tasting = TASTING.flatMap((sec) => [...sec.fields.map((f) => (f.kind === "aromas" ? (n?.[f.key] || []).join(", ") : n?.[f.key])), n?.[sec.note]]);
-      rows.push([...base, n ? userName(n.user_id) : "", n?.tasted_on, n?.rating != null ? fmtRating(n.rating) : "", ...tasting,
+      rows.push([...base, n ? namesText(n) : "", n?.tasted_on, n?.rating != null ? fmtRating(n.rating) : "", ...tasting,
         n?.food_pairing, n?.occasion, n?.text, n?.buy_again == null ? "" : n.buy_again ? "ja" : "nee", n?.is_private === 1 || w.is_private === 1 ? "ja" : "", ...tail]);
     }
   }
@@ -1875,7 +1937,7 @@ async function renderProfile() {
   let failedToday = 0;
   try { failedToday = (await api("/api/me")).failed_logins_today || 0; } catch { /* niet kritiek */ }
   const statsFor = (id) => {
-    const notes = wines.flatMap((w) => w.notes.filter((n) => n.user_id === id));
+    const notes = wines.flatMap((w) => w.notes.filter((n) => isMember(n, id)));
     const rated = notes.filter((n) => n.rating != null);
     return {
       added: wines.filter((w) => w.created_by === id).length,
