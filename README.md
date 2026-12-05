@@ -19,6 +19,11 @@ Een mobiele webapp voor Angela, Dorien en Tije om wijnproefnotities bij te houde
   - **Aroma's** kies je in een aromawiel-popup per categorie en subgroep, met zoeken en eigen aroma's. Bij smaak kan "zelfde als geur" in één tik.
   - Elke sectie heeft een vrij tekstveld. Daarnaast zijn er velden voor wat erbij past, de gelegenheid, een algemene indruk en of je de wijn nog eens zou kopen.
 - **Herkomst:** gekocht, gekregen, restaurant/bar of proeverij, met waar of van wie, prijs (per fles of per glas), datum en voorraad.
+- **Samen geproefd:**
+  - Bij **👥 Geproefd door** kies je de andere app-gebruikers die mee proefden, plus eventueel namen van mensen zonder account. Dan is het één notitie voor jullie allemaal.
+  - De notitie telt voor iedere proever: in de lijst, in het filter "Proever" en in de statistieken.
+  - Mede-proevers kunnen de inhoud mee bewerken of zichzelf uit de notitie halen. Alleen de maker past aan wie er bij horen.
+  - Wie bij een fles al een eigen notitie heeft, kan daar geen mede-proever worden. Zo telt niemand dubbel.
 - **Gedeeld of privé:**
   - Standaard zien alle gebruikers je proefnotitie.
   - Met **🔒 Alleen voor mij** is een notitie alleen voor jou zichtbaar. Bij een nieuwe fles die je zelf toevoegt, geldt dat ook voor de fles.

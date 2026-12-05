@@ -340,3 +340,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .privacy-box .check { align-items: flex-start; font-weight: 600; }
 .privacy-box .check input { margin-top: 2px; flex: none; }
 .lock-badge { font-size: .72rem; font-weight: 700; background: var(--soft); color: var(--muted); border-radius: 99px; padding: 1px 8px; margin-left: 4px; vertical-align: 1px; }
+
+/* Samen geproefd */
+.tasters-box { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--card); }
+.tasters-box > .label { font-weight: 700; }
+.tasters-box .chip-btn .avatar { width: 22px; height: 22px; font-size: .7rem; }
+.tasters-box .chip-btn[disabled] { opacity: .5; cursor: not-allowed; }
+.tasters-box .chip-btn[aria-disabled="true"] { cursor: default; }
+.note-head .avatars .avatar { width: 28px; height: 28px; font-size: .8rem; }

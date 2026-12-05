@@ -11,7 +11,7 @@
  */
 import { SessionUser } from "./auth";
 import { Env, HttpError, b64urlDecode, b64urlEncode, randomId } from "./util";
-import { NOTE_FIELDS, WINE_FIELDS, clean, getWine, insertSql, isIsoDate, storePhotoBytes } from "./wines";
+import { NOTE_FIELDS, NOTE_MEMBER, WINE_FIELDS, clean, getWine, insertSql, isIsoDate, storePhotoBytes } from "./wines";
 
 const CLIENT = "wijnnotities";
 const REQUEST_TTL_MS = 10 * 60 * 1000;
@@ -264,7 +264,7 @@ export async function unlink(env: Env, user: SessionUser) {
 async function annotate(env: Env, user: SessionUser, wines: CellarWine[]) {
   const rows = (
     await env.DB.prepare(
-      `SELECT w.id, w.cellar_wine_id, EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND n.user_id = ?1) AS mine
+      `SELECT w.id, w.cellar_wine_id, EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND ${NOTE_MEMBER("n")}) AS mine
        FROM wines w WHERE w.cellar_wine_id IS NOT NULL AND (w.is_private = 0 OR w.created_by = ?1)`,
     )
       .bind(user.id)
@@ -332,11 +332,11 @@ async function createFromCellar(env: Env, user: SessionUser, c: CellarWine, crea
 export async function selectCellarWine(env: Env, user: SessionUser, cellarId: string) {
   const c = await cellarWine(env, user, cellarId);
   const existing = await env.DB.prepare(
-    `SELECT w.id FROM wines w WHERE w.cellar_wine_id = ? AND (w.is_private = 0 OR w.created_by = ?)
-       AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND n.user_id = ?)
+    `SELECT w.id FROM wines w WHERE w.cellar_wine_id = ?2 AND (w.is_private = 0 OR w.created_by = ?1)
+       AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND ${NOTE_MEMBER("n")})
      ORDER BY w.created_at DESC LIMIT 1`,
   )
-    .bind(c.id, user.id, user.id)
+    .bind(user.id, c.id)
     .first<{ id: string }>();
   if (existing) return { wine: await getWine(env, existing.id, user.id), created: false, bottles_in_cellar: c.bottles_in_cellar };
   const made = await createFromCellar(env, user, c, Date.now());
@@ -412,7 +412,7 @@ export async function importCellarTastings(env: Env, user: SessionUser) {
     // Liefst de fles waar de ander dezelfde dag een notitie bij schreef; anders een fles zonder notitie van jou.
     const target = await env.DB.prepare(
       `SELECT w.id FROM wines w WHERE w.cellar_wine_id = ?1 AND (w.is_private = 0 OR w.created_by = ?2)
-         AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND n.user_id = ?2)
+         AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND ${NOTE_MEMBER("n", "?2")})
        ORDER BY EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND n.tasted_on = ?3) DESC, w.created_at ASC LIMIT 1`,
     )
       .bind(c.id, user.id, tastedOn)
