@@ -135,6 +135,7 @@ function starsHtml(r, { showVal = true, size = 16 } = {}) {
   const stars = [1, 2, 3, 4, 5].map((i) => `<span style="display:inline-block;width:${size}px;height:${size}px">${starSvg(Math.max(0, Math.min(1, r - i + 1)))}</span>`).join("");
   return `<span class="stars" role="img" aria-label="${fmtRating(r)} van 5 sterren">${stars}${showVal ? `<span class="val">${fmtRating(r)}</span>` : ""}</span>`;
 }
+const guestAvatar = (name) => `<span class="avatar guest" title="${esc(name)} (gast)">${esc(String(name).trim()[0]?.toUpperCase() || "?")}</span>`;
 const avatar = (id, cls = "") => `<span class="avatar u-${esc(id)} ${cls}" title="${esc(userName(id))}">${esc(userName(id)[0] || "?")}</span>`;
 
 // ---------- API ----------
@@ -487,7 +488,10 @@ function distinct(values) {
 
 function wineCard(w) {
   const avg = avgRating(w);
-  const tasters = [...new Set(w.notes.map((n) => n.user_id))];
+  // Alle proevers: makers en mede-proevers van de notities, plus gasten zonder account.
+  const tasters = [...new Set(w.notes.flatMap(noteMembers))];
+  const guests = [...new Set(w.notes.flatMap((n) => n.guests || []))];
+  const people = [...(tasters.length ? tasters : [w.created_by]).map((u) => avatar(u)), ...guests.map(guestAvatar)];
   const sub = [w.vintage, originLine(w)].filter(Boolean).join(" · ");
   return `<a class="card winecard" href="#/wijn/${esc(w.id)}">
     ${w.thumb_url ? `<img class="thumb" loading="lazy" src="${esc(photoSrc(w.thumb_url))}" alt="">` : `<div class="thumb placeholder">${icons.bottle}</div>`}
@@ -497,7 +501,7 @@ function wineCard(w) {
       ${w.grapes?.length ? `<div class="sub">${esc(w.grapes.join(", "))}</div>` : ""}
       <div class="bottom">
         ${avg != null ? starsHtml(avg) : '<span class="muted small">Nog geen score</span>'}
-        <span style="display:flex;align-items:center;gap:8px">${w.price != null ? `<span class="small muted">${fmtPrice(w.price)}</span>` : ""}<span class="avatars">${(tasters.length ? tasters : [w.created_by]).map((u) => avatar(u)).join("")}</span></span>
+        <span style="display:flex;align-items:center;gap:8px">${w.price != null ? `<span class="small muted">${fmtPrice(w.price)}</span>` : ""}<span class="avatars">${people.slice(0, 5).join("")}${people.length > 5 ? `<span class="avatar more" title="${people.length - 5} meer">+${people.length - 5}</span>` : ""}</span></span>
       </div>
     </div>
   </a>`;
