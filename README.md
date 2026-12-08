@@ -1,10 +1,10 @@
 # Wijnnotities
 
-Een mobiele webapp voor Angela, Dorien en Tije om wijnproefnotities bij te houden en te delen.
+Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor Angela, Dorien en Tije; nieuwe gebruikers kunnen zich aanmelden en krijgen na goedkeuring door Tije een eigen, privé omgeving.
 
 **Wat kan de app?**
 
-- **Inloggen:** drie accounts, elk met een eigen pincode van 4 cijfers. Na 5 foute pogingen per dag kan het account die dag niet meer inloggen op een nieuw apparaat.
+- **Inloggen:** met e-mailadres, een sterk wachtwoord en 2FA (een code uit een authenticator-app). Angela, Dorien en Tije beginnen nog met hun pincode en stappen eenmalig over; zie *Accounts, omgevingen en groepen*.
 - **Wijn toevoegen in drie stappen:**
   1. Foto van de voorkant maken of kiezen, en optioneel ook van het achteretiket.
   2. De AI (Claude) herkent de wijn op basis van één of beide foto's, en jij controleert het resultaat en keurt het goed.
@@ -24,8 +24,9 @@ Een mobiele webapp voor Angela, Dorien en Tije om wijnproefnotities bij te houde
   - De notitie telt voor iedere proever: in de lijst, in het filter "Proever" en in de statistieken.
   - Mede-proevers kunnen de inhoud mee bewerken of zichzelf uit de notitie halen. Alleen de maker past aan wie er bij horen.
   - Wie bij een fles al een eigen notitie heeft, kan daar geen mede-proever worden. Zo telt niemand dubbel.
-- **Gedeeld of privé:**
-  - Standaard zien alle gebruikers je proefnotitie.
+- **Omgevingen:** iedereen heeft een eigen **privé-omgeving** die alleen hij of zij ziet, en kan in **groepen** zitten waarin de leden elkaars flessen zien en samen notities maken. Bij het toevoegen kies je waar de fles komt.
+- **Gedeeld of privé binnen een groep:**
+  - Standaard zien alle leden van de groep je proefnotitie.
   - Met **🔒 Alleen voor mij** is een notitie alleen voor jou zichtbaar. Bij een nieuwe fles die je zelf toevoegt, geldt dat ook voor de fles.
   - Privé-notities en privé-flessen staan nooit op een openbare deelpagina. Een privé-fles kan niet gedeeld worden.
 - **Meerdere proevers per wijn:** iedereen kan een eigen notitie toevoegen aan een wijn die een ander heeft ingevoerd: via **+ → Proefnotitie bij een fles uit de lijst**, of via de knop in de wijn zelf. De app waarschuwt als je een wijn toevoegt die al in de lijst staat.
@@ -36,9 +37,60 @@ Een mobiele webapp voor Angela, Dorien en Tije om wijnproefnotities bij te houde
 - **Delen:**
   - **Deel met foto** opent het deelmenu van de telefoon, met de foto van de fles plus tekst en link (bijvoorbeeld naar WhatsApp).
   - **WhatsApp** opent WhatsApp met tekst en een link naar een openbare alleen-lezen pagina van die ene wijn. WhatsApp toont daarbij de foto als preview.
-  - Het totaaloverzicht blijft achter de pincode.
-- **Overig:** exporteren naar CSV (Excel), pincode wijzigen, donkere modus, en op het beginscherm te zetten als app.
+  - Een openbare deellink staat alleen aan voor flessen waarvoor je dat bewust aanzet (**Deellink aanzetten** in de wijn). Bestaande flessen van Angela, Dorien en Tije en nieuwe flessen in hun groep staan standaard aan, zoals voorheen.
+  - Het totaaloverzicht blijft achter de login.
+- **Overig:** exporteren naar CSV (Excel), wachtwoord wijzigen, donkere modus, en op het beginscherm te zetten als app.
 - **Wijnkelder (alleen Angela en Tije):** zie *Koppeling met de wijnkelder* hieronder. Proef een fles uit jullie wijnkelder, met de gegevens en etiketfoto uit de kelder, en verplaats daarna de gedronken fles(sen) naar de historie van de wijnkelder.
+
+## Accounts, omgevingen en groepen
+
+### Aanmelden (nieuwe gebruikers)
+
+1. Op het inlogscherm: **Account aanmaken** met naam, e-mailadres en wachtwoord.
+2. Bevestigen via de link in de e-mail (24 uur geldig, één keer te gebruiken).
+3. Inloggen en 2FA instellen met een authenticator-app (bijv. Google Authenticator, Microsoft Authenticator, 1Password). Op de telefoon opent de knop de app direct; anders typ je de getoonde sleutel over. Daarna krijg je 10 herstelcodes voor als je telefoon kwijt is: bewaar die.
+4. Tije krijgt een e-mail en keurt de aanmelding goed onder **Profiel → Beheer**. Pas daarna kan de nieuwe gebruiker de app gebruiken; die krijgt daarvan een e-mail.
+
+**Wachtwoordeisen:** minstens 12 tekens, niet je naam of e-mailadres, en niet voorkomend in bekende datalekken (gecontroleerd via [Have I Been Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords) met k-anonimiteit: alleen de eerste 5 tekens van een SHA-1-hash gaan de deur uit). Is die dienst onbereikbaar, dan gaat de aanmelding door zonder die controle.
+
+### Overstappen (Angela, Dorien en Tije)
+
+Zodra het e-mailadres van de app is ingesteld (zie *E-mail instellen*), vraagt de app na het inloggen met pincode om eenmalig over te stappen: e-mailadres + wachtwoord kiezen, e-mail bevestigen en 2FA instellen. Daarna werkt de pincode niet meer en log je overal opnieuw in met e-mail, wachtwoord en 2FA. Alle bestaande flessen en notities blijven gewoon in de groep **Angela, Dorien & Tije**. Geen goedkeuring nodig.
+
+**Tije eerst:** beheer (goedkeuren van nieuwe gebruikers) kan alleen na inloggen met e-mail, wachtwoord en 2FA.
+
+### Omgevingen en groepen
+
+- **Privé:** wat je hier toevoegt, ziet alleen jij. Dit is de standaard voor nieuwe gebruikers.
+- **Groepen** (onder **Profiel → Groepen**):
+  - Iedereen kan groepen aanmaken (max. 20) en goedgekeurde gebruikers uitnodigen op e-mailadres (max. 30 leden per groep).
+  - Een uitnodiging moet eerst geaccepteerd worden; daarna zien de leden elkaars flessen in die groep en kunnen ze samen proeven (**👥 Geproefd door**) of een eigen notitie toevoegen.
+  - De maker kan de groep hernoemen, leden verwijderen en de groep verwijderen zolang er geen flessen in staan. Leden kunnen een groep verlaten.
+  - Binnen een groep kan een notitie nog steeds **🔒 Alleen voor mij** zijn.
+- **Verplaatsen:** de maker van een fles kan die naar een andere omgeving verplaatsen, als alle proevers van die fles daar lid zijn.
+- **Filter:** bovenaan de lijst kies je *Alles*, *Privé* of een groep.
+- Notities uit andere omgevingen zijn nooit zichtbaar: de server geeft alleen flessen uit omgevingen waarvan je actief lid bent.
+
+### Limieten voor nieuwe gebruikers
+
+| Wat | Nieuwe gebruikers | Angela, Dorien, Tije |
+|---|---|---|
+| Nieuwe proefnotities (incl. nieuwe flessen) | 15 per dag, 30 per 7 dagen | geen limiet |
+| AI-herkenningen | 5 per dag (`NEW_USER_AI_DAILY_LIMIT`) | 50 per dag (`AI_DAILY_LIMIT`) |
+
+Een dag is een UTC-dag (tot 01:00 of 02:00 Nederlandse tijd); de week is de afgelopen 7 dagen. Onder **Profiel** ziet iedereen het eigen gebruik.
+
+### Beheer (alleen Tije)
+
+Onder **Profiel → Beheer**: aanmeldingen goedkeuren of afwijzen, accounts blokkeren en deblokkeren, en 2FA van een account uitzetten (die persoon stelt het dan opnieuw in bij inloggen; doe dit alleen als je zeker weet dat het verzoek van die persoon zelf komt).
+
+**Wachtwoord vergeten:** via **Wachtwoord vergeten?** op het inlogscherm (link 1 uur geldig). 2FA blijft daarbij nodig.
+
+**Telefoon met de authenticator-app kwijt:** log in met een herstelcode in plaats van de 2FA-code, of laat Tije 2FA uitzetten.
+
+### Wijnkelder
+
+De koppeling met de wijnkelder blijft alleen voor Angela en Tije. Die werkt op hun vaste accounts (`angela`, `tije`); nieuwe accounts kunnen nooit koppelen, ook niet met dezelfde naam.
 
 ## Koppeling met de wijnkelder
 
@@ -118,17 +170,18 @@ Maak op **https://platform.claude.com/settings/keys** een API-sleutel aan (begin
 | `CLOUDFLARE_ACCOUNT_ID` | je Cloudflare Account ID |
 | `ANTHROPIC_API_KEY` | de Claude API-sleutel (begint met `sk-ant-`) |
 | `INITIAL_PINS` | startpincodes, bv. `angela:4821,dorien:1937,tije:6054` |
-| `RESEND_API_KEY` | (optioneel) API-sleutel van [Resend](https://resend.com) voor de e-mail bij een geblokkeerd account (begint met `re_`) |
-| `ALERT_EMAIL` | (optioneel) ontvanger van die e-mail; zonder eigen domein bij Resend moet dit het e-mailadres van je Resend-account zijn |
+| `RESEND_API_KEY` | API-sleutel van [Resend](https://resend.com) voor alle e-mail (begint met `re_`) |
+| `ALERT_EMAIL` | ontvanger van meldingen aan de beheerder (nieuwe aanmelding, geblokkeerd account); zonder eigen domein bij Resend moet dit het e-mailadres van je Resend-account zijn |
 
 **Settings → Secrets and variables → Actions → *Variables***:
 
 | Naam | Waarde |
 |---|---|
 | `D1_DATABASE_ID` | het Database ID van de D1-database `wijnapp` |
+| `MAIL_FROM` | afzender op je eigen, bij Resend geverifieerde domein, bv. `Wijnnotities <noreply@jouwdomein.nl>` (zie *E-mail instellen*) |
 
 Automatisch geregeld, hoef je niet in te stellen:
-- `SESSION_SECRET` wordt bij de eerste uitrol willekeurig aangemaakt en in Cloudflare bewaard.
+- `SESSION_SECRET` wordt bij de eerste uitrol willekeurig aangemaakt en in Cloudflare bewaard. **Verander of verwijder deze nooit:** behalve de sessies zijn ook de wachtwoord-hashes en de versleutelde 2FA-sleutels ervan afhankelijk. Een nieuwe waarde betekent dat niemand meer kan inloggen.
 - Het adres van de app wordt opgezocht bij Cloudflare (`wijnnotities.pages.dev`). Wil je een eigen domein, zet dan de variabele `APP_URL`.
 
 Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Source** op **GitHub Actions**.
@@ -141,7 +194,18 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
    - iPhone: Safari → Deel → *Zet op beginscherm*
    - Android: Chrome-menu → *Toevoegen aan startscherm*
 
-## Pincodes
+### 5. E-mail instellen (eigen domein)
+
+Registreren, e-mail bevestigen, wachtwoord vergeten en het overstappen naar e-mail + 2FA werken pas als de app e-mail kan sturen naar willekeurige adressen. Resend doet dat alleen vanaf een domein dat je bezit en bij Resend hebt geverifieerd. Zolang dat niet is ingesteld, blijft alles werken zoals voorheen (pincodes, geen registratie).
+
+1. Koop een domein bij een registrar naar keuze (bijv. `jouwdomein.nl`, ca. € 10 per jaar).
+2. Resend → **Domains → Add domain**, vul het domein in en zet de DNS-records die Resend toont bij je registrar (of bij Cloudflare DNS als het domein daar staat). Klik op **Verify** en wacht tot de status *Verified* is.
+3. GitHub → **Settings → Secrets and variables → Actions → *Variables*** → `MAIL_FROM`, bv. `Wijnnotities <noreply@jouwdomein.nl>`.
+4. Zorg dat de secrets `RESEND_API_KEY` en `ALERT_EMAIL` zijn ingesteld.
+5. Rol opnieuw uit: **Actions → Uitrollen naar Cloudflare → Run workflow**.
+6. Tije stapt als eerste over (zie *Overstappen*), daarna Angela en Dorien.
+
+## Pincodes (tot de overstap)
 
 - **Eerste keer inloggen:** iedereen logt in met de startpincode uit `INITIAL_PINS` en moet daarna direct een eigen pincode kiezen. Daarvoor werkt de app niet.
 - **Zwakke pincodes:** 4× hetzelfde cijfer (1111), een reeks (1234, 4321) en een herhaald paar (1212) worden geweigerd.
@@ -160,7 +224,13 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 
 - **Inloggen:**
   - Het overzicht, de notities en het toevoegen of wijzigen werken alleen na inloggen.
-  - Pincodes worden gehasht opgeslagen (PBKDF2-SHA256 met een unieke salt per gebruiker).
+  - Wachtwoorden en pincodes worden gehasht opgeslagen (PBKDF2-SHA256, 100.000 rondes, unieke salt per gebruiker); wachtwoorden daarnaast met een geheime "pepper" afgeleid van `SESSION_SECRET`, zodat een gelekte database alleen niet genoeg is om ze te kraken.
+  - 2FA volgens TOTP (RFC 6238, 30 seconden, 6 cijfers). Een code werkt maar één keer. De 2FA-sleutel staat versleuteld (AES-GCM) in de database; herstelcodes alleen als hash.
+  - Inloggen gaat in twee stappen: na het juiste wachtwoord krijg je alleen een kortlevend tussenbewijs waarmee je niets anders kunt dan de 2FA-code invoeren.
+  - Foutmeldingen verraden niet of een e-mailadres bestaat.
+  - Per account max. 10 foute wachtwoorden en 10 foute 2FA-codes per dag; per netwerk max. 50 inlogpogingen en 10 aanmeldingen per dag.
+  - E-maillinks (bevestigen, wachtwoord herstellen) zijn eenmalig, verlopen, en worden alleen als hash bewaard.
+  - Wachtwoord wijzigen of herstellen logt je overal uit.
   - Sessies zijn ondertekend (HMAC) en 180 dagen geldig.
 - **Bescherming tegen raden:**
   - Elke poging wordt vóór de controle in één databasestap geteld; een geslaagde poging telt achteraf niet mee. Ook veel pogingen tegelijk komen zo niet langs de blokkade.
@@ -178,7 +248,7 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
   - De server controleert aan de inhoud of een upload echt een JPEG, PNG of WebP is.
   - Foto's staan op willekeurige, niet te raden adressen, zodat WhatsApp ze als preview kan tonen.
 - **AI-kosten:**
-  - Maximaal 50 AI-herkenningen per persoon per dag (`AI_DAILY_LIMIT` in `worker/wrangler.toml`). Mislukte herkenningen tellen niet mee.
+  - Maximaal 50 AI-herkenningen per dag voor Angela, Dorien en Tije (`AI_DAILY_LIMIT`) en 5 voor nieuwe gebruikers (`NEW_USER_AI_DAILY_LIMIT`), in `worker/wrangler.toml`. Mislukte herkenningen tellen niet mee.
   - Stel daarnaast een maandlimiet in op https://platform.claude.com.
 - **Openbare deelpagina's:**
   - Die staan op `…/s/<id>`. Iedereen met de link kan ze bekijken; het id is willekeurig en niet te raden.
@@ -187,8 +257,9 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 - **Oud adres (`wijnapp-api….workers.dev`):**
   - Dat adres stuurt alleen nog oude deellinks door naar het nieuwe adres en toont oude foto's.
   - De API is daar niet meer bereikbaar.
-- **Privé:** de server geeft privé-notities en privé-flessen alleen aan de maker. Andere gebruikers en de openbare deelpagina krijgen ze ook niet via de API.
-- **Wie mag wat wijzigen:** alleen degene die een wijn heeft toegevoegd kan die bewerken of verwijderen. Iedereen beheert alleen de eigen proefnotitie.
+- **Privé:** de server geeft flessen alleen aan leden van de omgeving waarin ze staan, en privé-notities en privé-flessen alleen aan de maker. Andere gebruikers en de openbare deelpagina krijgen ze ook niet via de API.
+- **Deelpagina's** werken alleen voor flessen waarvan de deellink aan staat en die niet privé zijn.
+- **Wie mag wat wijzigen:** alleen degene die een wijn heeft toegevoegd kan die bewerken, verwijderen, verplaatsen of de deellink aan- en uitzetten. Iedereen beheert alleen de eigen proefnotitie.
 - **Foto's naar Anthropic:** voor de herkenning gaan foto's naar de Claude API van Anthropic. Zet geen persoonlijke dingen in beeld.
 
 ## AI-instellingen

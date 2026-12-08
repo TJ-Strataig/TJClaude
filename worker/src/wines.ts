@@ -2,6 +2,9 @@ import { WINE_TYPES } from "./ai";
 import { TASTING_ENUMS } from "./tasting";
 import { SessionUser } from "./auth";
 import { Env, HttpError, randomId } from "./util";
+import { activeSpace, personalSpaceId } from "./spaces";
+import { releaseDailySlot, takeDailySlot } from "./auth";
+import { utcDay } from "./util";
 
 type FieldKind = "text" | "int" | "num" | "list" | "bool" | "date";
 
@@ -33,7 +36,8 @@ const NOTE_LISTS = ["nose_aromas", "palate_aromas", "co_tasters", "guests"];
 export const NOTE_MEMBER = (n: string, param = "?1") =>
   `(${n}.user_id = ${param} OR EXISTS (SELECT 1 FROM json_each(${n}.co_tasters) WHERE json_each.value = ${param}))`;
 const NOTE_VISIBLE = `(n.is_private = 0 OR ${NOTE_MEMBER("n")})`;
-const WINE_VISIBLE = `(w.is_private = 0 OR w.created_by = ?1 OR EXISTS (SELECT 1 FROM notes m WHERE m.wine_id = w.id AND ${NOTE_MEMBER("m")}))`;
+const IN_MY_SPACES = `w.space_id IN (SELECT sm.space_id FROM space_members sm WHERE sm.user_id = ?1 AND sm.status = 'active')`;
+const WINE_VISIBLE = `(${IN_MY_SPACES} AND (w.is_private = 0 OR w.created_by = ?1 OR EXISTS (SELECT 1 FROM notes m WHERE m.wine_id = w.id AND ${NOTE_MEMBER("m")})))`;
 
 const ACQUISITIONS = ["gekocht", "gekregen", "restaurant", "proeverij", "anders"];
 const PRICE_UNITS = ["fles", "glas"];
@@ -163,7 +167,11 @@ export async function listWines(env: Env, viewer: string) {
 
 /** Eén wijn zoals `viewer` hem mag zien; viewer null = openbare deelpagina (alleen gedeelde wijn en notities). */
 export async function getWine(env: Env, id: string, viewer: string | null) {
-  const wine = await env.DB.prepare(`SELECT w.* FROM wines w WHERE w.id = ?2 AND ${WINE_VISIBLE}`)
+  const wine = await env.DB.prepare(
+    viewer === null
+      ? "SELECT w.* FROM wines w WHERE w.id = ?2 AND w.public_share = 1 AND w.is_private = 0 AND ?1 = ''"
+      : `SELECT w.* FROM wines w WHERE w.id = ?2 AND ${WINE_VISIBLE}`,
+  )
     .bind(viewer ?? "", id)
     .first<Record<string, unknown>>();
   if (!wine) return null;
@@ -217,7 +225,7 @@ function updateSql(table: string, data: Record<string, unknown>, id: string) {
 /** Nieuwe wijn: multipart met velden `data` (JSON: {wine, note, ai}), `photo` en `thumb`. */
 export async function createWine(env: Env, user: SessionUser, req: Request) {
   const form = await req.formData();
-  let payload: { wine?: Record<string, unknown>; note?: Record<string, unknown>; ai?: unknown };
+  let payload: { wine?: Record<string, unknown>; note?: Record<string, unknown>; ai?: unknown; space_id?: string };
   try {
     payload = JSON.parse(String(form.get("data") ?? "{}"));
   } catch {
@@ -225,6 +233,11 @@ export async function createWine(env: Env, user: SessionUser, req: Request) {
   }
   const wine = clean(payload.wine ?? {}, WINE_FIELDS);
   if (!wine.producer && !wine.name) throw new HttpError(400, "Vul minimaal producent of naam in");
+  const space = await activeSpace(env, user.id, String(payload.space_id || personalSpaceId(user.id)));
+  if (!space) throw new HttpError(403, "Je kunt alleen flessen toevoegen aan je eigen omgeving of een groep waar je lid van bent.");
+  const note = payload.note ? clean(payload.note, NOTE_FIELDS) : null;
+  if (note && "co_tasters" in note) note.co_tasters = await checkCoTasters(env, user.id, note.co_tasters, null, null, space.id);
+  await takeEntrySlot(env, user);
 
   const id = crypto.randomUUID();
   const now = Date.now();
@@ -232,11 +245,9 @@ export async function createWine(env: Env, user: SessionUser, req: Request) {
   const thumbKey = await storePhoto(env, form.get("thumb"), "thumbs", id);
   const backKey = await storePhoto(env, form.get("back_photo"), "photos", id);
 
-  const note = payload.note ? clean(payload.note, NOTE_FIELDS) : null;
-  if (note && "co_tasters" in note) note.co_tasters = await checkCoTasters(env, user.id, note.co_tasters, null, null);
   const stmts = [];
   const w = insertSql("wines", {
-    ...wine, is_private: note?.is_private === 1 ? 1 : 0, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey, back_photo_key: backKey,
+    ...wine, is_private: note?.is_private === 1 ? 1 : 0, space_id: space.id, public_share: space.default_public ? 1 : 0, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey, back_photo_key: backKey,
     ai_data: payload.ai ? JSON.stringify(payload.ai).slice(0, 20000) : null,
   });
   stmts.push(env.DB.prepare(w.sql).bind(...w.values));
@@ -249,10 +260,10 @@ export async function createWine(env: Env, user: SessionUser, req: Request) {
 }
 
 async function requireOwnWine(env: Env, user: SessionUser, id: string) {
-  const row = await env.DB.prepare("SELECT id, created_by, photo_key, thumb_key, back_photo_key FROM wines WHERE id = ?")
+  const row = await env.DB.prepare("SELECT id, created_by, space_id, photo_key, thumb_key, back_photo_key FROM wines WHERE id = ?")
     .bind(id)
-    .first<{ id: string; created_by: string; photo_key: string | null; thumb_key: string | null; back_photo_key: string | null }>();
-  if (!row) throw new HttpError(404, "Wijn niet gevonden");
+    .first<{ id: string; created_by: string; space_id: string; photo_key: string | null; thumb_key: string | null; back_photo_key: string | null }>();
+  if (!row || !(await activeSpace(env, user.id, row.space_id))) throw new HttpError(404, "Wijn niet gevonden");
   if (row.created_by !== user.id) throw new HttpError(403, "Alleen degene die de wijn heeft toegevoegd kan dit wijzigen");
   return row;
 }
@@ -312,7 +323,7 @@ export async function deleteWine(env: Env, user: SessionUser, id: string) {
  * al een eigen notitie heeft of al mede-proever is van een andere notitie (anders telt diegene dubbel).
  * Geeft de opgeschoonde lijst als JSON terug.
  */
-async function checkCoTasters(env: Env, authorId: string, raw: unknown, wineId: string | null, noteId: string | null): Promise<string> {
+async function checkCoTasters(env: Env, authorId: string, raw: unknown, wineId: string | null, noteId: string | null, spaceId: string): Promise<string> {
   let list: string[];
   try {
     list = JSON.parse(String(raw ?? "[]"));
@@ -325,6 +336,13 @@ async function checkCoTasters(env: Env, authorId: string, raw: unknown, wineId: 
   const names = new Map(users.map((u) => [u.id, u.name]));
   const unknown = list.filter((x) => !names.has(x));
   if (unknown.length) throw new HttpError(400, `Onbekende mede-proever: ${unknown.join(", ")}`);
+  const members = new Set(
+    (await env.DB.prepare("SELECT user_id FROM space_members WHERE space_id = ? AND status = 'active'").bind(spaceId).all<{ user_id: string }>()).results.map((r) => r.user_id),
+  );
+  const outside = list.filter((x) => !members.has(x));
+  if (outside.length) {
+    throw new HttpError(400, `Mede-proevers moeten lid zijn van deze omgeving: ${outside.map((x) => names.get(x)).join(", ")} is dat niet.`);
+  }
   if (wineId) {
     for (const id of list) {
       const clash = await env.DB.prepare(`SELECT n.id, n.is_private FROM notes n WHERE n.wine_id = ?2 AND n.id <> ?3 AND ${NOTE_MEMBER("n")} LIMIT 1`)
@@ -353,9 +371,9 @@ async function findMyNote(env: Env, userId: string, wineId: string) {
  * dan wordt die bijgewerkt. Alleen de maker past de lijst met proevers (co_tasters, guests) aan.
  */
 export async function upsertNote(env: Env, user: SessionUser, wineId: string, body: Record<string, unknown>) {
-  const wine = await env.DB.prepare(`SELECT w.id, w.created_by, w.is_private FROM wines w WHERE w.id = ?2 AND ${WINE_VISIBLE}`)
+  const wine = await env.DB.prepare(`SELECT w.id, w.created_by, w.is_private, w.space_id FROM wines w WHERE w.id = ?2 AND ${WINE_VISIBLE}`)
     .bind(user.id, wineId)
-    .first<{ id: string; created_by: string; is_private: number }>();
+    .first<{ id: string; created_by: string; is_private: number; space_id: string }>();
   if (!wine) throw new HttpError(404, "Wijn niet gevonden");
   const data = clean(body, NOTE_FIELDS);
   const now = Date.now();
@@ -365,7 +383,8 @@ export async function upsertNote(env: Env, user: SessionUser, wineId: string, bo
     delete data.co_tasters; // mede-proevers bewerken de inhoud, niet wie er bij de notitie horen
     delete data.guests;
   }
-  if ("co_tasters" in data) data.co_tasters = await checkCoTasters(env, author, data.co_tasters, wineId, current?.id ?? null);
+  if ("co_tasters" in data) data.co_tasters = await checkCoTasters(env, author, data.co_tasters, wineId, current?.id ?? null, wine.space_id);
+  if (!current) await takeEntrySlot(env, user);
   if (current) {
     const u = updateSql("notes", { ...data, updated_at: now }, current.id);
     await env.DB.prepare(u.sql).bind(...u.values).run();
@@ -396,4 +415,78 @@ export async function deleteNote(env: Env, user: SessionUser, wineId: string) {
       .run();
   }
   return getWine(env, wineId, user.id);
+}
+
+// ---------- limieten voor nieuwe gebruikers ----------
+
+export const NEW_USER_DAY_LIMIT = 15;
+export const NEW_USER_WEEK_LIMIT = 30;
+
+/**
+ * Nieuwe gebruikers (niet Angela, Dorien, Tije): maximaal 15 nieuwe flessen/proefnotities per dag en 30 per 7 dagen.
+ * Atomisch geteld vóór het opslaan; verwijderen geeft geen ruimte terug.
+ */
+export async function takeEntrySlot(env: Env, user: SessionUser) {
+  if (user.legacy) return;
+  const today = await takeDailySlot(env, "entry", user.id, NEW_USER_DAY_LIMIT);
+  if (today === null) throw new HttpError(429, `Je kunt maximaal ${NEW_USER_DAY_LIMIT} proefnotities per dag toevoegen. Morgen kan het weer.`);
+  const days = Array.from({ length: 7 }, (_, i) => utcDay(Date.now() - i * 86400_000));
+  const week = await env.DB.prepare(
+    `SELECT COALESCE(SUM(count), 0) AS c FROM daily_counters WHERE kind = 'entry' AND user_id = ? AND day IN (${days.map(() => "?").join(",")})`,
+  )
+    .bind(user.id, ...days)
+    .first<{ c: number }>();
+  if ((week?.c ?? 0) > NEW_USER_WEEK_LIMIT) {
+    await releaseDailySlot(env, "entry", user.id);
+    throw new HttpError(429, `Je kunt maximaal ${NEW_USER_WEEK_LIMIT} proefnotities per 7 dagen toevoegen.`);
+  }
+}
+
+/** Hoeveel heeft deze gebruiker vandaag / deze 7 dagen toegevoegd (voor de app). */
+export async function entryUsage(env: Env, user: SessionUser) {
+  if (user.legacy) return null;
+  const days = Array.from({ length: 7 }, (_, i) => utcDay(Date.now() - i * 86400_000));
+  const rows = (
+    await env.DB.prepare(`SELECT day, count FROM daily_counters WHERE kind = 'entry' AND user_id = ? AND day IN (${days.map(() => "?").join(",")})`)
+      .bind(user.id, ...days)
+      .all<{ day: string; count: number }>()
+  ).results;
+  return {
+    today: rows.find((r) => r.day === days[0])?.count ?? 0,
+    week: rows.reduce((s2, r) => s2 + r.count, 0),
+    day_limit: NEW_USER_DAY_LIMIT,
+    week_limit: NEW_USER_WEEK_LIMIT,
+  };
+}
+
+// ---------- openbare deellink en verplaatsen ----------
+
+/** Openbare deellink aan of uit. Alleen voor wie de fles ziet; niet voor privé-flessen. */
+export async function setPublicShare(env: Env, user: SessionUser, wineId: string, on: boolean) {
+  const wine = await env.DB.prepare(`SELECT w.id, w.is_private FROM wines w WHERE w.id = ?2 AND ${WINE_VISIBLE}`)
+    .bind(user.id, wineId)
+    .first<{ id: string; is_private: number }>();
+  if (!wine) throw new HttpError(404, "Wijn niet gevonden");
+  if (on && wine.is_private) throw new HttpError(400, "Een privé fles kan niet openbaar gedeeld worden.");
+  await env.DB.prepare("UPDATE wines SET public_share = ?, updated_at = ? WHERE id = ?").bind(on ? 1 : 0, Date.now(), wineId).run();
+  return getWine(env, wineId, user.id);
+}
+
+/** Fles naar een andere omgeving verplaatsen (alleen degene die hem toevoegde; alle proevers moeten daar lid zijn). */
+export async function moveWine(env: Env, user: SessionUser, wineId: string, targetSpace: string) {
+  const row = await requireOwnWine(env, user, wineId);
+  const target = await activeSpace(env, user.id, targetSpace);
+  if (!target) throw new HttpError(403, "Je bent geen lid van die omgeving.");
+  const notes = (await env.DB.prepare("SELECT user_id, co_tasters FROM notes WHERE wine_id = ?").bind(row.id).all<{ user_id: string; co_tasters: string }>()).results;
+  const tasters = new Set(notes.flatMap((n) => [n.user_id, ...(JSON.parse(n.co_tasters || "[]") as string[])]));
+  const members = new Set(
+    (await env.DB.prepare("SELECT user_id FROM space_members WHERE space_id = ? AND status = 'active'").bind(target.id).all<{ user_id: string }>()).results.map((r) => r.user_id),
+  );
+  if ([...tasters].some((t) => !members.has(t))) {
+    throw new HttpError(409, "Niet alle proevers van deze fles zijn lid van die omgeving; dan zouden zij hun notities kwijtraken.");
+  }
+  await env.DB.prepare("UPDATE wines SET space_id = ?, public_share = CASE WHEN ? = 0 THEN 0 ELSE public_share END, updated_at = ? WHERE id = ?")
+    .bind(target.id, target.default_public, Date.now(), row.id)
+    .run();
+  return getWine(env, row.id, user.id);
 }

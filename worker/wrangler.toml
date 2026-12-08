@@ -17,6 +17,8 @@ AI_MODEL = "claude-opus-5-5"
 AI_EFFORT = "low"
 # Maximaal aantal AI-herkenningen per persoon per dag.
 AI_DAILY_LIMIT = "50"
+# Zelfde, voor nieuwe (geregistreerde) gebruikers.
+NEW_USER_AI_DAILY_LIMIT = "5"
 # Koppeling met de wijnkelder-app (zie src/cellar.ts). Alleen deze gebruikers kunnen koppelen;
 # het wijnkelderaccount moet dezelfde voornaam hebben als het Wijnnotities-account.
 CELLAR_USERS = "angela,tije"

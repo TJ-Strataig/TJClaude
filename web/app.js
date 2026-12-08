@@ -4,12 +4,11 @@ import { ALL_AROMAS, AROMA_GROUPS, TASTING, WINE_COLORS } from "./tasting.js";
 // Leeg = zelfde adres als de app (productie op Cloudflare Pages); anders een apart API-adres (lokaal ontwikkelen).
 const API = String(window.WIJN_CONFIG?.apiUrl || "").replace(/\/+$/, "");
 
-const USERS = [
-  { id: "angela", name: "Angela" },
-  { id: "dorien", name: "Dorien" },
-  { id: "tije", name: "Tije" },
-];
-const userName = (id) => USERS.find((u) => u.id === id)?.name ?? id;
+// De oorspronkelijke accounts hebben vaste kleuren; alle namen komen van de server (iedereen met wie je een omgeving deelt).
+const LEGACY_NAMES = { angela: "Angela", dorien: "Dorien", tije: "Tije" };
+const userName = (id) => state?.user?.people?.[id] ?? LEGACY_NAMES[id] ?? "Onbekend";
+/** Iedereen met wie ik een omgeving deel, inclusief mijzelf. */
+const knownPeople = () => Object.entries(state.user?.people || {}).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "nl"));
 /** Proevers van een notitie: de maker plus de mede-proevers (app-gebruikers). */
 const noteMembers = (n) => [n.user_id, ...(n.co_tasters || [])];
 const isMember = (n, u) => noteMembers(n).includes(u);
@@ -48,7 +47,7 @@ const SORTS = {
 };
 const EMPTY_FILTERS = {
   q: "", users: [], types: [], country: "", region: "", grape: "", vintageFrom: "", vintageTo: "",
-  minRating: 0, acquisition: "", priceMax: "", buyAgain: false, inStock: false, privateOnly: false, sort: "new",
+  minRating: 0, acquisition: "", priceMax: "", buyAgain: false, inStock: false, privateOnly: false, space: "", sort: "new",
 };
 
 // ---------- opslag (per apparaat) ----------
@@ -61,6 +60,7 @@ function loadJson(k, fallback) { try { return JSON.parse(store.get(k) || "null")
 const state = {
   token: store.get("wijn_token"),
   user: loadJson("wijn_user", null),
+  meLoaded: false, // /api/me opnieuw geladen in deze sessie
   wines: null,
   filters: { ...EMPTY_FILTERS, ...loadJson("wijn_filters", {}) },
   draft: null,
@@ -136,7 +136,10 @@ function starsHtml(r, { showVal = true, size = 16 } = {}) {
   return `<span class="stars" role="img" aria-label="${fmtRating(r)} van 5 sterren">${stars}${showVal ? `<span class="val">${fmtRating(r)}</span>` : ""}</span>`;
 }
 const guestAvatar = (name) => `<span class="avatar guest" title="${esc(name)} (gast)">${esc(String(name).trim()[0]?.toUpperCase() || "?")}</span>`;
-const avatar = (id, cls = "") => `<span class="avatar u-${esc(id)} ${cls}" title="${esc(userName(id))}">${esc(userName(id)[0] || "?")}</span>`;
+const colorFor = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 42% 42%)`; };
+/** Avatar als de naam al bekend is (beheer, uitgenodigde leden). */
+const avatarNamed = (id, name, cls = "") => `<span class="avatar u-${esc(id)} ${cls}"${LEGACY_NAMES[id] ? "" : ` style="--c:${colorFor(id)}"`} title="${esc(name)}">${esc(String(name || "?")[0].toUpperCase())}</span>`;
+const avatar = (id, cls = "") => `<span class="avatar u-${esc(id)} ${cls}"${LEGACY_NAMES[id] ? "" : ` style="--c:${colorFor(id)}"`} title="${esc(userName(id))}">${esc(userName(id)[0] || "?")}</span>`;
 
 // ---------- API ----------
 async function api(path, { method = "GET", body, form } = {}) {
@@ -156,7 +159,7 @@ async function api(path, { method = "GET", body, form } = {}) {
   }
   let data = null;
   try { data = await res.json(); } catch { /* geen JSON */ }
-  if (res.status === 401 && path !== "/api/login" && path !== "/api/pin") {
+  if (res.status === 401 && !["/api/login", "/api/pin", "/api/account/password"].includes(path) && !path.startsWith("/api/auth/")) {
     logout();
     throw new Error(data?.error || "Log opnieuw in");
   }
@@ -165,13 +168,18 @@ async function api(path, { method = "GET", body, form } = {}) {
     store.set("wijn_user", JSON.stringify(state.user));
     route();
   }
+  if (res.status === 403 && data?.code === "upgrade_required" && state.user) {
+    state.user.account = { ...(state.user.account || {}), needs_upgrade: true };
+    state.user.mail_ready = true;
+    route();
+  }
   if (!res.ok) throw new Error(data?.error || `Fout ${res.status}`);
   return data;
 }
 
 function setSession(token, user) {
   state.token = token;
-  if (user) state.user = user;
+  if (user) { state.user = { ...(state.user || {}), ...user }; state.meLoaded = false; }
   store.set("wijn_token", token);
   store.set("wijn_user", JSON.stringify(state.user));
 }
@@ -182,6 +190,7 @@ function logout() {
   state.draft = null;
   state.cellar = null;
   state.cellarFlow = null;
+  state.meLoaded = false;
   store.set("wijn_token", null);
   store.set("wijn_user", null);
   if (location.hash && location.hash !== "#/") location.hash = "#/";
@@ -330,19 +339,32 @@ function render(html) {
 }
 
 // ---------- router ----------
+let routeSeq = 0;
+/** Voor schermen die eerst iets laden: geeft een functie die zegt of dit scherm nog actueel is. */
+const routeGuard = () => { const mine = routeSeq; return () => mine === routeSeq; };
 function route() {
+  routeSeq++;
   closeSheet();
   closePicker();
   const rawHash = location.hash.replace(/^#\/?/, "");
   if (rawHash.startsWith("wijnkelder-koppeling")) return renderCellarReturn(rawHash);
-  if (!state.token) return renderLogin();
-  if (!state.user) {
-    api("/api/me")
-      .then((u) => { setSession(state.token, u); route(); })
-      .catch(() => {});
+  const p0 = rawHash.split("/").filter(Boolean);
+  // Links uit e-mails werken ook zonder ingelogd te zijn.
+  if (p0[0] === "bevestig" && p0[1]) return renderVerifyEmail(p0[1]);
+  if (p0[0] === "herstel" && p0[1]) return renderResetPassword(p0[1]);
+  if (!state.token) {
+    if (p0[0] === "registreren") return renderRegister();
+    if (p0[0] === "vergeten") return renderForgot();
+    if (p0[0] === "pincode") return renderPinLogin();
+    return renderLogin();
+  }
+  if (!state.meLoaded) {
+    render('<div class="loading" style="min-height:100dvh;align-items:center"><div class="spinner dark"></div></div>');
+    loadMe().then(() => route()).catch(() => {});
     return;
   }
   if (state.user.must_change_pin) return renderForcePin();
+  if (state.user.account?.needs_upgrade && state.user.mail_ready) return renderUpgrade();
   const hash = location.hash.replace(/^#\/?/, "");
   const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "nieuw") return renderAdd();
@@ -355,6 +377,8 @@ function route() {
     return renderDetail(parts[1]);
   }
   if (parts[0] === "profiel") return renderProfile();
+  if (parts[0] === "groepen") return renderGroups();
+  if (parts[0] === "beheer") return renderAdmin();
   return renderList();
 }
 window.addEventListener("hashchange", () => {
@@ -363,15 +387,18 @@ window.addEventListener("hashchange", () => {
 });
 
 // ---------- login ----------
-function renderLogin() {
+async function renderPinLogin() {
+  let users = [];
+  try { users = await api("/api/users"); } catch { /* geen verbinding */ }
+  if (!users.length) { location.hash = "#/"; renderLogin(); return; }
   let selected = store.get("wijn_last_user");
-  if (!USERS.some((u) => u.id === selected)) selected = null;
+  if (!users.some((u) => u.id === selected)) selected = null;
   let pin = "";
   let busy = false;
   render(`<div class="login">
     <img class="logo" src="icons/icon-192.png" alt="">
     <div><h1>Wijnnotities</h1><p class="muted" style="margin:6px 0 0">Wie ben je?</p></div>
-    <div class="user-pick">${USERS.map((u) => `<button type="button" data-u="${u.id}" aria-pressed="${u.id === selected}">${avatar(u.id, "lg")}${esc(u.name)}</button>`).join("")}</div>
+    <div class="user-pick">${users.map((u) => `<button type="button" data-u="${esc(u.id)}" aria-pressed="${u.id === selected}">${avatar(u.id, "lg")}${esc(u.name)}</button>`).join("")}</div>
     <div id="pinarea" class="${selected ? "" : "hidden"}" style="display:grid;gap:18px">
       <p class="muted" style="margin:0">Voer je pincode in</p>
       <div class="pin-dots" id="dots">${"<span></span>".repeat(4)}</div>
@@ -379,6 +406,7 @@ function renderLogin() {
       <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => `<button type="button" data-d="${d}">${d}</button>`).join("")}
         <span></span><button type="button" data-d="0">0</button><button type="button" class="ghost" data-del aria-label="Wis">⌫</button></div>
     </div>
+    <a class="small" href="#/">Inloggen met e-mail en wachtwoord</a>
   </div>`);
   const dots = () => $$("#dots span").forEach((s, i) => s.classList.toggle("on", i < pin.length));
   const submit = async () => {
@@ -454,6 +482,7 @@ function applyFilters(wines, f) {
     if (f.buyAgain && !w.notes.some((n) => n.buy_again === 1)) return false;
     if (f.inStock && !(w.stock > 0)) return false;
     if (f.privateOnly && !(w.is_private === 1 || w.notes.some((n) => n.is_private === 1))) return false;
+    if (f.space && w.space_id !== f.space) return false;
     if (q && !q.split(/\s+/).every((part) => norm(searchText(w)).includes(part))) return false;
     return true;
   });
@@ -493,10 +522,11 @@ function wineCard(w) {
   const guests = [...new Set(w.notes.flatMap((n) => n.guests || []))];
   const people = [...(tasters.length ? tasters : [w.created_by]).map((u) => avatar(u)), ...guests.map(guestAvatar)];
   const sub = [w.vintage, originLine(w)].filter(Boolean).join(" · ");
+  const spaceTag = mySpaceList().length > 1 && !state.filters.space ? `<span class="space-tag">${esc(spaceLabel(spaceById(w.space_id)))}</span>` : "";
   return `<a class="card winecard" href="#/wijn/${esc(w.id)}">
     ${w.thumb_url ? `<img class="thumb" loading="lazy" src="${esc(photoSrc(w.thumb_url))}" alt="">` : `<div class="thumb placeholder">${icons.bottle}</div>`}
     <div class="info">
-      <div class="title"><span class="typedot t-${esc(w.wine_type || "none")}" title="${esc(w.wine_type || "")}"></span>${w.is_private === 1 ? '<span title="Privé" aria-label="Privé">🔒 </span>' : ""}${esc(wineTitle(w))}</div>
+      <div class="title"><span class="typedot t-${esc(w.wine_type || "none")}" title="${esc(w.wine_type || "")}"></span>${w.is_private === 1 ? '<span title="Privé" aria-label="Privé">🔒 </span>' : ""}${esc(wineTitle(w))}</div>${spaceTag}
       ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
       ${w.grapes?.length ? `<div class="sub">${esc(w.grapes.join(", "))}</div>` : ""}
       <div class="bottom">
@@ -512,7 +542,7 @@ async function renderList() {
     title: "Wijnen",
     active: "list",
     actions: `<a class="icon-btn" href="#/profiel" aria-label="Profiel">${avatar(state.user?.id || "")}</a>`,
-    body: `<div class="searchrow">
+    body: `${spaceChips()}<div class="searchrow">
         <label class="search">${icons.search}<input id="q" type="search" placeholder="Zoek op naam, druif, aroma…" value="${esc(state.filters.q)}" autocomplete="off"></label>
         <button class="btn filter-btn" id="openfilters" aria-label="Filters">${icons.filter}<span class="count hidden" id="fcount"></span></button>
       </div>
@@ -532,6 +562,12 @@ async function renderList() {
     updateResults();
   });
   $("#openfilters").addEventListener("click", openFilterSheet);
+  $$("[data-space]").forEach((b) => b.addEventListener("click", () => {
+    state.filters.space = b.dataset.space;
+    saveFilters();
+    $$("[data-space]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    updateResults();
+  }));
   if (state.wines) {
     updateResults();
     window.scrollTo(0, state.listScroll);
@@ -620,7 +656,7 @@ function openFilterSheet() {
     <div class="sheet-handle"></div>
     <div class="sheet-head"><h2>Filters</h2><button class="linkbtn" id="fclear">Alles wissen</button></div>
     <div class="section-title">Proever</div>
-    <div class="chips">${USERS.map((u) => toggle("users", u.id, f.users.includes(u.id), `${avatar(u.id)} ${esc(u.name)}`)).join("")}</div>
+    <div class="chips">${knownPeople().map((u) => toggle("users", u.id, f.users.includes(u.id), `${avatar(u.id)} ${esc(u.name)}`)).join("")}</div>
     <div class="section-title">Type</div>
     <div class="chips">${TYPES.map((t) => toggle("types", t, f.types.includes(t), `<span class="typedot t-${t}"></span>${t}`)).join("")}</div>
     <div class="section-title">Herkomst van de wijn</div>
@@ -915,7 +951,7 @@ function privacyField(n, privacy) {
  */
 function tastersField(n, tasters) {
   const author = tasters.author;
-  const others = USERS.filter((u) => u.id !== author);
+  const others = (tasters.candidates || []).filter((u) => u.id !== author);
   const chosen = n.co_tasters || [];
   if (!tasters.editable) {
     return `<div class="tasters-box"><div class="label">👥 Geproefd door</div>
@@ -931,8 +967,10 @@ function tastersField(n, tasters) {
         return `<button type="button" class="chip-btn taster-chip" data-u="${u.id}" aria-pressed="${chosen.includes(u.id)}" ${blocked ? 'disabled title="Heeft al een eigen notitie bij deze fles"' : ""}>${avatar(u.id)} ${esc(u.name)}${blocked ? " <i>(eigen notitie)</i>" : ""}</button>`;
       }).join("")}
     </div>
-    <input type="hidden" name="co_tasters" data-json="1" value="${esc(JSON.stringify(chosen))}">
-    <p class="small muted" style="margin:6px 0 10px">Samen geproefd? Tik de anderen aan: dan is dit één notitie voor jullie allemaal en hoeft niet iedereen een eigen notitie in te vullen.</p>
+    <input type="hidden" name="co_tasters" data-json="1" value="${esc(JSON.stringify(chosen.filter((c) => others.some((o) => o.id === c))))}">
+    <p class="small muted" style="margin:6px 0 10px">${others.length
+      ? "Samen geproefd? Tik de anderen aan: dan is dit één notitie voor jullie allemaal en hoeft niet iedereen een eigen notitie in te vullen."
+      : "Mede-proevers kies je uit de leden van een groep. In je privé-omgeving kun je wel namen van anderen toevoegen."}</p>
     <div class="field"><span class="label">Andere personen <i class="muted">(zonder account)</i></span>${tagField("guests", n.guests || [], { placeholder: "Naam en Enter…" })}</div>
   </div>`;
 }
@@ -964,7 +1002,7 @@ function noteFields(n = {}, wineType = "", privacy = "note", tasters = null) {
   return `<div class="stack">
     <nav class="tnav" aria-label="Onderdelen">${TASTING.map((s2) => `<button type="button" data-jump="sec-${s2.key}">${s2.icon} ${s2.label}</button>`).join("")}</nav>
     ${tasters ? tastersField(n, tasters) : ""}
-    ${privacyField(n, privacy)}
+    ${privacy === "none" ? "" : privacyField(n, privacy)}
     ${field("Geproefd op", `<input type="date" name="tasted_on" value="${esc(n.tasted_on ?? today())}">`)}
     ${TASTING.map(sectionHtml).join("")}
     <section class="tsec">
@@ -1219,13 +1257,19 @@ function drawDetail(w) {
   const isNew = state.justAdded === w.id;
   const privateWine = w.is_private === 1;
   const sharedNotes = w.notes.filter((n) => n.is_private !== 1).length;
+  const space = spaceById(w.space_id);
+  const shareable = !privateWine && w.public_share === 1;
   const shareBlock = privateWine
-    ? '<div class="notice">🔒 <b>Privé fles</b>: alleen jij ziet deze fles en je notitie. Delen is uitgeschakeld. Zet je notitie op gedeeld om de fles met de anderen te delen.</div>'
-    : `${shareButtons(w)}${mine?.is_private === 1 ? '<p class="small muted" style="margin:8px 0 0">🔒 Je eigen notitie is privé en staat niet op de deelpagina.</p>' : ""}`;
+    ? '<div class="notice">🔒 <b>Privé fles</b>: alleen jij ziet deze fles en je notitie. Delen is uitgeschakeld. Zet je notitie op gedeeld om de fles met de anderen in de groep te delen.</div>'
+    : !shareable
+      ? `<div class="notice"><b>Delen buiten de app?</b> Deze fles heeft nog geen openbare link.${space?.kind === "personal" ? " Zonder link ziet alleen jij deze fles." : ""}
+          <button class="btn block" style="margin-top:10px" id="shareon">${icons.share} Openbare deellink aanzetten</button></div>`
+      : `${shareButtons(w)}${mine?.is_private === 1 ? '<p class="small muted" style="margin:8px 0 0">🔒 Je eigen notitie is privé en staat niet op de deelpagina.</p>' : ""}
+          <button class="linkbtn small" id="shareoff" style="margin-top:6px">Openbare deellink uitzetten</button>`;
   render(shell({
     title: wineTitle(w),
     back: "#/",
-    actions: privateWine ? "" : `<button class="icon-btn" data-act="share" aria-label="Delen">${icons.share}</button>`,
+    actions: shareable ? `<button class="icon-btn" data-act="share" aria-label="Delen">${icons.share}</button>` : "",
     body: `
     ${w.photo_url
       ? `<div class="hero ${w.back_photo_url ? "gallery" : ""}">
@@ -1233,11 +1277,13 @@ function drawDetail(w) {
           ${w.back_photo_url ? `<img data-zoom src="${esc(photoSrc(w.back_photo_url))}" alt="Achteretiket">` : ""}
         </div>${w.back_photo_url ? '<div class="gallery-hint small muted">Voorkant · Achterkant — veeg opzij</div>' : ""}`
       : `<div class="hero noimg">${icons.bottle}</div>`}
-    ${isNew && !privateWine ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen!</b> Deel deze wijn meteen:</div>` : ""}
+    ${isNew && shareable ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen!</b> Deel deze wijn meteen:</div>` : ""}
+    ${isNew && !shareable && !privateWine ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen</b> in ${esc(spaceLabel(space))}.</div>` : ""}
     ${isNew && privateWine ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen</b> als privé fles.</div>` : ""}
     <div class="wine-head">
       <h1>${esc(wineTitleFull(w))}</h1>
       <div class="sub">${esc([w.wine_type, originLine(w)].filter(Boolean).join(" · "))}</div>
+      ${mySpaceList().length > 1 ? `<div class="small muted" style="margin-top:4px">In: ${esc(spaceLabel(space))}</div>` : ""}
       ${avg != null ? `<div style="margin-top:8px">${starsHtml(avg, { size: 20 })} <span class="small muted">(${w.notes.filter((n) => n.rating != null).length}×)</span></div>` : ""}
     </div>
     <div style="margin-top:14px">${shareBlock}</div>
@@ -1261,11 +1307,36 @@ function drawDetail(w) {
         <label class="btn">${icons.camera} Achterkant<input type="file" accept="image/*" id="replaceback" hidden></label>
       </div>
       ${w.back_photo_url ? '<button class="linkbtn small" id="removeback" style="margin-top:10px">Foto achterkant verwijderen</button>' : ""}
+      ${mySpaceList().length > 1 ? `<div class="field" style="margin-top:12px"><span class="label">Verplaatsen naar</span>
+        <div class="colorrow"><select id="movesel">${mySpaceList().map((s2) => `<option value="${esc(s2.id)}" ${s2.id === w.space_id ? "selected" : ""}>${esc(spaceLabel(s2))}</option>`).join("")}</select>
+        <button class="btn" type="button" id="movebtn">Verplaats</button></div></div>` : ""}
       <button class="btn danger block" style="margin-top:10px" id="delwine">Wijn verwijderen</button>` : ""}
     `,
   }));
   bindShare($("#app"), w);
   prefetchPhoto(w);
+  const shareToggle = async (on) => {
+    if (on && !confirm("Met een openbare link kan iedereen die de link heeft deze fles en de gedeelde proefnotities zien, zonder in te loggen. Privé-notities blijven privé. Link aanzetten?")) return;
+    try {
+      const fresh = await api(`/api/wines/${encodeURIComponent(w.id)}/share`, { method: "POST", body: { on } });
+      upsertLocal(fresh);
+      drawDetail(fresh);
+      toast(on ? "Openbare deellink staat aan" : "Openbare deellink staat uit");
+    } catch (err) { toast(err.message); }
+  };
+  $("#shareon")?.addEventListener("click", () => shareToggle(true));
+  $("#shareoff")?.addEventListener("click", () => shareToggle(false));
+  $("#movebtn")?.addEventListener("click", async () => {
+    const target = $("#movesel").value;
+    if (target === w.space_id) return;
+    if (!confirm(`Deze fles verplaatsen naar ${spaceLabel(spaceById(target))}?`)) return;
+    try {
+      const fresh = await api(`/api/wines/${encodeURIComponent(w.id)}/move`, { method: "POST", body: { space_id: target } });
+      upsertLocal(fresh);
+      drawDetail(fresh);
+      toast("Verplaatst");
+    } catch (err) { toast(err.message); }
+  });
   if (w.cellar_wine_id) {
     const pc = state.pendingConsume;
     if (pc?.wineId === w.id) { state.pendingConsume = null; openConsumeSheet(w, pc); }
@@ -1394,7 +1465,7 @@ function aiToWine(ai) {
 }
 
 function renderAdd() {
-  if (!state.draft) state.draft = { step: 1, photo: null, thumb: null, preview: null, back: null, backPreview: null, ai: null, aiError: null, recognizing: false, wine: {}, note: {} };
+  if (!state.draft) state.draft = { spaceId: spaceById(state.filters.space) ? state.filters.space : personalSpaceId(), step: 1, photo: null, thumb: null, preview: null, back: null, backPreview: null, ai: null, aiError: null, recognizing: false, wine: {}, note: {} };
   const d = state.draft;
   if (!state.wines) api("/api/wines").then((w) => { state.wines = w; }).catch(() => {});
   const steps = `<div class="steps">${[1, 2, 3].map((i) => `<i class="${i <= d.step ? "on" : ""}"></i>`).join("")}</div>`;
@@ -1486,7 +1557,8 @@ function renderAdd() {
       title: "Proefnotitie", nav: false, actions: cancel,
       body: `${steps}<p class="muted" style="margin-top:0">${esc(wineTitleFull(d.wine))}</p>
       <form id="noteform">
-        ${noteFields(d.note, d.wine.wine_type, "wine", { author: state.user.id, editable: true, blocked: [] })}
+        ${spacePicker(d.spaceId)}
+        ${noteFields(d.note, d.wine.wine_type, spaceById(d.spaceId)?.kind === "personal" ? "none" : "wine", { author: state.user.id, editable: true, blocked: [], candidates: spaceMembers(d.spaceId) })}
         <div class="section-title">Gekocht of gekregen</div>
         ${acquisitionFields(d.wine)}
         <div class="btn-row" style="margin-top:20px">
@@ -1498,11 +1570,12 @@ function renderAdd() {
     const form = $("#noteform");
     initWidgets(form);
     bindAcquisition(form);
+    $("#spacepick")?.addEventListener("change", (e) => { split(); d.spaceId = e.target.value; renderAdd(); });
     const split = () => {
       const all = readForm(form);
       const acqKeys = ["acquisition", "source", "price", "price_unit", "acquired_on", "stock"];
       const note = {};
-      for (const [k, v] of Object.entries(all)) if (acqKeys.includes(k)) d.wine[k] = v; else note[k] = v;
+      for (const [k, v] of Object.entries(all)) if (acqKeys.includes(k)) d.wine[k] = v; else if (k !== "space") note[k] = v;
       d.note = note;
     };
     $("#back2").addEventListener("click", () => { split(); d.step = 2; renderAdd(); });
@@ -1514,7 +1587,7 @@ function renderAdd() {
       btn.innerHTML = '<span class="spinner" style="width:18px;height:18px;border-width:2px"></span> Opslaan…';
       try {
         const fd = new FormData();
-        fd.append("data", JSON.stringify({ wine: d.wine, note: d.note, ai: d.ai }));
+        fd.append("data", JSON.stringify({ wine: d.wine, note: d.note, ai: d.ai, space_id: d.spaceId }));
         if (d.photo) fd.append("photo", d.photo, "photo.jpg");
         if (d.thumb) fd.append("thumb", d.thumb, "thumb.jpg");
         if (d.photo && d.back) fd.append("back_photo", d.back, "back.jpg");
@@ -1621,12 +1694,12 @@ async function renderEditNote(id) {
   const author = mine?.user_id ?? me;
   const iAmAuthor = author === me;
   const blocked = w.notes.filter((x) => x !== mine).flatMap(noteMembers);
-  const privacy = w.created_by === author && w.notes.every((x) => x.user_id === author) ? "wine" : "note";
+  const privacy = spaceById(w.space_id)?.kind === "personal" ? "none" : w.created_by === author && w.notes.every((x) => x.user_id === author) ? "wine" : "note";
   const delLabel = !mine ? "" : iAmAuthor ? ((mine.co_tasters?.length || mine.guests?.length) ? "Notitie verwijderen (voor iedereen)" : "Mijn notitie verwijderen") : "Mij uit deze notitie halen";
   render(shell({
     title: mine ? "Notitie bewerken" : "Proefnotitie", back: `#/wijn/${id}`, nav: false,
     body: `<p class="muted" style="margin-top:0">${esc(wineTitleFull(w))}</p>
-    <form id="nf">${noteFields(mine || {}, w.wine_type, privacy, { author, editable: iAmAuthor, blocked })}
+    <form id="nf">${noteFields(mine || {}, w.wine_type, privacy, { author, editable: iAmAuthor, blocked, candidates: spaceMembers(w.space_id) })}
       <button class="btn primary block" style="margin-top:20px" type="submit">Opslaan</button>
       ${mine ? `<button class="btn danger block" style="margin-top:10px" type="button" id="delnote">${delLabel}</button>` : ""}
     </form>`,
@@ -1933,13 +2006,18 @@ function csvExport() {
 }
 
 async function renderProfile() {
+  const current = routeGuard();
   if (!state.wines) {
     try { state.wines = await api("/api/wines"); } catch (e) { toast(e.message); }
   }
+  try { await loadMe(); } catch { /* niet kritiek */ }
   const wines = state.wines || [];
   const me = state.user;
-  let failedToday = 0;
-  try { failedToday = (await api("/api/me")).failed_logins_today || 0; } catch { /* niet kritiek */ }
+  if (!current()) return;
+  const failedToday = state.user.failed_logins_today || 0;
+  const acc = state.user.account || {};
+  const usage = state.user.usage;
+  const pinUser = state.user.legacy && !acc.has_password;
   const statsFor = (id) => {
     const notes = wines.flatMap((w) => w.notes.filter((n) => isMember(n, id)));
     const rated = notes.filter((n) => n.rating != null);
@@ -1952,15 +2030,31 @@ async function renderProfile() {
   render(shell({
     title: "Profiel", active: "profile",
     body: `<div class="card" style="display:flex;align-items:center;gap:14px">${avatar(me.id, "lg")}<div><h2>${esc(me.name)}</h2><div class="muted small">Ingelogd op dit apparaat</div></div></div>
-    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. Was jij dat niet? Kies hieronder een nieuwe pincode.</div>` : ""}
+    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. Was jij dat niet? Kies hieronder een nieuwe ${pinUser ? "pincode" : "wachtwoord"}.</div>` : ""}
+    ${state.user.invites?.length ? `<a class="notice" style="display:block;margin-top:12px;text-decoration:none;color:inherit" href="#/groepen">📩 Je hebt ${state.user.invites.length === 1 ? "een uitnodiging" : `${state.user.invites.length} uitnodigingen`} voor een groep. Bekijken →</a>` : ""}
+    <div class="stack" style="margin-top:12px">
+      <a class="btn block" href="#/groepen">👥 Groepen${mySpaceList().filter((s2) => s2.kind === "group").length ? ` (${mySpaceList().filter((s2) => s2.kind === "group").length})` : ""}</a>
+      ${state.user.role === "admin" ? '<a class="btn block" href="#/beheer">🛡️ Beheer: gebruikers goedkeuren</a>' : ""}
+    </div>
+    ${usage ? `<div class="section-title">Gebruik</div><div class="card small">Vandaag ${usage.today} van ${usage.day_limit} proefnotities · afgelopen 7 dagen ${usage.week} van ${usage.week_limit}<br>Etiketherkenning met AI: maximaal ${state.user.ai_daily_limit} per dag</div>` : ""}
     <div class="section-title">Statistieken</div>
-    <div class="card"><dl class="facts">${USERS.map((u) => { const s = statsFor(u.id); return `<dt>${avatar(u.id)} ${esc(u.name)}</dt><dd>${s.added} toegevoegd · ${s.notes} notities${s.avg != null ? ` · gem. ${fmtRating(s.avg)} ★` : ""}</dd>`; }).join("")}</dl></div>
+    <div class="card"><dl class="facts">${knownPeople().map((u) => { const s = statsFor(u.id); return `<dt>${avatar(u.id)} ${esc(u.name)}</dt><dd>${s.added} toegevoegd · ${s.notes} notities${s.avg != null ? ` · gem. ${fmtRating(s.avg)} ★` : ""}</dd>`; }).join("")}</dl></div>
     <div id="cellarsection"></div>
-    <div class="section-title">Pincode wijzigen</div>
+    ${pinUser ? `<div class="section-title">Pincode wijzigen</div>
     <form class="card stack" id="pinform">${pinFormFields(true)}
       <button class="btn primary" type="submit">Pincode wijzigen</button>
       <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.</p>
-    </form>
+      ${state.user.mail_ready ? "" : '<p class="small muted" style="margin:0">Binnenkort stap je over op inloggen met e-mail, wachtwoord en 2FA.</p>'}
+    </form>` : `<div class="section-title">Account</div>
+    <div class="card small">${esc(acc.email || "")}<br>Tweestapsverificatie: ${acc.totp_enabled ? "aan" : "uit"} · herstelcodes over: ${acc.recovery_codes_left ?? 0}</div>
+    <div class="section-title">Wachtwoord wijzigen</div>
+    <form class="card stack" id="pwform">
+      ${field("Huidig wachtwoord", '<input type="password" name="current" autocomplete="current-password" required>')}
+      ${field("Nieuw wachtwoord", '<input type="password" name="next" minlength="12" autocomplete="new-password" required>', "Minimaal 12 tekens.")}
+      ${field("Herhaal nieuw wachtwoord", '<input type="password" name="again" autocomplete="new-password" required>')}
+      <button class="btn primary" type="submit">Wachtwoord wijzigen</button>
+      <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.</p>
+    </form>`}
     <div class="section-title">Gegevens</div>
     <div class="stack">
       <button class="btn block" id="csv">Exporteer alles naar CSV (Excel)</button>
@@ -1970,7 +2064,18 @@ async function renderProfile() {
     </div>
     <p class="small muted" style="margin-top:20px">Tip: zet de app op je beginscherm. iPhone: Safari → Deel-knop → “Zet op beginscherm”. Android: Chrome-menu → “Toevoegen aan startscherm”.</p>`,
   }));
-  bindPinForm($("#pinform"), () => toast("Pincode gewijzigd"));
+  if ($("#pinform")) bindPinForm($("#pinform"), () => toast("Pincode gewijzigd"));
+  $("#pwform")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    if (d.next !== d.again) return toast("De nieuwe wachtwoorden zijn niet gelijk");
+    try {
+      const res = await api("/api/account/password", { method: "POST", body: { current: d.current, next: d.next } });
+      setSession(res.token);
+      e.target.reset();
+      toast("Wachtwoord gewijzigd");
+    } catch (err) { toast(err.message); }
+  });
   drawCellarProfile();
   $("#csv").addEventListener("click", csvExport);
   $("#logout").addEventListener("click", () => { if (confirm("Uitloggen op dit apparaat?")) logout(); });
@@ -2038,6 +2143,453 @@ function renderForcePin() {
     route();
   }, known);
   $("#forcelogout").addEventListener("click", () => { state.loginPin = null; logout(); });
+}
+
+// ---------- accounts: inloggen, registreren, 2FA, overstappen ----------
+async function loadMe() {
+  const me = await api("/api/me");
+  state.user = me;
+  state.meLoaded = true;
+  store.set("wijn_user", JSON.stringify(me));
+  return me;
+}
+/** Omgevingen waar ik actief lid van ben. */
+const mySpaceList = () => state.user?.spaces || [];
+const spaceById = (id) => mySpaceList().find((s) => s.id === id);
+const spaceLabel = (s) => (s?.kind === "personal" ? "🔒 Privé" : s?.name || "Onbekende omgeving");
+const personalSpaceId = () => mySpaceList().find((s) => s.kind === "personal")?.id || `p_${state.user?.id}`;
+/** Actieve leden van een omgeving (voor mede-proevers). */
+const spaceMembers = (spaceId) => (spaceById(spaceId)?.members || []).filter((m) => m.status === "active").map((m) => ({ id: m.id, name: m.name }));
+
+function authShell(inner) {
+  return `<div class="login auth">
+    <img class="logo" src="icons/icon-192.png" alt="">
+    <h1>Wijnnotities</h1>
+    <div class="auth-card card">${inner}</div>
+  </div>`;
+}
+const authError = () => '<p id="autherr" class="small" role="alert" style="color:var(--danger);margin:0;min-height:1.2em"></p>';
+function showAuthError(msg) {
+  const el = $("#autherr");
+  if (el) el.textContent = msg;
+  else toast(msg);
+}
+function busyButton(btn, busy, label) {
+  if (!btn) return;
+  btn.disabled = busy;
+  if (busy) { btn.dataset.label = btn.textContent; btn.textContent = "Even geduld…"; }
+  else btn.textContent = label || btn.dataset.label || btn.textContent;
+}
+function messageScreen(title, text, linkHref = "#/", linkLabel = "Naar inloggen") {
+  render(authShell(`<h2>${esc(title)}</h2><p>${esc(text)}</p><a class="btn primary block" href="${esc(linkHref)}">${esc(linkLabel)}</a>`));
+}
+
+function renderLogin() {
+  render(authShell(`
+    <h2>Inloggen</h2>
+    <form id="loginform" class="stack" autocomplete="on">
+      ${field("E-mailadres", '<input type="email" name="email" autocomplete="username" required>')}
+      ${field("Wachtwoord", '<input type="password" name="password" autocomplete="current-password" required>')}
+      ${authError()}
+      <button class="btn primary block" type="submit">Inloggen</button>
+    </form>
+    <p class="small" style="margin:14px 0 0;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <a href="#/vergeten">Wachtwoord vergeten?</a><a href="#/registreren">Account aanmaken</a></p>
+    <p class="small muted hidden" id="pinlink" style="margin:14px 0 0">Angela, Dorien of Tije en nog niet overgestapt? <a href="#/pincode">Inloggen met pincode</a></p>`));
+  api("/api/users").then((list) => { if (list?.length) $("#pinlink")?.classList.remove("hidden"); }).catch(() => {});
+  const form = $("#loginform");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    const btn = form.querySelector("button[type=submit]");
+    busyButton(btn, true);
+    try {
+      const res = await api("/api/auth/login", { method: "POST", body: { email: data.email, password: data.password } });
+      if (res.stage === "2fa") renderTotpPrompt(res.challenge);
+      else if (res.stage === "setup_2fa") renderTotpSetup({
+        intro: "Je e-mailadres is bevestigd. Stel nu tweestapsverificatie (2FA) in: daarna heb je bij het inloggen ook een code uit een app op je telefoon nodig.",
+        setup: () => api("/api/auth/2fa/setup", { method: "POST", body: { challenge: res.challenge } }),
+        enable: (code) => api("/api/auth/2fa/enable", { method: "POST", body: { challenge: res.challenge, code } }),
+        onDone: (r) => showRecoveryCodes(r.recovery_codes, r.message || "", () => {
+          if (r.token) { setSession(r.token, r.user); location.hash = "#/"; route(); } else { location.hash = "#/"; renderLogin(); }
+        }),
+      });
+    } catch (err) {
+      showAuthError(err.message);
+      busyButton(btn, false);
+    }
+  });
+}
+
+function renderTotpPrompt(challenge) {
+  let recovery = false;
+  const draw = () => {
+    render(authShell(`
+      <h2>Tweestapsverificatie</h2>
+      <p class="muted small" style="margin-top:0">${recovery ? "Vul een van je herstelcodes in (bijvoorbeeld abcde-12345). Elke code werkt één keer." : "Open je authenticator-app en vul de 6 cijfers in die bij Wijnnotities staan."}</p>
+      <form id="totpform" class="stack">
+        ${recovery
+          ? field("Herstelcode", '<input type="text" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" required>')
+          : field("Code", '<input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required class="pininput">')}
+        ${authError()}
+        <button class="btn primary block" type="submit">Inloggen</button>
+      </form>
+      <p class="small" style="margin:14px 0 0;display:flex;justify-content:space-between"><button class="linkbtn small" id="togglerec">${recovery ? "Toch een code uit de app gebruiken" : "Telefoon niet bij de hand? Herstelcode gebruiken"}</button><a href="#/">Annuleren</a></p>`));
+    $("#totpform input").focus();
+    $("#togglerec").addEventListener("click", () => { recovery = !recovery; draw(); });
+    const form = $("#totpform");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector("button[type=submit]");
+      busyButton(btn, true);
+      try {
+        const res = await api("/api/auth/2fa", { method: "POST", body: { challenge, code: new FormData(form).get("code") } });
+        setSession(res.token, res.user);
+        location.hash = "#/";
+        route();
+      } catch (err) {
+        if (/goedkeuring/.test(err.message)) return messageScreen("Bijna klaar", err.message);
+        showAuthError(err.message);
+        busyButton(btn, false);
+      }
+    });
+  };
+  draw();
+}
+
+/** 2FA instellen: link naar de authenticator-app en de sleutel om over te nemen, daarna een eerste code. */
+async function renderTotpSetup({ intro, setup, enable, onDone, inShell = false }) {
+  let s;
+  try { s = await setup(); } catch (e) { return messageScreen("Dat lukte niet", e.message, "#/", "Opnieuw beginnen"); }
+  const grouped = s.secret.match(/.{1,4}/g).join(" ");
+  const inner = `
+    <h2>2FA instellen</h2>
+    <p class="small" style="margin-top:0">${esc(intro || "")}</p>
+    <ol class="steps-list small">
+      <li>Installeer een authenticator-app als je die nog niet hebt, bijvoorbeeld Google Authenticator, Microsoft Authenticator, of gebruik de Wachtwoorden-app op je iPhone.</li>
+      <li>Tik op de knop hieronder; je telefoon opent de app en voegt Wijnnotities toe.<br>
+        <a class="btn primary block" style="margin-top:8px" href="${esc(s.uri)}">🔐 Open in authenticator-app</a></li>
+      <li>Lukt dat niet? Kies in de app voor <i>sleutel invoeren</i> en neem deze sleutel over (tijdgebaseerd):<br>
+        <code class="secret" id="secret">${esc(grouped)}</code> <button type="button" class="linkbtn small" id="copysecret">Kopieer</button></li>
+      <li>Vul de 6 cijfers in die de app nu toont.</li>
+    </ol>
+    <form id="totpsetup" class="stack">
+      ${field("Code uit de app", '<input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required class="pininput">')}
+      ${authError()}
+      <button class="btn primary block" type="submit">2FA aanzetten</button>
+    </form>`;
+  render(inShell ? shell({ title: "2FA instellen", nav: false, body: `<div class="card">${inner}</div>` }) : authShell(inner));
+  $("#copysecret").addEventListener("click", async () => toast((await copyText(s.secret)) ? "Sleutel gekopieerd" : s.secret));
+  const form = $("#totpsetup");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector("button[type=submit]");
+    busyButton(btn, true);
+    try {
+      onDone(await enable(String(new FormData(form).get("code")).trim()));
+    } catch (err) {
+      showAuthError(err.message);
+      busyButton(btn, false);
+    }
+  });
+}
+
+function showRecoveryCodes(codes, message, onContinue) {
+  render(authShell(`
+    <h2>Je herstelcodes</h2>
+    ${message ? `<div class="notice" style="margin-bottom:12px">${esc(message)}</div>` : ""}
+    <p class="small" style="margin-top:0">Ben je je telefoon kwijt? Dan kun je met een van deze codes inloggen (elke code werkt één keer). Bewaar ze op een veilige plek, bijvoorbeeld in je wachtwoordmanager. Je ziet ze maar één keer.</p>
+    <div class="codes">${codes.map((c) => `<code>${esc(c)}</code>`).join("")}</div>
+    <button type="button" class="btn block" id="copycodes" style="margin-top:10px">Kopieer alle codes</button>
+    <label class="check" style="margin-top:14px"><input type="checkbox" id="saved"> Ik heb deze codes veilig bewaard</label>
+    <button type="button" class="btn primary block" id="cont" style="margin-top:12px" disabled>Verder</button>`));
+  $("#copycodes").addEventListener("click", async () => toast((await copyText(codes.join("\n"))) ? "Codes gekopieerd" : "Kopiëren lukte niet; schrijf ze over"));
+  $("#saved").addEventListener("change", (e) => { $("#cont").disabled = !e.target.checked; });
+  $("#cont").addEventListener("click", onContinue);
+}
+
+async function renderRegister() {
+  let cfg = { registration: false };
+  try { cfg = await api("/api/auth/config"); } catch { /* geen verbinding */ }
+  if (!cfg.registration) return messageScreen("Registreren kan nog niet", "Registreren is nog niet mogelijk. Probeer het later opnieuw.");
+  render(authShell(`
+    <h2>Account aanmaken</h2>
+    <p class="small muted" style="margin-top:0">Na het aanmaken bevestig je je e-mailadres, stel je tweestapsverificatie (2FA) in en wacht je op goedkeuring door de beheerder.</p>
+    <form id="regform" class="stack" autocomplete="on">
+      ${field("Naam", '<input type="text" name="name" maxlength="40" autocomplete="name" required>')}
+      ${field("E-mailadres", '<input type="email" name="email" autocomplete="email" required>')}
+      ${field("Wachtwoord", '<input type="password" name="password" minlength="12" autocomplete="new-password" required>', "Minimaal 12 tekens; een zin van een paar woorden is sterk én makkelijk te onthouden. Gebruik een wachtwoord dat je nergens anders gebruikt.")}
+      ${field("Herhaal wachtwoord", '<input type="password" name="again" autocomplete="new-password" required>')}
+      <p class="small muted" style="margin:0">We bewaren je naam, e-mailadres en je proefnotities, en gebruiken je e-mailadres alleen voor deze app. Wil je je account laten verwijderen? Vraag het de beheerder.</p>
+      ${authError()}
+      <button class="btn primary block" type="submit">Account aanmaken</button>
+    </form>
+    <p class="small" style="margin:14px 0 0"><a href="#/">Ik heb al een account</a></p>`));
+  const form = $("#regform");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(form));
+    if (d.password.length < 12) return showAuthError("Kies een wachtwoord van minimaal 12 tekens.");
+    if (d.password !== d.again) return showAuthError("De wachtwoorden zijn niet gelijk.");
+    const btn = form.querySelector("button[type=submit]");
+    busyButton(btn, true);
+    try {
+      const res = await api("/api/auth/register", { method: "POST", body: { name: d.name, email: d.email, password: d.password } });
+      messageScreen("Kijk in je mail", `${res.message} Open de link in die mail om verder te gaan.`);
+    } catch (err) {
+      showAuthError(err.message);
+      busyButton(btn, false);
+    }
+  });
+}
+
+async function renderVerifyEmail(token) {
+  render(authShell('<div class="loading"><div class="spinner dark"></div></div>'));
+  try {
+    const res = await api("/api/auth/verify-email", { method: "POST", body: { token } });
+    if (state.token) messageScreen("E-mailadres bevestigd", `${res.message} Ga terug naar de app om verder te gaan.`, "#/", "Verder");
+    else messageScreen("E-mailadres bevestigd", `${res.message} Log in om tweestapsverificatie (2FA) in te stellen.`);
+  } catch (err) {
+    messageScreen("Bevestigen lukte niet", err.message, "#/", "Terug");
+  }
+}
+
+function renderForgot() {
+  render(authShell(`
+    <h2>Wachtwoord vergeten</h2>
+    <form id="forgotform" class="stack">
+      ${field("E-mailadres", '<input type="email" name="email" autocomplete="username" required>')}
+      ${authError()}
+      <button class="btn primary block" type="submit">Stuur herstellink</button>
+    </form>
+    <p class="small" style="margin:14px 0 0"><a href="#/">Terug naar inloggen</a></p>`));
+  const form = $("#forgotform");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api("/api/auth/forgot", { method: "POST", body: { email: new FormData(form).get("email") } });
+      messageScreen("Kijk in je mail", res.message);
+    } catch (err) { showAuthError(err.message); }
+  });
+}
+
+function renderResetPassword(token) {
+  render(authShell(`
+    <h2>Nieuw wachtwoord</h2>
+    <form id="resetform" class="stack">
+      ${field("Nieuw wachtwoord", '<input type="password" name="password" minlength="12" autocomplete="new-password" required>', "Minimaal 12 tekens.")}
+      ${field("Herhaal", '<input type="password" name="again" autocomplete="new-password" required>')}
+      ${authError()}
+      <button class="btn primary block" type="submit">Opslaan</button>
+    </form>`));
+  const form = $("#resetform");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(form));
+    if (d.password !== d.again) return showAuthError("De wachtwoorden zijn niet gelijk.");
+    try {
+      const res = await api("/api/auth/reset", { method: "POST", body: { token, password: d.password } });
+      logout();
+      messageScreen("Wachtwoord gewijzigd", res.message);
+    } catch (err) { showAuthError(err.message); }
+  });
+}
+
+/** Angela, Dorien, Tije: verplicht overstappen van pincode naar e-mail + wachtwoord + 2FA. */
+function renderUpgrade(forceForm = false) {
+  const a = state.user.account || {};
+  const header = `<div class="notice" style="margin-bottom:14px">De app is uitgebreid met eigen accounts voor nieuwe gebruikers. Daarom stap je over van je pincode op inloggen met <b>e-mail, wachtwoord en een code uit een app (2FA)</b>. Dit doe je één keer; daarna werkt je pincode niet meer.</div>`;
+  const logoutLink = '<button class="linkbtn small" id="uplogout" style="margin-top:16px">Uitloggen</button>';
+  if (forceForm || !a.has_password || !a.email) {
+    render(shell({ title: "Overstappen (1/3)", nav: false, body: `${header}
+      <form id="upform" class="card stack" autocomplete="on">
+        ${field("E-mailadres", `<input type="email" name="email" value="${esc(a.email || "")}" autocomplete="username" required>`)}
+        ${field("Nieuw wachtwoord", '<input type="password" name="password" minlength="12" autocomplete="new-password" required>', "Minimaal 12 tekens; een zin van een paar woorden werkt goed. Gebruik een wachtwoord dat je nergens anders gebruikt.")}
+        ${field("Herhaal wachtwoord", '<input type="password" name="again" autocomplete="new-password" required>')}
+        ${authError()}
+        <button class="btn primary block" type="submit">Opslaan en bevestigingsmail sturen</button>
+      </form>${logoutLink}` }));
+    const form = $("#upform");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(form));
+      if (d.password !== d.again) return showAuthError("De wachtwoorden zijn niet gelijk.");
+      const btn = form.querySelector("button[type=submit]");
+      busyButton(btn, true);
+      try {
+        state.user.account = await api("/api/account/upgrade", { method: "POST", body: { email: d.email, password: d.password } });
+        renderUpgrade();
+      } catch (err) { showAuthError(err.message); busyButton(btn, false); }
+    });
+  } else if (!a.email_verified) {
+    render(shell({ title: "Overstappen (2/3)", nav: false, body: `${header}
+      <div class="card stack">
+        <p style="margin:0">We hebben een mail gestuurd naar <b>${esc(a.email)}</b>. Open de link in die mail (24 uur geldig) en kom daarna hier terug.</p>
+        <button class="btn primary block" id="upcheck">Ik heb de link geopend</button>
+        <button class="btn block" id="upresend">Stuur de mail opnieuw</button>
+        <button class="linkbtn small" id="upother">Ander e-mailadres gebruiken</button>
+      </div>${logoutLink}` }));
+    $("#upcheck").addEventListener("click", async () => {
+      await loadMe().catch(() => {});
+      if (state.user.account?.email_verified) renderUpgrade(); else toast("Je e-mailadres is nog niet bevestigd.");
+    });
+    $("#upresend").addEventListener("click", async () => {
+      try { toast((await api("/api/auth/resend", { method: "POST", body: { email: a.email } })).message); } catch (err) { toast(err.message); }
+    });
+    $("#upother").addEventListener("click", () => renderUpgrade(true));
+  } else {
+    renderTotpSetup({
+      inShell: true,
+      intro: "Laatste stap (3/3): stel tweestapsverificatie in. Daarna log je in met je e-mailadres, wachtwoord en een code uit de app.",
+      setup: () => api("/api/account/2fa/setup", { method: "POST", body: {} }),
+      enable: (code) => api("/api/account/2fa/enable", { method: "POST", body: { code } }),
+      onDone: (r) => showRecoveryCodes(r.recovery_codes, "Je bent overgestapt. Je pincode werkt niet meer; je bent op je andere apparaten uitgelogd.", () => {
+        setSession(r.token, state.user);
+        location.hash = "#/";
+        route();
+      }),
+    });
+    return;
+  }
+  $("#uplogout")?.addEventListener("click", () => logout());
+}
+
+// ---------- groepen ----------
+function applySpaces(res) {
+  Object.assign(state.user, { spaces: res.spaces, invites: res.invites, people: res.people });
+  store.set("wijn_user", JSON.stringify(state.user));
+  state.wines = null;
+}
+
+async function renderGroups() {
+  const current = routeGuard();
+  await loadMe().catch(() => {});
+  if (!current()) return;
+  const me = state.user.id;
+  const invites = state.user.invites || [];
+  const groups = mySpaceList().filter((s) => s.kind === "group");
+  render(shell({
+    title: "Groepen", back: "#/profiel", active: "profile",
+    body: `
+    <p class="muted small" style="margin-top:0">In je <b>privé-omgeving</b> ziet alleen jij je flessen en notities. In een <b>groep</b> zien alle leden elkaars flessen en kunnen ze samen notities maken.</p>
+    ${invites.length ? `<div class="section-title">Uitnodigingen</div><div class="stack">${invites.map((i) => `
+      <div class="card"><b>${esc(i.name)}</b><div class="small muted">Uitgenodigd door ${esc(i.invited_by_name || i.owner_name)}</div>
+        <div class="btn-row" style="margin-top:10px"><button class="btn primary" data-accept="${esc(i.id)}">Accepteren</button><button class="btn" data-decline="${esc(i.id)}">Weigeren</button></div></div>`).join("")}</div>` : ""}
+    <div class="section-title">Mijn groepen</div>
+    ${groups.length ? `<div class="stack">${groups.map((g) => {
+      const owner = g.owner_id === me;
+      return `<div class="card group-card">
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><h3 style="margin:0">${esc(g.name)}</h3>${owner ? '<span class="lock-badge">maker</span>' : ""}</div>
+        <ul class="members">${g.members.map((m) => `<li>${avatarNamed(m.id, m.name)} ${esc(m.name)}${m.status === "invited" ? ' <i class="muted small">(uitgenodigd)</i>' : ""}${m.role === "owner" ? ' <i class="muted small">(maker)</i>' : ""}
+          ${owner && m.id !== me ? `<button class="linkbtn small" data-remove="${esc(g.id)}|${esc(m.id)}" aria-label="Verwijder ${esc(m.name)}">verwijderen</button>` : ""}</li>`).join("")}</ul>
+        ${owner ? `<form class="invite-form" data-invite="${esc(g.id)}"><input type="email" name="email" placeholder="E-mailadres van een gebruiker" required><button class="btn" type="submit">Uitnodigen</button></form>
+          <p class="small muted" style="margin:6px 0 0">Alleen goedgekeurde gebruikers van Wijnnotities kunnen worden uitgenodigd.</p>
+          <div class="btn-row" style="margin-top:10px"><button class="btn" data-rename="${esc(g.id)}">Naam wijzigen</button>${g.id !== "adt" ? `<button class="btn danger" data-delete="${esc(g.id)}">Groep verwijderen</button>` : ""}</div>`
+          : `<button class="btn danger block" style="margin-top:10px" data-leave="${esc(g.id)}">Groep verlaten</button>`}
+      </div>`;
+    }).join("")}</div>` : '<p class="muted">Je zit nog niet in een groep.</p>'}
+    <div class="section-title">Nieuwe groep</div>
+    <form class="card stack" id="newgroup">${field("Naam van de groep", '<input type="text" name="name" maxlength="50" placeholder="bijv. Wijnclub vrijdag" required>')}
+      <button class="btn primary" type="submit">Groep aanmaken</button></form>`,
+  }));
+  const act = async (fn, okMsg) => {
+    try { applySpaces(await fn()); if (okMsg) toast(okMsg); if (current()) renderGroups(); } catch (err) { toast(err.message); }
+  };
+  $$("[data-accept]").forEach((b) => b.addEventListener("click", () => act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.accept)}/accept`, { method: "POST", body: {} }), "Je bent lid van de groep")));
+  $$("[data-decline]").forEach((b) => b.addEventListener("click", () => act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.decline)}/decline`, { method: "POST", body: {} }))));
+  $$("[data-leave]").forEach((b) => b.addEventListener("click", () => { if (confirm("Deze groep verlaten? Je ziet de flessen en notities van de groep dan niet meer.")) act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.leave)}/leave`, { method: "POST", body: {} })); }));
+  $$("[data-remove]").forEach((b) => b.addEventListener("click", () => {
+    const [sid, uid] = b.dataset.remove.split("|");
+    if (confirm(`${userName(uid) === "Onbekend" ? "Dit lid" : userName(uid)} uit de groep verwijderen?`)) act(() => api(`/api/spaces/${encodeURIComponent(sid)}/members/${encodeURIComponent(uid)}`, { method: "DELETE" }));
+  }));
+  $$("[data-rename]").forEach((b) => b.addEventListener("click", () => {
+    const name = prompt("Nieuwe naam van de groep", spaceById(b.dataset.rename)?.name || "");
+    if (name) act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.rename)}`, { method: "PUT", body: { name } }));
+  }));
+  $$("[data-delete]").forEach((b) => b.addEventListener("click", () => { if (confirm("Deze groep verwijderen? Dit kan alleen als er geen flessen meer in staan.")) act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.delete)}`, { method: "DELETE" }), "Groep verwijderd"); }));
+  $$("[data-invite]").forEach((f) => f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    act(() => api(`/api/spaces/${encodeURIComponent(f.dataset.invite)}/invite`, { method: "POST", body: { email: new FormData(f).get("email") } }), "Uitnodiging verstuurd");
+  }));
+  $("#newgroup").addEventListener("submit", (e) => {
+    e.preventDefault();
+    act(() => api("/api/spaces", { method: "POST", body: { name: new FormData(e.target).get("name") } }), "Groep aangemaakt");
+  });
+}
+
+// ---------- beheer (alleen Tije) ----------
+const STATUS_NL = {
+  pending_email: "wacht op bevestiging e-mail", pending_2fa: "stelt 2FA in", pending_approval: "wacht op goedkeuring",
+  active: "actief", disabled: "geblokkeerd", rejected: "afgewezen",
+};
+async function renderAdmin() {
+  if (state.user.role !== "admin") { location.hash = "#/profiel"; return; }
+  if (!state.user.mfa) {
+    render(shell({ title: "Beheer", back: "#/profiel", active: "profile", body: '<div class="notice">Beheer kan alleen als je bent ingelogd met e-mail, wachtwoord en 2FA.</div>' }));
+    return;
+  }
+  render(shell({ title: "Beheer", back: "#/profiel", active: "profile", body: '<div class="loading"><div class="spinner dark"></div></div>' }));
+  const current = routeGuard();
+  let users;
+  try { users = await api("/api/admin/users"); } catch (e) { return toast(e.message); }
+  if (!current()) return;
+  const card = (u) => {
+    const btns = [];
+    if (u.status === "pending_approval") btns.push(["approve", "Goedkeuren", "primary"], ["reject", "Afwijzen", "danger"]);
+    else if (u.status === "pending_email" || u.status === "pending_2fa") btns.push(["reject", "Verwijderen", "danger"]);
+    else if (u.status === "active" && u.id !== state.user.id) btns.push(["disable", "Blokkeren", "danger"]);
+    else if (u.status === "disabled") btns.push(["enable", "Deblokkeren", ""]);
+    if (u.totp_enabled && u.status !== "pending_approval") btns.push(["reset_2fa", "2FA opnieuw laten instellen", ""]);
+    return `<div class="card">
+      <div style="display:flex;gap:10px;align-items:center">${avatarNamed(u.id, u.name)}<div style="flex:1;min-width:0"><b>${esc(u.name)}</b>${u.legacy ? ' <span class="lock-badge">oorspronkelijk</span>' : ""}${u.role === "admin" ? ' <span class="lock-badge">beheerder</span>' : ""}
+        <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA ${u.totp_enabled ? "aan" : "uit"}</div>
+        <div class="small muted">Aangemeld ${u.created_at ? esc(fmtDate(u.created_at)) : "—"}</div></div></div>
+      ${btns.length ? `<div class="btn-row" style="margin-top:10px">${btns.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}" data-id="${esc(u.id)}" data-name="${esc(u.name)}">${l}</button>`).join("")}</div>` : ""}
+    </div>`;
+  };
+  const sections = [
+    ["Wacht op goedkeuring", users.filter((u) => u.status === "pending_approval")],
+    ["Nog bezig met aanmelden", users.filter((u) => u.status === "pending_email" || u.status === "pending_2fa")],
+    ["Actief", users.filter((u) => u.status === "active")],
+    ["Geblokkeerd", users.filter((u) => u.status === "disabled")],
+  ];
+  render(shell({
+    title: "Beheer", back: "#/profiel", active: "profile",
+    body: sections.map(([t, list]) => `<div class="section-title">${t} (${list.length})</div>${list.length ? `<div class="stack">${list.map(card).join("")}</div>` : '<p class="muted small">Geen.</p>'}`).join(""),
+  }));
+  const confirmText = {
+    approve: (n) => `${n} goedkeuren? ${n} krijgt dan een eigen privé-omgeving en een mail.`,
+    reject: (n) => `De aanmelding van ${n} verwijderen?`,
+    disable: (n) => `${n} blokkeren? ${n} wordt overal uitgelogd en kan niet meer inloggen.`,
+    enable: (n) => `${n} deblokkeren?`,
+    reset_2fa: (n) => `2FA van ${n} uitzetten? ${n} stelt bij de volgende keer inloggen 2FA opnieuw in. Doe dit alleen als je zeker weet dat het verzoek van ${n} zelf komt.`,
+  };
+  $$("[data-act]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(confirmText[b.dataset.act](b.dataset.name))) return;
+    try {
+      await api(`/api/admin/users/${encodeURIComponent(b.dataset.id)}/${b.dataset.act}`, { method: "POST", body: {} });
+      toast("Gedaan");
+      if (current()) renderAdmin();
+    } catch (err) { toast(err.message); }
+  }));
+}
+
+/** Chips boven het overzicht: alles, privé, of één groep. */
+function spaceChips() {
+  const list = mySpaceList();
+  if (list.length < 2) return "";
+  const cur = spaceById(state.filters.space) ? state.filters.space : "";
+  return `<div class="chips space-chips" role="group" aria-label="Omgeving">
+    <button type="button" class="chip-btn" data-space="" aria-pressed="${!cur}">Alles</button>
+    ${list.map((s2) => `<button type="button" class="chip-btn" data-space="${esc(s2.id)}" aria-pressed="${cur === s2.id}">${esc(spaceLabel(s2))}</button>`).join("")}
+  </div>`;
+}
+/** Keuze bij een nieuwe fles: waar wordt hij opgeslagen? */
+function spacePicker(current) {
+  const list = mySpaceList();
+  if (list.length < 2) return "";
+  return `<div class="field" style="margin-bottom:14px"><span class="label">Opslaan in</span>
+    <select id="spacepick" name="space">${list.map((s2) => `<option value="${esc(s2.id)}" ${s2.id === current ? "selected" : ""}>${esc(spaceLabel(s2))}${s2.kind === "personal" ? " (alleen jij)" : ` (${s2.members.filter((m) => m.status === "active").length} leden)`}</option>`).join("")}</select></div>`;
 }
 
 // ---------- start ----------
