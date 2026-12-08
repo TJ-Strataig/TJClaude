@@ -4,7 +4,7 @@
  * - Alleen gebruikers in CELLAR_USERS (angela, tije) kunnen koppelen. Daarnaast moet het wijnkelderaccount
  *   dezelfde voornaam hebben, zodat niemand de wijnkelder van een ander aan zijn eigen account koppelt.
  * - Koppelen gaat via de wijnkelder zelf: daar log je in met je eigen passkey en geef je toestemming
- *   (authorization code + PKCE). De Wijnnotities-server wisselt de eenmalige code in voor een toegangssleutel,
+ *   (authorization code + PKCE). De Wijnproefnotities-server wisselt de eenmalige code in voor een toegangssleutel,
  *   die versleuteld (AES-GCM) in D1 staat en nooit naar de browser gaat.
  * - De sleutel geeft alleen toegang tot de koppel-API van de wijnkelder: kelderlijst lezen (zonder prijzen en
  *   locaties), etiketfoto's, de eigen oude proefnotities exporteren en flessen naar de historie verplaatsen.
@@ -19,7 +19,7 @@ const PHOTO_BUDGET = 20; // foto's per importverzoek (subrequest-limiet van Work
 const NOTE_BUDGET = 60; // proefnotities per importverzoek
 const enc = new TextEncoder();
 
-// Wijnkelder-typen → Wijnnotities-typen.
+// Wijnkelder-typen → Wijnproefnotities-typen.
 const TYPE_MAP: Record<string, string> = {
   rood: "rood", wit: "wit", rose: "rosé", mousserend: "mousserend", oranje: "oranje", dessert: "dessert", versterkt: "versterkt", port: "versterkt",
 };
@@ -228,14 +228,14 @@ export async function finishLink(env: Env, body: { code?: unknown; state?: unkno
   const me = await env.DB.prepare("SELECT id, name FROM users WHERE id = ?").bind(req.user_id).first<{ id: string; name: string }>();
   if (!me || !sameFirstName(me.name, cellarUser.name)) {
     await revokeRemote(env, token);
-    throw new HttpError(403, `Je bent in de wijnkelder ingelogd als ${cellarUser.name}; dat hoort niet bij het Wijnnotities-account van ${me?.name ?? "deze gebruiker"}. Log in de wijnkelder in met je eigen passkey en probeer opnieuw.`);
+    throw new HttpError(403, `Je bent in de wijnkelder ingelogd als ${cellarUser.name}; dat hoort niet bij het Wijnproefnotities-account van ${me?.name ?? "deze gebruiker"}. Log in de wijnkelder in met je eigen passkey en probeer opnieuw.`);
   }
   const taken = await env.DB.prepare("SELECT user_id FROM cellar_links WHERE cellar_user_id = ? AND user_id <> ?")
     .bind(cellarUser.id, me.id)
     .first<{ user_id: string }>();
   if (taken) {
     await revokeRemote(env, token);
-    throw new HttpError(409, "Dit wijnkelderaccount is al aan een ander Wijnnotities-account gekoppeld.");
+    throw new HttpError(409, "Dit wijnkelderaccount is al aan een ander Wijnproefnotities-account gekoppeld.");
   }
   const previous = await getLink(env, me.id);
   await env.DB.prepare(
@@ -260,7 +260,7 @@ export async function unlink(env: Env, user: SessionUser) {
 
 // ---------- kelderwijnen ----------
 
-/** Per kelderwijn: welke flessen er al in Wijnnotities zijn en of jij er al een notitie bij hebt. */
+/** Per kelderwijn: welke flessen er al in Wijnproefnotities zijn en of jij er al een notitie bij hebt. */
 async function annotate(env: Env, user: SessionUser, wines: CellarWine[]) {
   const rows = (
     await env.DB.prepare(

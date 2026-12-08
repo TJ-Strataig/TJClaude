@@ -1,6 +1,6 @@
 /**
  * E-mail via Resend. Voor mail aan gebruikers is een eigen, bij Resend geverifieerd domein nodig
- * (MAIL_FROM, bv. "Wijnnotities <noreply@wijnnotities.nl>"); zonder eigen domein mag Resend alleen naar het
+ * (MAIL_FROM, bv. "Wijnproefnotities <noreply@mail.wijnproefnotities.app>"); zonder eigen domein mag Resend alleen naar het
  * adres van het eigen Resend-account mailen (zie alerts.ts).
  *
  * Lokaal testen: MAIL_DEV_LOG=1 schrijft de mail naar het logboek in plaats van te versturen. Nooit in productie zetten.
@@ -42,7 +42,7 @@ export async function notifyAdmin(env: Env, subject: string, text: string): Prom
     const res = await fetch(RESEND_URL, {
       method: "POST",
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ from: env.MAIL_FROM || "Wijnnotities <onboarding@resend.dev>", to: [env.ALERT_EMAIL], subject, text }),
+      body: JSON.stringify({ from: env.MAIL_FROM || "Wijnproefnotities <onboarding@resend.dev>", to: [env.ALERT_EMAIL], subject, text }),
     });
     if (!res.ok) console.error("Beheerdersmail mislukt", res.status, (await res.text()).slice(0, 300));
   } catch (e) {

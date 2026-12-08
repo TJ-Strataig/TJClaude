@@ -69,6 +69,6 @@ export async function verifyTotp(secretB32: string, code: string, afterStep: num
   return null;
 }
 
-export function otpauthUri(secretB32: string, account: string, issuer = "Wijnnotities"): string {
+export function otpauthUri(secretB32: string, account: string, issuer = "Wijnproefnotities"): string {
   return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secretB32}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${TOTP_STEP}`;
 }

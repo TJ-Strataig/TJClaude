@@ -81,10 +81,10 @@ export async function sharePage(env: Env, url: URL, id: string): Promise<Respons
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} · Wijnnotities</title>
+<title>${escapeHtml(title)} · Wijnproefnotities</title>
 <meta name="description" content="${escapeHtml(description)}">
 <meta property="og:type" content="article">
-<meta property="og:site_name" content="Wijnnotities">
+<meta property="og:site_name" content="Wijnproefnotities">
 <meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="${escapeHtml(description)}">
 <meta property="og:url" content="${escapeHtml(url.href)}">

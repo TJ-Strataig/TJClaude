@@ -116,7 +116,7 @@ export async function inviteToGroup(env: Env, user: SessionUser, spaceId: string
   if (!res.meta.changes) throw new HttpError(409, `${target.name} is al lid of al uitgenodigd.`);
   if (mailReady(env)) {
     const group = await env.DB.prepare("SELECT name FROM spaces WHERE id = ?").bind(spaceId).first<{ name: string }>();
-    await sendMail(env, target.email, `Uitnodiging voor de groep "${group?.name}" in Wijnnotities`, [
+    await sendMail(env, target.email, `Uitnodiging voor de groep "${group?.name}" in Wijnproefnotities`, [
       `Hallo ${target.name},`,
       "",
       `${user.name} nodigt je uit voor de proefnotitie-groep "${group?.name}".`,

@@ -91,8 +91,8 @@ export async function checkPassword(password: unknown, ctx: { email?: string; na
   if (pw.length > 128) throw new HttpError(400, "Een wachtwoord mag maximaal 128 tekens zijn");
   if (/^(.)\1+$/.test(pw)) throw new HttpError(400, "Dit wachtwoord is te eenvoudig");
   const low = pw.toLowerCase();
-  const parts = [ctx.email?.split("@")[0], ctx.name, "wijnnotities", "wachtwoord", "password"].filter((x): x is string => !!x && x.length >= 3);
-  if (parts.some((x) => low.includes(x.toLowerCase()))) throw new HttpError(400, "Je wachtwoord mag niet je naam, e-mailadres of 'wachtwoord' bevatten");
+  const parts = [ctx.email?.split("@")[0], ctx.name, "wijnnotities", "wijnproefnotities", "proefnotities", "wachtwoord", "password"].filter((x): x is string => !!x && x.length >= 3);
+  if (parts.some((x) => low.includes(x.toLowerCase()))) throw new HttpError(400, "Je wachtwoord mag niet je naam, je e-mailadres, de naam van de app of 'wachtwoord' bevatten");
   const pwned = await pwnedCount(pw);
   if (pwned && pwned > 0) {
     throw new HttpError(400, "Dit wachtwoord komt voor in bekende datalekken en is dus niet veilig. Kies een ander, uniek wachtwoord.");
@@ -124,7 +124,7 @@ async function useLink(env: Env, token: unknown, kind: string): Promise<string> 
 
 async function sendVerifyMail(env: Env, user: { id: string; name: string; email: string }) {
   const token = await issueLink(env, user.id, "verify_email", VERIFY_TTL);
-  await sendMail(env, user.email, "Bevestig je e-mailadres voor Wijnnotities", [
+  await sendMail(env, user.email, "Bevestig je e-mailadres voor Wijnproefnotities", [
     `Hallo ${user.name},`,
     "",
     "Bevestig je e-mailadres via deze link (24 uur geldig):",
@@ -275,7 +275,7 @@ async function sendLoginCode(env: Env, u: AccountRow) {
   )
     .bind(u.id, await codeHash(env, u.id, code), now + EMAIL_CODE_TTL, now)
     .run();
-  await sendMail(env, u.email, `Je inlogcode voor Wijnnotities`, [
+  await sendMail(env, u.email, `Je inlogcode voor Wijnproefnotities`, [
     `Hallo ${u.name},`,
     "",
     `Je inlogcode is: ${code}`,
@@ -368,7 +368,7 @@ async function finishMfaSetup(env: Env, u: AccountRow) {
     .run();
   await env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(u.id).run();
   if (becomesPending) {
-    await notifyAdmin(env, `Wijnnotities: nieuwe aanmelding van ${u.name}`, [
+    await notifyAdmin(env, `Wijnproefnotities: nieuwe aanmelding van ${u.name}`, [
       `${u.name} (${u.email}) heeft zich aangemeld, het e-mailadres bevestigd en 2FA ingesteld.`,
       "",
       `Keur de aanmelding goed of af in de app: ${appLink(env, "beheer")}`,
@@ -428,7 +428,7 @@ export async function verifySecondFactor(env: Env, body: Record<string, unknown>
   // Melding bij inloggen met de app (bij de e-mailcode is de mail met de code zelf al de melding).
   if (u.mfa_method === "totp" && u.email && mailReady(env)) {
     const when = new Date().toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "long", timeStyle: "short" });
-    await sendMail(env, u.email, "Er is ingelogd op je Wijnnotities-account", [
+    await sendMail(env, u.email, "Er is ingelogd op je Wijnproefnotities-account", [
       `Hallo ${u.name},`,
       "",
       `Op ${when} is er ingelogd op je account met je wachtwoord en 2FA-code.`,
@@ -448,7 +448,7 @@ export async function forgotPassword(env: Env, body: Record<string, unknown>, ip
   const u = await loadByEmail(env, email);
   if (u && u.email_verified && u.password_hash && !["rejected", "disabled"].includes(u.status)) {
     const token = await issueLink(env, u.id, "reset_password", RESET_TTL);
-    await sendMail(env, email, "Nieuw wachtwoord voor Wijnnotities", [
+    await sendMail(env, email, "Nieuw wachtwoord voor Wijnproefnotities", [
       `Hallo ${u.name},`,
       "",
       "Kies een nieuw wachtwoord via deze link (1 uur geldig):",
@@ -577,7 +577,7 @@ export async function adminAction(env: Env, admin: { id: string }, targetId: str
       await env.DB.prepare("UPDATE users SET status = 'active', approved_at = ? WHERE id = ?").bind(Date.now(), u.id).run();
       await ensurePersonalSpace(env, u.id);
       if (u.email) {
-        await sendMail(env, u.email, "Je Wijnnotities-account is goedgekeurd", [
+        await sendMail(env, u.email, "Je Wijnproefnotities-account is goedgekeurd", [
           `Hallo ${u.name},`,
           "",
           "Je account is goedgekeurd. Je kunt nu inloggen met je e-mailadres, wachtwoord en 2FA-code:",

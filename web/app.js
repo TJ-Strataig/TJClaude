@@ -1,4 +1,4 @@
-// Wijnnotities – mobiele webapp (vanilla JS, geen build-stap nodig)
+// Wijnproefnotities – mobiele webapp (vanilla JS, geen build-stap nodig)
 import { ALL_AROMAS, AROMA_GROUPS, TASTING, WINE_COLORS } from "./tasting.js";
 
 // Leeg = zelfde adres als de app (productie op Cloudflare Pages); anders een apart API-adres (lokaal ontwikkelen).
@@ -397,7 +397,7 @@ async function renderPinLogin() {
   let busy = false;
   render(`<div class="login">
     <img class="logo" src="icons/icon-192.png" alt="">
-    <div><h1>Wijnnotities</h1><p class="muted" style="margin:6px 0 0">Wie ben je?</p></div>
+    <div><h1>Wijnproefnotities</h1><p class="muted" style="margin:6px 0 0">Wie ben je?</p></div>
     <div class="user-pick">${users.map((u) => `<button type="button" data-u="${esc(u.id)}" aria-pressed="${u.id === selected}">${avatar(u.id, "lg")}${esc(u.name)}</button>`).join("")}</div>
     <div id="pinarea" class="${selected ? "" : "hidden"}" style="display:grid;gap:18px">
       <p class="muted" style="margin:0">Voer je pincode in</p>
@@ -1770,7 +1770,7 @@ async function renderCellarReturn(rawHash) {
   const q = new URLSearchParams(rawHash.split("?")[1] || "");
   // Code direct uit de adresbalk en de geschiedenis halen.
   history.replaceState(null, "", `${location.pathname}${location.search}#/wijnkelder-koppeling`);
-  const next = state.token ? '<a class="btn primary block" href="#/profiel">Naar je profiel</a>' : '<p class="small muted">Je kunt dit venster sluiten en teruggaan naar Wijnnotities.</p>';
+  const next = state.token ? '<a class="btn primary block" href="#/profiel">Naar je profiel</a>' : '<p class="small muted">Je kunt dit venster sluiten en teruggaan naar Wijnproefnotities.</p>';
   if (!q.get("code") || !q.get("state")) {
     if (state.cellarLinkResult) return render(shell({ title: "Wijnkelder", nav: false, body: `${state.cellarLinkResult}${next}` }));
     return render(shell({ title: "Wijnkelder", nav: false, body: `<div class="empty">Geen koppelgegevens ontvangen. Start opnieuw via Profiel.</div>${next}` }));
@@ -1799,7 +1799,7 @@ async function renderCellarList() {
   const box = $("#cellarbody");
   if (!box) return;
   if (!st.allowed) { box.innerHTML = '<div class="empty">Je hebt geen toegang tot de wijnkelder.</div>'; return; }
-  if (!st.linked) { box.innerHTML = cellarLinkPrompt("Koppel eerst Wijnnotities met de wijnkelder."); bindCellarLink(box); return; }
+  if (!st.linked) { box.innerHTML = cellarLinkPrompt("Koppel eerst Wijnproefnotities met de wijnkelder."); bindCellarLink(box); return; }
   let wines;
   try { ({ wines } = await api("/api/cellar/wines")); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   box.innerHTML = `<label class="search" style="display:block;margin-bottom:12px">${icons.search}<input id="cellarq" type="search" placeholder="Zoek in de kelder op naam, wijnhuis, jaartal…" autocomplete="off"></label>
@@ -1824,13 +1824,13 @@ async function renderCellarList() {
   draw();
 }
 
-/** Kelderwijn kiezen → fles in Wijnnotities (bestaand of nieuw, met foto) → proefnotitie. */
+/** Kelderwijn kiezen → fles in Wijnproefnotities (bestaand of nieuw, met foto) → proefnotitie. */
 async function renderCellarSelect(cellarId) {
   render(shell({ title: "Uit de wijnkelder", back: "#/wijnkelder", nav: false, body: '<div class="loading"><div class="spinner dark"></div></div><p class="center muted">Wijn en foto ophalen uit de wijnkelder…</p>' }));
   const st = await cellarStatus(true);
   const fail = (html) => render(shell({ title: "Uit de wijnkelder", back: "#/", nav: false, body: html }));
   if (!st.allowed) return fail('<div class="empty">Je hebt geen toegang tot de wijnkelder.</div>');
-  if (!st.linked) { fail(cellarLinkPrompt("Koppel eerst Wijnnotities met de wijnkelder; daarna kun je deze wijn proeven.")); bindCellarLink($("#app")); return; }
+  if (!st.linked) { fail(cellarLinkPrompt("Koppel eerst Wijnproefnotities met de wijnkelder; daarna kun je deze wijn proeven.")); bindCellarLink($("#app")); return; }
   try {
     const r = await api(`/api/cellar/wines/${encodeURIComponent(cellarId)}/select`, { method: "POST" });
     if (state.wines && !state.wines.some((w) => w.id === r.wine.id)) state.wines.unshift(r.wine);
@@ -1917,7 +1917,7 @@ async function drawCellarProfile() {
   const importMsg = state.cellarImportMsg;
   state.cellarImportMsg = null;
   if (!st.linked) {
-    box.innerHTML = `<div class="section-title">Wijnkelder</div>${cellarLinkPrompt("Koppel Wijnnotities met de wijnkelder om wijnen uit de kelder te proeven en je oude proefnotities over te zetten.")}`;
+    box.innerHTML = `<div class="section-title">Wijnkelder</div>${cellarLinkPrompt("Koppel Wijnproefnotities met de wijnkelder om wijnen uit de kelder te proeven en je oude proefnotities over te zetten.")}`;
     bindCellarLink(box);
     return;
   }
@@ -1999,7 +1999,7 @@ function csvExport() {
   const csv = "﻿" + [cols, ...rows].map((r) => r.map(cell).join(";")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  a.download = `wijnnotities-${today()}.csv`;
+  a.download = `wijnproefnotities-${today()}.csv`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -2096,7 +2096,7 @@ async function renderProfile() {
     }
     renderTotpSetup({
       inShell: true,
-      intro: "Stel de authenticator-app in. Daarna vraagt Wijnnotities bij inloggen om een code uit die app in plaats van een code per e-mail.",
+      intro: "Stel de authenticator-app in. Daarna vraagt Wijnproefnotities bij inloggen om een code uit die app in plaats van een code per e-mail.",
       setup: () => api("/api/account/2fa/setup", { method: "POST", body: {} }),
       enable: (code) => api("/api/account/2fa/enable", { method: "POST", body: { code, password } }),
       onDone: (r) => showRecoveryCodes(r.recovery_codes, "De authenticator-app staat aan. Op je andere apparaten ben je uitgelogd.", () => {
@@ -2210,7 +2210,7 @@ const usedOf = (n, limit) => (limit == null ? `${n} (onbeperkt)` : `${n} van ${l
 function authShell(inner) {
   return `<div class="login auth">
     <img class="logo" src="icons/icon-192.png" alt="">
-    <h1>Wijnnotities</h1>
+    <h1>Wijnproefnotities</h1>
     <div class="auth-card card">${inner}</div>
   </div>`;
 }
@@ -2286,7 +2286,7 @@ function renderTotpPrompt(challenge, method = "totp") {
   const draw = () => {
     render(authShell(`
       <h2>Tweestapsverificatie</h2>
-      <p class="muted small" style="margin-top:0">${byMail ? "We hebben een code van 6 cijfers naar je e-mailadres gestuurd. De code is 10 minuten geldig. Geen mail? Kijk ook in je spam." : recovery ? "Vul een van je herstelcodes in (bijvoorbeeld abcde-12345). Elke code werkt één keer." : "Open je authenticator-app en vul de 6 cijfers in die bij Wijnnotities staan."}</p>
+      <p class="muted small" style="margin-top:0">${byMail ? "We hebben een code van 6 cijfers naar je e-mailadres gestuurd. De code is 10 minuten geldig. Geen mail? Kijk ook in je spam." : recovery ? "Vul een van je herstelcodes in (bijvoorbeeld abcde-12345). Elke code werkt één keer." : "Open je authenticator-app en vul de 6 cijfers in die bij Wijnproefnotities staan."}</p>
       <form id="totpform" class="stack">
         ${recovery
           ? field("Herstelcode", '<input type="text" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" required>')
@@ -2349,7 +2349,7 @@ async function renderTotpSetup({ intro, setup, enable, onDone, inShell = false }
     <p class="small" style="margin-top:0">${esc(intro || "")}</p>
     <ol class="steps-list small">
       <li>Installeer een authenticator-app als je die nog niet hebt, bijvoorbeeld Google Authenticator, Microsoft Authenticator, of gebruik de Wachtwoorden-app op je iPhone.</li>
-      <li>Tik op de knop hieronder; je telefoon opent de app en voegt Wijnnotities toe.<br>
+      <li>Tik op de knop hieronder; je telefoon opent de app en voegt Wijnproefnotities toe.<br>
         <a class="btn primary block" style="margin-top:8px" href="${esc(s.uri)}">🔐 Open in authenticator-app</a></li>
       <li>Lukt dat niet? Kies in de app voor <i>sleutel invoeren</i> en neem deze sleutel over (tijdgebaseerd):<br>
         <code class="secret" id="secret">${esc(grouped)}</code> <button type="button" class="linkbtn small" id="copysecret">Kopieer</button></li>
@@ -2578,7 +2578,7 @@ async function renderGroups() {
         <ul class="members">${g.members.map((m) => `<li>${avatarNamed(m.id, m.name)} ${esc(m.name)}${m.status === "invited" ? ' <i class="muted small">(uitgenodigd)</i>' : ""}${m.role === "owner" ? ' <i class="muted small">(maker)</i>' : ""}
           ${owner && m.id !== me ? `<button class="linkbtn small" data-remove="${esc(g.id)}|${esc(m.id)}" aria-label="Verwijder ${esc(m.name)}">verwijderen</button>` : ""}</li>`).join("")}</ul>
         ${owner ? `<form class="invite-form" data-invite="${esc(g.id)}"><input type="email" name="email" placeholder="E-mailadres van een gebruiker" required><button class="btn" type="submit">Uitnodigen</button></form>
-          <p class="small muted" style="margin:6px 0 0">Alleen goedgekeurde gebruikers van Wijnnotities kunnen worden uitgenodigd.</p>
+          <p class="small muted" style="margin:6px 0 0">Alleen goedgekeurde gebruikers van Wijnproefnotities kunnen worden uitgenodigd.</p>
           <div class="btn-row" style="margin-top:10px"><button class="btn" data-rename="${esc(g.id)}">Naam wijzigen</button>${g.id !== "adt" ? `<button class="btn danger" data-delete="${esc(g.id)}">Groep verwijderen</button>` : ""}</div>`
           : `<button class="btn danger block" style="margin-top:10px" data-leave="${esc(g.id)}">Groep verlaten</button>`}
       </div>`;
