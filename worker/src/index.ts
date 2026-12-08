@@ -1,13 +1,13 @@
 import { recognizeWine } from "./ai";
 import { notifyAccountBlocked } from "./alerts";
 import { cellarBottles, cellarStatus, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, unlink } from "./cellar";
-import { BlockInfo, authenticate, clientKey, failedLoginsToday, logoutAll, releaseDailySlot, takeDailySlot } from "./auth";
+import { BlockInfo, authenticate, changePin, clientKey, failedLoginsToday, login, logoutAll, releaseDailySlot, takeDailySlot, validPin } from "./auth";
 import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
 import { createWine, deleteNote, deleteWine, entryUsage, getWine, listWines, moveWine, replacePhoto, setPublicShare, updateWine, upsertNote } from "./wines";
 import {
   accountState, adminAction, adminListUsers, adminSetLimits, changePassword, deleteOwnAccount, enableEmailForSession, enableEmailWithChallenge, enableTotpForSession, enableTotpWithChallenge, resendLoginCode, forgotPassword, loginPassword,
-  register, resendVerification, resetPassword, setupTotpForSession, setupTotpWithChallenge, verifyEmail, verifySecondFactor,
+  register, resendVerification, resetPassword, setupTotpForSession, setupTotpWithChallenge, startUpgrade, verifyEmail, verifySecondFactor,
 } from "./accounts";
 import { mailReady } from "./mail";
 import { createGroup, deleteGroup, inviteToGroup, leaveGroup, mySpaces, removeMember, renameGroup, respondToInvite } from "./spaces";
@@ -55,6 +55,13 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
 
   if (method === "GET" && (m = path.match(/^\/s\/([\w-]+)$/))) return sharePage(env, url, m[1]);
 
+  if (method === "GET" && path === "/api/users") {
+    const rows = await env.DB.prepare(
+      "SELECT id, name FROM users WHERE legacy = 1 AND status = 'active' AND NOT (password_hash IS NOT NULL AND email_verified = 1) ORDER BY name",
+    ).all();
+    return json(rows.results);
+  }
+
   // ---- Accounts (openbaar): registreren, e-mail bevestigen, inloggen met wachtwoord + 2FA, wachtwoord vergeten ----
   if (method === "GET" && path === "/api/auth/config") return json({ registration: mailReady(env), contact_email: env.CONTACT_EMAIL || null });
   if (method === "POST" && path.startsWith("/api/auth/")) {
@@ -72,6 +79,12 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
       case "/api/auth/forgot": return json(await forgotPassword(env, body, ip));
       case "/api/auth/reset": return json(await resetPassword(env, body));
     }
+  }
+
+  if (method === "POST" && path === "/api/login") {
+    const body = await readJson<{ user?: string; pin?: string }>(req);
+    if (!body.user || !validPin(body.pin)) throw new HttpError(400, "Kies een gebruiker en vul 4 cijfers in");
+    return json(await login(env, String(body.user).toLowerCase(), body.pin, ip, onBlocked));
   }
 
   // Terugkomst uit de wijnkelder na toestemming; de eenmalige, geheime state bepaalt de gebruiker (zie cellar.ts).
@@ -93,10 +106,11 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     });
   }
 
-  // ---- Eigen account: 2FA wisselen, wachtwoord wijzigen, account verwijderen ----
+  // ---- Eigen account: overstappen (pincode → e-mail + wachtwoord + 2FA), 2FA wisselen, wachtwoord wijzigen, account verwijderen ----
   if (method === "POST" && path.startsWith("/api/account/")) {
     const body = await readJson<Record<string, unknown>>(req);
     switch (path) {
+      case "/api/account/upgrade": return json(await startUpgrade(env, user.id, body));
       case "/api/account/2fa/setup": return json(await setupTotpForSession(env, user.id));
       case "/api/account/2fa/enable": return json(await enableTotpForSession(env, user.id, body));
       case "/api/account/2fa/email": return json(await enableEmailForSession(env, user.id, body));
@@ -105,14 +119,30 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     }
   }
 
+  if (method === "POST" && path === "/api/pin") {
+    const body = await readJson<{ current?: string; next?: string }>(req);
+    if (!validPin(body.current) || !validPin(body.next)) throw new HttpError(400, "Pincodes moeten uit 4 cijfers bestaan");
+    return json({ token: await changePin(env, user.id, body.current, body.next, ip, onBlocked) });
+  }
+
   if (method === "POST" && path === "/api/logout-all") {
     await logoutAll(env, user.id);
     return json({ ok: true });
   }
 
+  // Met een startpincode mag je pas verder nadat je die hebt gewijzigd.
+  if (user.must_change_pin) {
+    return json({ error: "Wijzig eerst je startpincode", code: "pin_change_required" }, 403);
+  }
+
+  // Angela, Dorien, Tije: verplicht overstappen op e-mail + wachtwoord + 2FA (pas zodra e-mail werkt, anders kan het niet).
+  if (user.legacy && !user.mfa && mailReady(env) && (await accountState(env, user.id)).needs_upgrade) {
+    return json({ error: "Stap eerst over op inloggen met e-mail, wachtwoord en 2FA", code: "upgrade_required" }, 403);
+  }
+
   // ---- Beheer: alleen de beheerder, en alleen met een inlog (wachtwoord + 2FA) van de afgelopen 24 uur ----
   if (path.startsWith("/api/admin/")) {
-    if (user.role !== "admin" || !user.mfa) throw new HttpError(403, "Alleen voor de beheerder.");
+    if (user.role !== "admin" || !user.mfa) throw new HttpError(403, "Alleen voor de beheerder, ingelogd met wachtwoord en 2FA.");
     if (Date.now() - user.auth_at > ADMIN_FRESH_MS) {
       return json({ error: "Log voor beheer opnieuw in met je wachtwoord en 2FA-code (beheer kan tot 24 uur na het inloggen).", code: "reauth_required" }, 403);
     }

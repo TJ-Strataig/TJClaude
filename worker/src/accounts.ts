@@ -4,7 +4,8 @@
  *
  * Nieuwe gebruiker: registreren → e-mail bevestigen → inloggen → 2FA kiezen en instellen → wachten op
  * goedkeuring door de beheerder (Tije) → actief, met een eigen privé-omgeving.
- * Angela, Dorien en Tije zijn overgestapt van een pincode; inloggen met een pincode bestaat niet meer.
+ * Angela, Dorien, Tije: inloggen met pincode → overstappen (e-mail + wachtwoord, e-mail bevestigen, 2FA) → de pincode
+ * werkt daarna niet meer. De beheerder krijgt een mail als iemand de overstap afrondt.
  *
  * Beveiliging: wachtwoord ≥ 12 tekens en niet in bekende datalekken (Have I Been Pwned, k-anonimiteit: alleen de eerste
  * 5 tekens van de SHA-1-hash gaan de deur uit); PBKDF2 + geheime pepper; 2FA-geheim versleuteld opgeslagen; elke
@@ -384,12 +385,14 @@ async function enableEmailMfa(env: Env, u: AccountRow) {
   return finishMfaSetup(env, u);
 }
 
-/** Na het instellen of wisselen van 2FA: alle sessies vervallen; nieuwe aanmelding → wachten op goedkeuring. */
+/** Na het instellen of wisselen van 2FA: alle sessies vervallen (bij de overstap ook de pincode); nieuwe aanmelding → wachten op goedkeuring. */
 async function finishMfaSetup(env: Env, u: AccountRow) {
   const becomesPending = u.status === "pending_2fa";
+  const pinRow = await env.DB.prepare("SELECT pin_hash FROM users WHERE id = ?").bind(u.id).first<{ pin_hash: string | null }>();
+  const finishesSwitch = u.legacy === 1 && !!pinRow?.pin_hash; // overstap van pincode naar e-mail + wachtwoord + 2FA
   await env.DB.prepare(
     `UPDATE users SET status = CASE WHEN status = 'pending_2fa' THEN 'pending_approval' ELSE status END,
-       session_version = session_version + 1 WHERE id = ?`,
+       pin_hash = NULL, pin_salt = NULL, session_version = session_version + 1 WHERE id = ?`,
   )
     .bind(u.id)
     .run();
@@ -404,10 +407,20 @@ async function finishMfaSetup(env: Env, u: AccountRow) {
     return { stage: "pending_approval", message: "2FA staat aan. Je aanmelding wacht nu op goedkeuring door de beheerder; je krijgt een mail zodra je account actief is." };
   }
   const fresh = (await loadById(env, u.id))!;
+  if (finishesSwitch) {
+    // Beveiliging: wie de pincode van iemand kent, zou de overstap met een eigen e-mailadres kunnen doen.
+    // Daarom krijgt de beheerder bij elke afgeronde overstap een mail, zodat die het kan nagaan.
+    await notifyAdmin(env, `Wijnproefnotities: ${u.name} is overgestapt`, [
+      `${u.name} is overgestapt van de pincode naar inloggen met e-mail, wachtwoord en 2FA (${fresh.mfa_method === "email" ? "code per e-mail" : "authenticator-app"}).`,
+      `E-mailadres: ${fresh.email}`,
+      "",
+      `Klopt dit niet (was het niet ${u.name}, of is dit niet het e-mailadres van ${u.name})? Blokkeer het account dan meteen in de app: ${appLink(env, "beheer")}`,
+    ].join("\n"));
+  }
   await securityMail(env, u, "Je tweestapsverificatie is gewijzigd", [
     `Je tweestapsverificatie (2FA) staat nu op: ${fresh.mfa_method === "email" ? "code per e-mail" : "authenticator-app"}. Op je andere apparaten ben je uitgelogd.`,
   ]);
-  return { stage: "done", token: await createToken(env, fresh), user: { id: u.id, name: u.name } };
+  return { stage: "done", token: await createToken(env, fresh, true), user: { id: u.id, name: u.name } };
 }
 
 /**
@@ -486,7 +499,7 @@ export async function verifySecondFactor(env: Env, body: Record<string, unknown>
       "Was jij dit niet? Kies dan meteen een nieuw wachtwoord via 'Wachtwoord vergeten?' op het inlogscherm en laat de beheerder je 2FA opnieuw instellen.",
     ].join("\n")).catch((e) => console.error("Inlogmelding mislukt", e));
   }
-  return { token: await createToken(env, u), user: { id: u.id, name: u.name } };
+  return { token: await createToken(env, u, true), user: { id: u.id, name: u.name } };
 }
 
 // ---------- wachtwoord vergeten ----------
@@ -531,10 +544,29 @@ export async function accountState(env: Env, userId: string) {
   return {
     email: u.email,
     email_verified: u.email_verified === 1,
+    has_password: !!u.password_hash,
     mfa_method: u.mfa_method,
     email_mfa_allowed: emailMfaAllowed(env, u),
     recovery_codes_left: JSON.parse(u.recovery_codes || "[]").length,
+    needs_upgrade: u.legacy === 1 && !(u.password_hash && u.mfa_method),
   };
+}
+
+/** Overstap voor de pincode-accounts: e-mailadres en wachtwoord instellen; daarna e-mail bevestigen en 2FA instellen. */
+export async function startUpgrade(env: Env, userId: string, body: Record<string, unknown>) {
+  const u = (await loadById(env, userId))!;
+  if (u.legacy !== 1 || (u.password_hash && u.mfa_method)) throw new HttpError(400, "Dit account is al overgestapt.");
+  if (!mailReady(env)) throw new HttpError(503, "Overstappen kan nog niet: e-mail is nog niet ingesteld.");
+  const email = normEmail(body.email);
+  const other = await loadByEmail(env, email);
+  if (other && other.id !== u.id) throw new HttpError(409, "Dit e-mailadres is al in gebruik.");
+  const pw = await checkPassword(body.password, { email, name: u.name, lastName: u.last_name });
+  await env.DB.prepare("UPDATE users SET email = ?, email_verified = CASE WHEN email = ? THEN email_verified ELSE 0 END, password_hash = ? WHERE id = ?")
+    .bind(email, email, await hashPassword(env, pw), u.id)
+    .run();
+  const fresh = (await loadById(env, u.id))!;
+  if (!fresh.email_verified) await sendVerifyMail(env, { id: u.id, name: u.name, email });
+  return accountState(env, u.id);
 }
 
 export async function setupTotpForSession(env: Env, userId: string) {
@@ -546,14 +578,14 @@ export async function setupTotpForSession(env: Env, userId: string) {
 export async function enableTotpForSession(env: Env, userId: string, body: Record<string, unknown>) {
   const u = (await loadById(env, userId))!;
   if (!u.email_verified || !u.password_hash) throw new HttpError(400, "Bevestig eerst je e-mailadres.");
-  await confirmPassword(env, u, body.password);
+  if (u.mfa_method) await confirmPassword(env, u, body.password); // wisselen; bij de overstap is er nog geen 2FA
   return enableTotp(env, u, body.code);
 }
 
 export async function enableEmailForSession(env: Env, userId: string, body: Record<string, unknown>) {
   const u = (await loadById(env, userId))!;
   if (!u.email_verified || !u.password_hash) throw new HttpError(400, "Bevestig eerst je e-mailadres.");
-  await confirmPassword(env, u, body.password);
+  if (u.mfa_method) await confirmPassword(env, u, body.password); // wisselen; bij de overstap is er nog geen 2FA
   return enableEmailMfa(env, u);
 }
 
@@ -577,7 +609,7 @@ export async function changePassword(env: Env, userId: string, body: Record<stri
     .bind(await hashPassword(env, pw), u.id)
     .run();
   await securityMail(env, u, "Je wachtwoord is gewijzigd", ["Je wachtwoord is gewijzigd in de app. Op je andere apparaten ben je uitgelogd."]);
-  return { token: await createToken(env, (await loadById(env, u.id))!) };
+  return { token: await createToken(env, (await loadById(env, u.id))!, true) };
 }
 
 /** Eigen account verwijderen (na bevestigen met het wachtwoord). De beheerder kan zijn eigen account niet verwijderen. */

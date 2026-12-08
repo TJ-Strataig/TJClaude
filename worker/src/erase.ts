@@ -7,7 +7,7 @@
  * - Je flessen in groepen: waar anderen een eigen notitie bij hebben, blijft de fles voor hen bestaan en gaat over
  *   naar degene met de oudste notitie; anders wordt de fles verwijderd.
  * - Je notities: weg. Als mede-proever word je uit notities van anderen gehaald.
- * - Koppeling met de wijnkelder, e-maillinks, inlogcodes en dagtellers (ook die per netwerk): weg.
+ * - Koppeling met de wijnkelder, e-maillinks, inlogcodes, dagtellers (ook die per netwerk) en foute pincodes per netwerk: weg.
  */
 import { unlink } from "./cellar";
 import { SessionUser } from "./auth";
@@ -85,6 +85,7 @@ export async function eraseAccount(env: Env, userId: string): Promise<void> {
     env.DB.prepare("DELETE FROM cellar_link_requests WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM auth_tokens WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM login_attempts WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM daily_counters WHERE user_id = ?1 OR substr(user_id, 1, length(?2)) = ?2").bind(userId, `${userId}|`),
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId),
   );
