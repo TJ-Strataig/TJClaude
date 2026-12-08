@@ -41,6 +41,7 @@ interface AccountRow {
   totp_enabled: number;
   totp_last_step: number;
   mfa_method: "totp" | "email" | null;
+  last_name: string | null;
   recovery_codes: string;
   status: string;
   role: string;
@@ -58,6 +59,13 @@ export function normEmail(v: unknown): string {
     throw new HttpError(400, "Vul een geldig e-mailadres in");
   }
   return e;
+}
+
+/** Achternaam (incl. tussenvoegsels, bv. "van der Berg"); alleen zichtbaar voor de beheerder. */
+export function normLastName(v: unknown): string {
+  const n = String(v ?? "").replace(/\s+/g, " ").trim();
+  if (n.length < 1 || n.length > 60 || /[\u0000-\u001f<>]/.test(n)) throw new HttpError(400, "Vul je achternaam in (maximaal 60 tekens)");
+  return n;
 }
 
 export function normName(v: unknown): string {
@@ -85,13 +93,16 @@ async function pwnedCount(password: string): Promise<number | null> {
   }
 }
 
-export async function checkPassword(password: unknown, ctx: { email?: string; name?: string }): Promise<string> {
+/** Uit de achternaam: de hoofdnaam en de hele naam aan elkaar ("van der Berg" → "Berg", "vanderBerg"), geen losse tussenvoegsels. */
+const lastNameParts = (ln?: string | null) => (ln ? [ln.split(" ").at(-1) ?? "", ln.replace(/\s/g, "")] : []);
+
+export async function checkPassword(password: unknown, ctx: { email?: string; name?: string; lastName?: string | null }): Promise<string> {
   const pw = String(password ?? "");
   if (pw.length < 12) throw new HttpError(400, "Kies een wachtwoord van minimaal 12 tekens. Een zin van een paar woorden werkt goed.");
   if (pw.length > 128) throw new HttpError(400, "Een wachtwoord mag maximaal 128 tekens zijn");
   if (/^(.)\1+$/.test(pw)) throw new HttpError(400, "Dit wachtwoord is te eenvoudig");
   const low = pw.toLowerCase();
-  const parts = [ctx.email?.split("@")[0], ctx.name, "wijnnotities", "wijnproefnotities", "proefnotities", "wachtwoord", "password"].filter((x): x is string => !!x && x.length >= 3);
+  const parts = [ctx.email?.split("@")[0], ctx.name, ...lastNameParts(ctx.lastName), "wijnnotities", "wijnproefnotities", "proefnotities", "wachtwoord", "password"].filter((x): x is string => !!x && x.length >= 3);
   if (parts.some((x) => low.includes(x.toLowerCase()))) throw new HttpError(400, "Je wachtwoord mag niet je naam, je e-mailadres, de naam van de app of 'wachtwoord' bevatten");
   const pwned = await pwnedCount(pw);
   if (pwned && pwned > 0) {
@@ -148,9 +159,11 @@ const loadById = (env: Env, id: string) => env.DB.prepare("SELECT * FROM users W
 export async function register(env: Env, body: Record<string, unknown>, ip: string) {
   if (!mailReady(env)) throw new HttpError(503, "Registreren is nog niet mogelijk: e-mail is nog niet ingesteld.");
   await limitIp(env, "ip_register", ip, IP_MAIL_LIMIT);
-  const name = normName(body.name);
+  // Voornaam (in de app overal zichtbaar) en achternaam (alleen voor de beheerder).
+  const name = normName(body.first_name ?? body.name);
+  const lastName = normLastName(body.last_name);
   const email = normEmail(body.email);
-  const password = await checkPassword(body.password, { email, name });
+  const password = await checkPassword(body.password, { email, name, lastName });
   const generic = { ok: true, message: "Gelukt. Als dit e-mailadres nog niet bij ons bekend was, ontvang je een mail met een bevestigingslink." };
 
   const existing = await loadByEmail(env, email);
@@ -161,10 +174,10 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
   }
   const id = `u_${randomId(9).toLowerCase().replace(/[^a-z0-9]/g, "")}`;
   await env.DB.prepare(
-    `INSERT INTO users (id, name, email, email_verified, password_hash, status, role, legacy, created_at, session_version, pin_is_initial)
-     VALUES (?, ?, ?, 0, ?, 'pending_email', 'user', 0, ?, 1, 0)`,
+    `INSERT INTO users (id, name, last_name, email, email_verified, password_hash, status, role, legacy, created_at, session_version, pin_is_initial)
+     VALUES (?, ?, ?, ?, 0, ?, 'pending_email', 'user', 0, ?, 1, 0)`,
   )
-    .bind(id, name, email, await hashPassword(env, password), Date.now())
+    .bind(id, name, lastName, email, await hashPassword(env, password), Date.now())
     .run();
   await sendVerifyMail(env, { id, name, email });
   return generic;
@@ -368,8 +381,9 @@ async function finishMfaSetup(env: Env, u: AccountRow) {
     .run();
   await env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(u.id).run();
   if (becomesPending) {
-    await notifyAdmin(env, `Wijnproefnotities: nieuwe aanmelding van ${u.name}`, [
-      `${u.name} (${u.email}) heeft zich aangemeld, het e-mailadres bevestigd en 2FA ingesteld.`,
+    const fullName = [u.name, u.last_name].filter(Boolean).join(" ");
+    await notifyAdmin(env, `Wijnproefnotities: nieuwe aanmelding van ${fullName}`, [
+      `${fullName} (${u.email}) heeft zich aangemeld, het e-mailadres bevestigd en 2FA ingesteld.`,
       "",
       `Keur de aanmelding goed of af in de app: ${appLink(env, "beheer")}`,
     ].join("\n"));
@@ -464,7 +478,7 @@ export async function forgotPassword(env: Env, body: Record<string, unknown>, ip
 export async function resetPassword(env: Env, body: Record<string, unknown>) {
   const userId = await useLink(env, body.token, "reset_password");
   const u = (await loadById(env, userId))!;
-  const pw = await checkPassword(body.password, { email: u.email ?? undefined, name: u.name });
+  const pw = await checkPassword(body.password, { email: u.email ?? undefined, name: u.name, lastName: u.last_name });
   await env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
     .bind(await hashPassword(env, pw), userId)
     .run();
@@ -494,7 +508,7 @@ export async function startUpgrade(env: Env, userId: string, body: Record<string
   const email = normEmail(body.email);
   const other = await loadByEmail(env, email);
   if (other && other.id !== u.id) throw new HttpError(409, "Dit e-mailadres is al in gebruik.");
-  const pw = await checkPassword(body.password, { email, name: u.name });
+  const pw = await checkPassword(body.password, { email, name: u.name, lastName: u.last_name });
   await env.DB.prepare("UPDATE users SET email = ?, email_verified = CASE WHEN email = ? THEN email_verified ELSE 0 END, password_hash = ? WHERE id = ?")
     .bind(email, email, await hashPassword(env, pw), u.id)
     .run();
@@ -537,7 +551,7 @@ export async function changePassword(env: Env, userId: string, body: Record<stri
   if (!u.password_hash || !(await verifyPassword(env, String(body.current ?? ""), u.password_hash))) {
     throw new HttpError(400, "Je huidige wachtwoord klopt niet.");
   }
-  const pw = await checkPassword(body.next, { email: u.email ?? undefined, name: u.name });
+  const pw = await checkPassword(body.next, { email: u.email ?? undefined, name: u.name, lastName: u.last_name });
   await env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
     .bind(await hashPassword(env, pw), u.id)
     .run();
@@ -548,7 +562,7 @@ export async function changePassword(env: Env, userId: string, body: Record<stri
 
 export async function adminListUsers(env: Env) {
   const rows = await env.DB.prepare(
-    `SELECT id, name, email, email_verified, mfa_method, status, role, legacy, created_at, approved_at, entry_day_limit, entry_week_limit
+    `SELECT id, name, last_name, email, email_verified, mfa_method, status, role, legacy, created_at, approved_at, entry_day_limit, entry_week_limit
      FROM users ORDER BY created_at DESC`,
   ).all<Record<string, unknown> & { id: string }>();
   // Gebruik van de afgelopen 7 dagen, om limieten te kunnen kiezen.

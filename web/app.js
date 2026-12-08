@@ -2398,11 +2398,12 @@ async function renderRegister() {
     <h2>Account aanmaken</h2>
     <p class="small muted" style="margin-top:0">Na het aanmaken bevestig je je e-mailadres, stel je tweestapsverificatie (2FA) in en wacht je op goedkeuring door de beheerder.</p>
     <form id="regform" class="stack" autocomplete="on">
-      ${field("Naam", '<input type="text" name="name" maxlength="40" autocomplete="name" required>')}
+      ${field("Voornaam", '<input type="text" name="first_name" maxlength="40" autocomplete="given-name" required>', "In de app zien anderen alleen je voornaam.")}
+      ${field("Achternaam", '<input type="text" name="last_name" maxlength="60" autocomplete="family-name" required>', "Alleen zichtbaar voor de beheerder, om je aanmelding te kunnen goedkeuren.")}
       ${field("E-mailadres", '<input type="email" name="email" autocomplete="email" required>')}
       ${field("Wachtwoord", '<input type="password" name="password" minlength="12" autocomplete="new-password" required>', "Minimaal 12 tekens; een zin van een paar woorden is sterk én makkelijk te onthouden. Gebruik een wachtwoord dat je nergens anders gebruikt.")}
       ${field("Herhaal wachtwoord", '<input type="password" name="again" autocomplete="new-password" required>')}
-      <p class="small muted" style="margin:0">We bewaren je naam, e-mailadres en je proefnotities, en gebruiken je e-mailadres alleen voor deze app. Wil je je account laten verwijderen? Vraag het de beheerder.</p>
+      <p class="small muted" style="margin:0">We bewaren je voor- en achternaam, e-mailadres en je proefnotities, en gebruiken je e-mailadres alleen voor deze app. Wil je je account laten verwijderen? Vraag het de beheerder.</p>
       ${authError()}
       <button class="btn primary block" type="submit">Account aanmaken</button>
     </form>
@@ -2416,7 +2417,7 @@ async function renderRegister() {
     const btn = form.querySelector("button[type=submit]");
     busyButton(btn, true);
     try {
-      const res = await api("/api/auth/register", { method: "POST", body: { name: d.name, email: d.email, password: d.password } });
+      const res = await api("/api/auth/register", { method: "POST", body: { first_name: d.first_name, last_name: d.last_name, email: d.email, password: d.password } });
       messageScreen("Kijk in je mail", `${res.message} Open de link in die mail om verder te gaan.`);
     } catch (err) {
       showAuthError(err.message);
@@ -2636,7 +2637,7 @@ async function renderAdmin() {
     else if (u.status === "disabled") btns.push(["enable", "Deblokkeren", ""]);
     if (u.mfa_method && u.status !== "pending_approval") btns.push(["reset_2fa", "2FA opnieuw laten instellen", ""]);
     return `<div class="card">
-      <div style="display:flex;gap:10px;align-items:center">${avatarNamed(u.id, u.name)}<div style="flex:1;min-width:0"><b>${esc(u.name)}</b>${u.legacy ? ' <span class="lock-badge">oorspronkelijk</span>' : ""}${u.role === "admin" ? ' <span class="lock-badge">beheerder</span>' : ""}
+      <div style="display:flex;gap:10px;align-items:center">${avatarNamed(u.id, u.name)}<div style="flex:1;min-width:0"><b>${esc([u.name, u.last_name].filter(Boolean).join(" "))}</b>${u.legacy ? ' <span class="lock-badge">oorspronkelijk</span>' : ""}${u.role === "admin" ? ' <span class="lock-badge">beheerder</span>' : ""}
         <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA: ${MFA_NL[u.mfa_method] || "uit"}</div>
         <div class="small muted">Aangemeld ${u.created_at ? esc(fmtDate(u.created_at)) : "—"}</div></div></div>
       ${limitsBlock(u)}

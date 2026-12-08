@@ -46,7 +46,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 
 ### Aanmelden (nieuwe gebruikers)
 
-1. Op het inlogscherm: **Account aanmaken** met naam, e-mailadres en wachtwoord.
+1. Op het inlogscherm: **Account aanmaken** met voornaam, achternaam, e-mailadres en wachtwoord. In de app zien anderen alleen de voornaam; de achternaam ziet alleen de beheerder (in **Beheer** en in de aanmeldmail).
 2. Bevestigen via de link in de e-mail (24 uur geldig, één keer te gebruiken).
 3. Inloggen en 2FA kiezen:
    - **Code per e-mail** (makkelijkst): bij inloggen op een nieuw apparaat komt er een code van 6 cijfers in je mail (10 minuten geldig, één keer te gebruiken).
