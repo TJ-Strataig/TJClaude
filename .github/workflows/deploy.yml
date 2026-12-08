@@ -85,6 +85,7 @@ jobs:
           INITIAL_PINS: ${{ secrets.INITIAL_PINS }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
         run: |
           ORIGIN=$(node -e 'console.log(new URL(process.argv[1]).origin)' "$APP_URL")
 
@@ -100,11 +101,14 @@ jobs:
           fi
           [ -n "$ANTHROPIC_API_KEY" ] || echo "::warning::ANTHROPIC_API_KEY ontbreekt: AI-herkenning werkt pas als je dit secret toevoegt."
           [ -n "$INITIAL_PINS" ] || echo "::warning::INITIAL_PINS ontbreekt: nieuwe gebruikers kunnen pas inloggen als je dit secret toevoegt."
-          { [ -n "$RESEND_API_KEY" ] && [ -n "$ALERT_EMAIL" ]; } || echo "::warning::RESEND_API_KEY of ALERT_EMAIL ontbreekt: er wordt geen e-mail verstuurd als een account geblokkeerd raakt."
+          { [ -n "$RESEND_API_KEY" ] && [ -n "$ALERT_EMAIL" ]; } || echo "::warning::RESEND_API_KEY of ALERT_EMAIL ontbreekt: er wordt geen e-mail verstuurd als een account geblokkeerd raakt of iemand zich aanmeldt."
+          { [ -n "$RESEND_API_KEY" ] && [ -n "$MAIL_FROM" ]; } || echo "::warning::MAIL_FROM of RESEND_API_KEY ontbreekt: registreren, wachtwoord vergeten en overstappen naar e-mail + 2FA staan uit tot je dit instelt (zie README)."
+          EXTRA_VARS=()
+          [ -n "$MAIL_FROM" ] && EXTRA_VARS+=(--var "MAIL_FROM:$MAIL_FROM")
 
           SECRETS_FILE="$RUNNER_TEMP/secrets.json"
           SESSION_SECRET="$SESSION_SECRET" node -e 'const o={}; for (const k of ["ANTHROPIC_API_KEY","SESSION_SECRET","INITIAL_PINS","RESEND_API_KEY","ALERT_EMAIL"]) if (process.env[k]) o[k]=process.env[k]; require("fs").writeFileSync(process.argv[1], JSON.stringify(o));' "$SECRETS_FILE"
-          npx wrangler deploy --secrets-file "$SECRETS_FILE" --var "ALLOWED_ORIGINS:$ORIGIN" --var "APP_URL:$APP_URL"
+          npx wrangler deploy --secrets-file "$SECRETS_FILE" --var "ALLOWED_ORIGINS:$ORIGIN" --var "APP_URL:$APP_URL" "${EXTRA_VARS[@]}"
           rm -f "$SECRETS_FILE"
 
       - name: App uitrollen naar Cloudflare Pages

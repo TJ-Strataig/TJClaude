@@ -18,6 +18,9 @@ export interface SessionUser {
   id: string;
   name: string;
   must_change_pin: boolean;
+  role: string; // admin | user
+  legacy: boolean; // Angela, Dorien, Tije
+  mfa: boolean; // ingelogd met wachtwoord + 2FA (niet met pincode)
 }
 
 async function hmacKey(env: Env): Promise<CryptoKey> {
@@ -126,8 +129,13 @@ export function unblockTime(now = Date.now()): string {
 export type OnBlocked = (user: { id: string; name: string }, limit: number) => void;
 
 export async function login(env: Env, userId: string, pin: string, ip: string, onBlocked?: OnBlocked): Promise<{ token: string; user: SessionUser }> {
-  const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first<UserRow>();
-  if (!user) throw new HttpError(401, "Onbekende gebruiker");
+  const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first<UserRow & { legacy: number; password_hash: string | null; email_verified: number; status: string }>();
+  if (!user || user.legacy !== 1) throw new HttpError(401, "Onbekende gebruiker");
+  // Zodra wachtwoord en e-mailadres staan, werkt de pincode niet meer (ook niet de startpincode), ook niet als 2FA is gereset.
+  if (user.password_hash && user.email_verified === 1) {
+    throw new HttpError(403, "Je account is overgestapt: log in met je e-mailadres, wachtwoord en 2FA-code.");
+  }
+  if (user.status !== "active") throw new HttpError(403, "Dit account is niet actief.");
   const now = Date.now();
 
   // Af en toe opruimen (oude IP-regels en dagtellers ouder dan 30 dagen).
@@ -186,42 +194,60 @@ export async function login(env: Env, userId: string, pin: string, ip: string, o
   await releaseDailySlot(env, "login", user.id);
   return {
     token: await createToken(env, user),
-    user: { id: user.id, name: user.name, must_change_pin: user.pin_is_initial === 1 },
+    user: { id: user.id, name: user.name, must_change_pin: user.pin_is_initial === 1, role: (user as any).role ?? "user", legacy: true, mfa: false },
   };
 }
 
-export async function createToken(env: Env, user: Pick<UserRow, "id" | "session_version">): Promise<string> {
-  const payload = b64urlEncode(
-    enc.encode(JSON.stringify({ u: user.id, v: user.session_version, exp: Date.now() + SESSION_DAYS * 86400_000 })),
-  );
+/** Sessietoken. mfa = ingelogd met wachtwoord + 2FA (vereist voor beheer). */
+export async function createToken(env: Env, user: Pick<UserRow, "id" | "session_version">, mfa = false): Promise<string> {
+  return signPayload(env, { u: user.id, v: user.session_version, m: mfa ? 1 : 0, exp: Date.now() + SESSION_DAYS * 86400_000 });
+}
+
+/** Ondertekend object (sessies en tussenstappen van het inloggen). */
+export async function signPayload(env: Env, obj: Record<string, unknown>): Promise<string> {
+  const payload = b64urlEncode(enc.encode(JSON.stringify(obj)));
   const sig = await crypto.subtle.sign("HMAC", await hmacKey(env), enc.encode(payload));
   return `${payload}.${b64urlEncode(new Uint8Array(sig))}`;
 }
 
-export async function authenticate(req: Request, env: Env): Promise<SessionUser> {
-  const header = req.headers.get("authorization") || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const [payload, sig] = token.split(".");
-  if (!payload || !sig) throw new HttpError(401, "Niet ingelogd");
+/** Ondertekend object controleren; null bij een ongeldige of verlopen handtekening. */
+export async function verifyPayload<T extends { exp: number }>(env: Env, token: string): Promise<T | null> {
+  const [payload, sig] = String(token || "").split(".");
+  if (!payload || !sig) return null;
   let valid = false;
   try {
     valid = await crypto.subtle.verify("HMAC", await hmacKey(env), b64urlDecode(sig), enc.encode(payload));
   } catch (e) {
     if (e instanceof HttpError) throw e;
   }
-  if (!valid) throw new HttpError(401, "Sessie ongeldig");
-  let data: { u: string; v: number; exp: number };
+  if (!valid) return null;
   try {
-    data = JSON.parse(new TextDecoder().decode(b64urlDecode(payload)));
+    const data = JSON.parse(new TextDecoder().decode(b64urlDecode(payload))) as T;
+    return typeof data.exp === "number" && data.exp >= Date.now() ? data : null;
   } catch {
-    throw new HttpError(401, "Sessie ongeldig");
+    return null;
   }
-  if (data.exp < Date.now()) throw new HttpError(401, "Sessie verlopen");
-  const user = await env.DB.prepare("SELECT id, name, session_version, pin_is_initial FROM users WHERE id = ?")
+}
+
+export async function authenticate(req: Request, env: Env): Promise<SessionUser> {
+  const header = req.headers.get("authorization") || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token) throw new HttpError(401, "Niet ingelogd");
+  const data = await verifyPayload<{ u: string; v: number; m?: number; t?: string; exp: number }>(env, token);
+  // Tokens met een type (t) zijn tussenstappen van het inloggen, geen sessies.
+  if (!data || data.t) throw new HttpError(401, "Sessie verlopen");
+  const user = await env.DB.prepare("SELECT id, name, session_version, pin_is_initial, status, role, legacy FROM users WHERE id = ?")
     .bind(data.u)
-    .first<{ id: string; name: string; session_version: number; pin_is_initial: number }>();
-  if (!user || user.session_version !== data.v) throw new HttpError(401, "Sessie verlopen");
-  return { id: user.id, name: user.name, must_change_pin: user.pin_is_initial === 1 };
+    .first<{ id: string; name: string; session_version: number; pin_is_initial: number; status: string; role: string; legacy: number }>();
+  if (!user || user.session_version !== data.v || user.status !== "active") throw new HttpError(401, "Sessie verlopen");
+  return {
+    id: user.id,
+    name: user.name,
+    must_change_pin: user.legacy === 1 && data.m !== 1 && user.pin_is_initial === 1,
+    role: user.role,
+    legacy: user.legacy === 1,
+    mfa: data.m === 1,
+  };
 }
 
 /** Pincode wijzigen; alle andere sessies van deze gebruiker worden ongeldig. */

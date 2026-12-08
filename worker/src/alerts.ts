@@ -9,7 +9,8 @@ import { unblockTime } from "./auth";
 import { Env } from "./util";
 
 const RESEND_URL = "https://api.resend.com/emails";
-const FROM = "Wijnnotities <onboarding@resend.dev>";
+// Afzender: het eigen domein (MAIL_FROM) zodra dat is ingesteld, anders het testadres van Resend.
+const FROM = "Wijnproefnotities <onboarding@resend.dev>";
 
 export interface AlertMail {
   subject: string;
@@ -30,9 +31,9 @@ export function blockedMail(user: { id: string; name: string }, now: number, net
     ? `Netwerken met foute pogingen vandaag: ${networks.length} (laatste: ${networks[0]})`
     : "Netwerken met foute pogingen vandaag: onbekend";
   return {
-    subject: `Wijnnotities: account ${user.name} geblokkeerd na ${limit} foute pincodes`,
+    subject: `Wijnproefnotities: account ${user.name} geblokkeerd na ${limit} foute pincodes`,
     text: [
-      `Het Wijnnotities-account van ${user.name} is geblokkeerd na ${limit} foute pincodes vandaag.`,
+      `Het Wijnproefnotities-account van ${user.name} is geblokkeerd na ${limit} foute pincodes vandaag.`,
       "",
       `Tijdstip: ${when} (Nederlandse tijd)`,
       net,
@@ -43,7 +44,7 @@ export function blockedMail(user: { id: string; name: string }, now: number, net
       `- Was dit niet ${user.name} zelf? Wijzig dan de pincode (Profiel → Pincode wijzigen) zodra het weer kan, of kies "Uitloggen op alle apparaten".`,
       `- Eerder vrijgeven kan in het Cloudflare-dashboard (D1 → wijnapp → Console): DELETE FROM daily_counters WHERE kind = 'login' AND user_id = '${user.id}';`,
       "",
-      "Deze melding is automatisch verstuurd door Wijnnotities.",
+      "Deze melding is automatisch verstuurd door Wijnproefnotities.",
     ].join("\n"),
   };
 }
@@ -64,7 +65,7 @@ export async function notifyAccountBlocked(env: Env, user: { id: string; name: s
     const res = await fetch(RESEND_URL, {
       method: "POST",
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ from: FROM, to: [env.ALERT_EMAIL], subject: mail.subject, text: mail.text }),
+      body: JSON.stringify({ from: env.MAIL_FROM || FROM, to: [env.ALERT_EMAIL], subject: mail.subject, text: mail.text }),
     });
     if (!res.ok) {
       console.error("Blokkade-melding mislukt", res.status, (await res.text()).slice(0, 300));

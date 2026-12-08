@@ -1,0 +1,651 @@
+/**
+ * Accounts met e-mail + wachtwoord + 2FA: een code uit een authenticator-app (TOTP) of een code per e-mail.
+ * De beheerder gebruikt altijd de app.
+ *
+ * Nieuwe gebruiker: registreren → e-mail bevestigen → inloggen → 2FA kiezen en instellen → wachten op
+ * goedkeuring door de beheerder (Tije) → actief, met een eigen privé-omgeving.
+ * Angela, Dorien, Tije: inloggen met pincode → overstappen (e-mail + wachtwoord, e-mail bevestigen, 2FA) → de pincode
+ * werkt daarna niet meer.
+ *
+ * Beveiliging: wachtwoord ≥ 12 tekens en niet in bekende datalekken (Have I Been Pwned, k-anonimiteit: alleen de eerste
+ * 5 tekens van de SHA-1-hash gaan de deur uit); PBKDF2 + geheime pepper; 2FA-geheim versleuteld opgeslagen; elke
+ * poging wordt vóór de controle geteld (per account en per netwerk); foutmeldingen verraden niet of een e-mailadres
+ * bestaat; e-maillinks zijn eenmalig en verlopen.
+ */
+import { createToken, signPayload, takeDailySlot, releaseDailySlot, verifyPayload, OnBlocked, unblockTime } from "./auth";
+import { decryptText, encryptText, hashPassword, randomToken, sha1Hex, timingSafeEqual, tokenHash, verifyPassword } from "./crypto";
+import { appLink, mailReady, notifyAdmin, sendMail } from "./mail";
+import { ensurePersonalSpace } from "./spaces";
+import { newTotpSecret, otpauthUri, verifyTotp } from "./totp";
+import { Env, HttpError, randomId, utcDay } from "./util";
+
+const VERIFY_TTL = 24 * 3600_000;
+const RESET_TTL = 3600_000;
+const CHALLENGE_TTL = 10 * 60_000;
+const ACCOUNT_FAILED_LIMIT = 10; // foute wachtwoorden per account per dag
+const TOTP_FAILED_LIMIT = 10; // foute 2FA-codes per account per dag
+const IP_LOGIN_LIMIT = 50; // inlogpogingen per netwerk per dag (alle accounts samen)
+const IP_MAIL_LIMIT = 10; // registraties / mails per netwerk per dag
+const RECOVERY_CODES = 10;
+const EMAIL_CODE_TTL = 10 * 60_000; // inlogcode per e-mail: 10 minuten geldig
+const EMAIL_CODE_ATTEMPTS = 5; // pogingen per code
+const EMAIL_CODE_SENDS = 10; // codes per account per dag
+
+interface AccountRow {
+  id: string;
+  name: string;
+  email: string | null;
+  email_verified: number;
+  password_hash: string | null;
+  totp_secret_enc: string | null;
+  totp_enabled: number;
+  totp_last_step: number;
+  mfa_method: "totp" | "email" | null;
+  last_name: string | null;
+  recovery_codes: string;
+  status: string;
+  role: string;
+  legacy: number;
+  session_version: number;
+}
+
+const GENERIC_LOGIN_ERROR = "E-mailadres of wachtwoord onjuist.";
+
+// ---------- invoer controleren ----------
+
+export function normEmail(v: unknown): string {
+  const e = String(v ?? "").trim().toLowerCase();
+  if (e.length > 254 || !/^[^\s@<>()",;:]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(e)) {
+    throw new HttpError(400, "Vul een geldig e-mailadres in");
+  }
+  return e;
+}
+
+/** Achternaam (incl. tussenvoegsels, bv. "van der Berg"); alleen zichtbaar voor de beheerder. */
+export function normLastName(v: unknown): string {
+  const n = String(v ?? "").replace(/\s+/g, " ").trim();
+  if (n.length < 1 || n.length > 60 || /[\u0000-\u001f<>]/.test(n)) throw new HttpError(400, "Vul je achternaam in (maximaal 60 tekens)");
+  return n;
+}
+
+export function normName(v: unknown): string {
+  const n = String(v ?? "").replace(/\s+/g, " ").trim();
+  if (n.length < 1 || n.length > 40 || /[\u0000-\u001f<>]/.test(n)) throw new HttpError(400, "Vul een naam in van 1 tot 40 tekens");
+  return n;
+}
+
+/** Hoe vaak komt dit wachtwoord voor in bekende datalekken? null = niet te controleren (dan niet blokkeren). */
+async function pwnedCount(password: string): Promise<number | null> {
+  try {
+    const hash = await sha1Hex(password);
+    const res = await fetch(`https://api.pwnedpasswords.com/range/${hash.slice(0, 5)}`, {
+      headers: { "Add-Padding": "true", "user-agent": "wijnnotities" },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return null;
+    for (const line of (await res.text()).split("\n")) {
+      const [suffix, count] = line.trim().split(":");
+      if (suffix === hash.slice(5)) return Number(count) || 0;
+    }
+    return 0;
+  } catch {
+    return null;
+  }
+}
+
+/** Uit de achternaam: de hoofdnaam en de hele naam aan elkaar ("van der Berg" → "Berg", "vanderBerg"), geen losse tussenvoegsels. */
+const lastNameParts = (ln?: string | null) => (ln ? [ln.split(" ").at(-1) ?? "", ln.replace(/\s/g, "")] : []);
+
+export async function checkPassword(password: unknown, ctx: { email?: string; name?: string; lastName?: string | null }): Promise<string> {
+  const pw = String(password ?? "");
+  if (pw.length < 12) throw new HttpError(400, "Kies een wachtwoord van minimaal 12 tekens. Een zin van een paar woorden werkt goed.");
+  if (pw.length > 128) throw new HttpError(400, "Een wachtwoord mag maximaal 128 tekens zijn");
+  if (/^(.)\1+$/.test(pw)) throw new HttpError(400, "Dit wachtwoord is te eenvoudig");
+  const low = pw.toLowerCase();
+  const parts = [ctx.email?.split("@")[0], ctx.name, ...lastNameParts(ctx.lastName), "wijnnotities", "wijnproefnotities", "proefnotities", "wachtwoord", "password"].filter((x): x is string => !!x && x.length >= 3);
+  if (parts.some((x) => low.includes(x.toLowerCase()))) throw new HttpError(400, "Je wachtwoord mag niet je naam, je e-mailadres, de naam van de app of 'wachtwoord' bevatten");
+  const pwned = await pwnedCount(pw);
+  if (pwned && pwned > 0) {
+    throw new HttpError(400, "Dit wachtwoord komt voor in bekende datalekken en is dus niet veilig. Kies een ander, uniek wachtwoord.");
+  }
+  return pw;
+}
+
+// ---------- e-maillinks ----------
+
+async function issueLink(env: Env, userId: string, kind: "verify_email" | "reset_password", ttl: number): Promise<string> {
+  const token = randomToken();
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM auth_tokens WHERE (user_id = ? AND kind = ?) OR expires_at < ?").bind(userId, kind, now),
+    env.DB.prepare("INSERT INTO auth_tokens (token_hash, user_id, kind, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(await tokenHash(env, token), userId, kind, now + ttl, now),
+  ]);
+  return token;
+}
+
+/** E-maillink inwisselen (eenmalig). */
+async function useLink(env: Env, token: unknown, kind: string): Promise<string> {
+  const row = await env.DB.prepare("DELETE FROM auth_tokens WHERE token_hash = ? AND kind = ? RETURNING user_id, expires_at")
+    .bind(await tokenHash(env, String(token ?? "")), kind)
+    .first<{ user_id: string; expires_at: number }>();
+  if (!row || row.expires_at < Date.now()) throw new HttpError(400, "Deze link is ongeldig of verlopen. Vraag een nieuwe aan.");
+  return row.user_id;
+}
+
+async function sendVerifyMail(env: Env, user: { id: string; name: string; email: string }) {
+  const token = await issueLink(env, user.id, "verify_email", VERIFY_TTL);
+  await sendMail(env, user.email, "Bevestig je e-mailadres voor Wijnproefnotities", [
+    `Hallo ${user.name},`,
+    "",
+    "Bevestig je e-mailadres via deze link (24 uur geldig):",
+    appLink(env, `bevestig/${token}`),
+    "",
+    "Heb je dit niet zelf aangevraagd? Dan kun je deze mail negeren.",
+  ].join("\n"));
+}
+
+async function limitIp(env: Env, kind: string, ip: string, limit: number) {
+  if ((await takeDailySlot(env, kind, `ip:${ip}`, limit)) === null) {
+    throw new HttpError(429, "Te veel pogingen vanaf dit netwerk vandaag. Probeer het morgen opnieuw.");
+  }
+}
+
+const loadByEmail = (env: Env, email: string) => env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first<AccountRow>();
+const loadById = (env: Env, id: string) => env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).first<AccountRow>();
+
+// ---------- registreren ----------
+
+export async function register(env: Env, body: Record<string, unknown>, ip: string) {
+  if (!mailReady(env)) throw new HttpError(503, "Registreren is nog niet mogelijk: e-mail is nog niet ingesteld.");
+  await limitIp(env, "ip_register", ip, IP_MAIL_LIMIT);
+  // Voornaam (in de app overal zichtbaar) en achternaam (alleen voor de beheerder).
+  const name = normName(body.first_name ?? body.name);
+  const lastName = normLastName(body.last_name);
+  const email = normEmail(body.email);
+  const password = await checkPassword(body.password, { email, name, lastName });
+  const generic = { ok: true, message: "Gelukt. Als dit e-mailadres nog niet bij ons bekend was, ontvang je een mail met een bevestigingslink." };
+
+  const existing = await loadByEmail(env, email);
+  if (existing) {
+    // Niet verraden dat het adres al bestaat. Wel een nieuwe bevestigingslink als het account daar nog op wacht.
+    if (existing.status === "pending_email") await sendVerifyMail(env, { id: existing.id, name: existing.name, email });
+    return generic;
+  }
+  const id = `u_${randomId(9).toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+  await env.DB.prepare(
+    `INSERT INTO users (id, name, last_name, email, email_verified, password_hash, status, role, legacy, created_at, session_version, pin_is_initial)
+     VALUES (?, ?, ?, ?, 0, ?, 'pending_email', 'user', 0, ?, 1, 0)`,
+  )
+    .bind(id, name, lastName, email, await hashPassword(env, password), Date.now())
+    .run();
+  await sendVerifyMail(env, { id, name, email });
+  return generic;
+}
+
+export async function resendVerification(env: Env, body: Record<string, unknown>, ip: string) {
+  await limitIp(env, "ip_mail", ip, IP_MAIL_LIMIT);
+  const email = normEmail(body.email);
+  const u = await loadByEmail(env, email);
+  if (u && !u.email_verified && (u.status === "pending_email" || u.legacy === 1)) await sendVerifyMail(env, { id: u.id, name: u.name, email });
+  return { ok: true, message: "Als er een account met dit adres op bevestiging wacht, is er een nieuwe link verstuurd." };
+}
+
+export async function verifyEmail(env: Env, body: Record<string, unknown>) {
+  const userId = await useLink(env, body.token, "verify_email");
+  await env.DB.prepare(
+    "UPDATE users SET email_verified = 1, status = CASE WHEN status = 'pending_email' THEN 'pending_2fa' ELSE status END WHERE id = ?",
+  )
+    .bind(userId)
+    .run();
+  return { ok: true, message: "Je e-mailadres is bevestigd." };
+}
+
+// ---------- inloggen ----------
+
+type Challenge = { t: "2fa" | "setup"; u: string; v: number; exp: number };
+
+async function challengeFor(env: Env, u: AccountRow, t: Challenge["t"]) {
+  return signPayload(env, { t, u: u.id, v: u.session_version, exp: Date.now() + CHALLENGE_TTL });
+}
+
+async function readChallenge(env: Env, token: unknown, t: Challenge["t"]): Promise<AccountRow> {
+  const c = await verifyPayload<Challenge>(env, String(token ?? ""));
+  if (!c || c.t !== t) throw new HttpError(401, "Deze stap is verlopen. Log opnieuw in.");
+  const u = await loadById(env, c.u);
+  if (!u || u.session_version !== c.v) throw new HttpError(401, "Deze stap is verlopen. Log opnieuw in.");
+  return u;
+}
+
+/** Stap 1: e-mail + wachtwoord. Geeft een tussenstap terug (2FA-code invoeren, of 2FA instellen). */
+export async function loginPassword(env: Env, body: Record<string, unknown>, ip: string, onBlocked?: OnBlocked) {
+  await limitIp(env, "ip_login", ip, IP_LOGIN_LIMIT);
+  let email: string;
+  try {
+    email = normEmail(body.email);
+  } catch {
+    throw new HttpError(401, GENERIC_LOGIN_ERROR);
+  }
+  const password = String(body.password ?? "");
+  const u = await loadByEmail(env, email);
+  if (!u || !u.password_hash) {
+    await verifyPassword(env, password, null); // zelfde rekentijd als bij een bestaand account
+    throw new HttpError(401, GENERIC_LOGIN_ERROR);
+  }
+  const failed = await takeDailySlot(env, "pwlogin", u.id, ACCOUNT_FAILED_LIMIT);
+  if (failed === null) {
+    throw new HttpError(429, `Te veel foute pogingen voor dit account. Probeer het ${unblockTime()} opnieuw.`);
+  }
+  if (!(await verifyPassword(env, password, u.password_hash))) {
+    if (failed >= ACCOUNT_FAILED_LIMIT) onBlocked?.({ id: u.id, name: u.name }, ACCOUNT_FAILED_LIMIT);
+    throw new HttpError(401, GENERIC_LOGIN_ERROR);
+  }
+  await releaseDailySlot(env, "pwlogin", u.id);
+
+  if (u.status === "rejected" || u.status === "disabled") throw new HttpError(403, "Dit account is niet (meer) actief.");
+  if (!u.email_verified) {
+    throw new HttpError(403, "Bevestig eerst je e-mailadres via de link in je mail. Geen mail ontvangen? Vraag een nieuwe link aan.");
+  }
+  if (!u.mfa_method) {
+    return { stage: "setup_2fa", challenge: await challengeFor(env, u, "setup"), email_allowed: emailMfaAllowed(env, u) };
+  }
+  if (u.mfa_method === "email") {
+    if (u.status === "pending_approval") throw new HttpError(403, PENDING_MESSAGE);
+    await sendLoginCode(env, u);
+    return { stage: "2fa", method: "email", challenge: await challengeFor(env, u, "2fa") };
+  }
+  return { stage: "2fa", method: "totp", challenge: await challengeFor(env, u, "2fa") };
+}
+
+const PENDING_MESSAGE = "Je aanmelding wacht nog op goedkeuring door de beheerder. Je krijgt een mail zodra je account actief is.";
+
+// ---------- 2FA per e-mail ----------
+
+/** De beheerder gebruikt altijd de authenticator-app; voor e-mailcodes moet e-mail werken. */
+const emailMfaAllowed = (env: Env, u: AccountRow) => u.role !== "admin" && mailReady(env);
+
+/** 6 cijfers, gelijk verdeeld (rejection sampling: 4.294.000.000 is een veelvoud van 10^6 onder 2^32). */
+function sixDigits(): string {
+  for (;;) {
+    const x = crypto.getRandomValues(new Uint32Array(1))[0];
+    if (x < 4_294_000_000) return String(x % 1_000_000).padStart(6, "0");
+  }
+}
+
+const codeHash = (env: Env, userId: string, code: string) => tokenHash(env, `mailcode:${userId}:${code}`);
+
+/** Nieuwe inlogcode mailen; een eerdere code vervalt. Max. EMAIL_CODE_SENDS per dag. */
+async function sendLoginCode(env: Env, u: AccountRow) {
+  if (!u.email || !mailReady(env)) throw new HttpError(503, "Er kan nu geen e-mail worden verstuurd, dus inloggen met een e-mailcode lukt even niet. Probeer het later opnieuw.");
+  if ((await takeDailySlot(env, "mailcode", u.id, EMAIL_CODE_SENDS)) === null) {
+    throw new HttpError(429, `Er zijn vandaag al ${EMAIL_CODE_SENDS} codes verstuurd. Probeer het ${unblockTime()} opnieuw.`);
+  }
+  const code = sixDigits();
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO email_codes (user_id, code_hash, expires_at, attempts, created_at) VALUES (?1, ?2, ?3, 0, ?4)
+     ON CONFLICT (user_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, created_at = excluded.created_at`,
+  )
+    .bind(u.id, await codeHash(env, u.id, code), now + EMAIL_CODE_TTL, now)
+    .run();
+  await sendMail(env, u.email, `Je inlogcode voor Wijnproefnotities`, [
+    `Hallo ${u.name},`,
+    "",
+    `Je inlogcode is: ${code}`,
+    "",
+    "De code is 10 minuten geldig en werkt één keer.",
+    "",
+    "Probeerde je niet zelf in te loggen? Dan kent iemand anders je wachtwoord. Kies dan meteen een nieuw wachtwoord via 'Wachtwoord vergeten?' op het inlogscherm, en geef deze code aan niemand.",
+  ].join("\n"));
+}
+
+/** Code controleren: telt elke poging (atomisch), max. EMAIL_CODE_ATTEMPTS per code, en verbruikt de code bij succes. */
+async function checkEmailCode(env: Env, u: AccountRow, code: string): Promise<boolean> {
+  if (!/^\d{6}$/.test(code)) return false;
+  const row = await env.DB.prepare(
+    "UPDATE email_codes SET attempts = attempts + 1 WHERE user_id = ? AND expires_at > ? AND attempts < ? RETURNING code_hash",
+  )
+    .bind(u.id, Date.now(), EMAIL_CODE_ATTEMPTS)
+    .first<{ code_hash: string }>();
+  if (!row) return false;
+  const h = await codeHash(env, u.id, code);
+  if (!timingSafeEqual(h, row.code_hash)) return false;
+  const del = await env.DB.prepare("DELETE FROM email_codes WHERE user_id = ? AND code_hash = ?").bind(u.id, h).run();
+  return del.meta.changes === 1;
+}
+
+/** Nieuwe code sturen tijdens het inloggen. */
+export async function resendLoginCode(env: Env, body: Record<string, unknown>) {
+  const u = await readChallenge(env, body.challenge, "2fa");
+  if (u.mfa_method !== "email") throw new HttpError(400, "Dit account gebruikt een authenticator-app.");
+  await sendLoginCode(env, u);
+  return { ok: true, message: "Er is een nieuwe code naar je e-mailadres gestuurd." };
+}
+
+/** 2FA instellen: nieuw geheim (nog niet actief tot er een geldige code is ingevoerd). */
+async function startTotp(env: Env, u: AccountRow) {
+  const secret = newTotpSecret();
+  await env.DB.prepare("UPDATE users SET totp_secret_enc = ? WHERE id = ? AND totp_enabled = 0")
+    .bind(await encryptText(env, "totp-secret", secret), u.id)
+    .run();
+  return { secret, uri: otpauthUri(secret, u.email || u.name) };
+}
+
+async function newRecoveryCodes(env: Env, userId: string): Promise<string[]> {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const codes = Array.from({ length: RECOVERY_CODES }, () => {
+    const b = crypto.getRandomValues(new Uint8Array(10));
+    const s = [...b].map((x) => alphabet[x % alphabet.length]).join("");
+    return `${s.slice(0, 5)}-${s.slice(5)}`;
+  });
+  const hashes = await Promise.all(codes.map((c) => tokenHash(env, `recovery:${c}`)));
+  await env.DB.prepare("UPDATE users SET recovery_codes = ? WHERE id = ?").bind(JSON.stringify(hashes), userId).run();
+  return codes;
+}
+
+/** 2FA aanzetten met een eerste geldige code. */
+async function enableTotp(env: Env, u: AccountRow, code: unknown) {
+  if (u.mfa_method === "totp") throw new HttpError(409, "2FA met een app staat al aan.");
+  if (!u.totp_secret_enc) throw new HttpError(400, "Start eerst het instellen van 2FA.");
+  const secret = await decryptText(env, "totp-secret", u.totp_secret_enc);
+  const step = await verifyTotp(secret, String(code ?? "").replace(/\s/g, ""), 0);
+  if (step === null) throw new HttpError(400, "Deze code klopt niet. Controleer of de tijd op je telefoon goed staat en probeer de nieuwe code.");
+  const codes = await newRecoveryCodes(env, u.id);
+  await env.DB.prepare("UPDATE users SET totp_enabled = 1, totp_last_step = ?, mfa_method = 'totp' WHERE id = ?").bind(step, u.id).run();
+  return { ...(await finishMfaSetup(env, u)), recovery_codes: codes };
+}
+
+/** 2FA per e-mail aanzetten. Het e-mailadres is al bevestigd, dus de mailbox is bewezen van deze gebruiker. */
+async function enableEmailMfa(env: Env, u: AccountRow) {
+  if (!emailMfaAllowed(env, u)) {
+    throw new HttpError(400, u.role === "admin" ? "Als beheerder gebruik je altijd een authenticator-app." : "Een code per e-mail kan nu niet: e-mail is niet ingesteld.");
+  }
+  if (!u.email_verified) throw new HttpError(400, "Bevestig eerst je e-mailadres.");
+  if (u.mfa_method === "email") throw new HttpError(409, "2FA per e-mail staat al aan.");
+  await env.DB.prepare(
+    "UPDATE users SET mfa_method = 'email', totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = 0, recovery_codes = '[]' WHERE id = ?",
+  )
+    .bind(u.id)
+    .run();
+  return finishMfaSetup(env, u);
+}
+
+/** Na het instellen of wisselen van 2FA: alle sessies vervallen (bij de overstap ook de pincode); nieuwe aanmelding → wachten op goedkeuring. */
+async function finishMfaSetup(env: Env, u: AccountRow) {
+  const becomesPending = u.status === "pending_2fa";
+  await env.DB.prepare(
+    `UPDATE users SET status = CASE WHEN status = 'pending_2fa' THEN 'pending_approval' ELSE status END,
+       pin_hash = NULL, pin_salt = NULL, session_version = session_version + 1 WHERE id = ?`,
+  )
+    .bind(u.id)
+    .run();
+  await env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(u.id).run();
+  if (becomesPending) {
+    const fullName = [u.name, u.last_name].filter(Boolean).join(" ");
+    await notifyAdmin(env, `Wijnproefnotities: nieuwe aanmelding van ${fullName}`, [
+      `${fullName} (${u.email}) heeft zich aangemeld, het e-mailadres bevestigd en 2FA ingesteld.`,
+      "",
+      `Keur de aanmelding goed of af in de app: ${appLink(env, "beheer")}`,
+    ].join("\n"));
+    return { stage: "pending_approval", message: "2FA staat aan. Je aanmelding wacht nu op goedkeuring door de beheerder; je krijgt een mail zodra je account actief is." };
+  }
+  const fresh = (await loadById(env, u.id))!;
+  return { stage: "done", token: await createToken(env, fresh, true), user: { id: u.id, name: u.name } };
+}
+
+export async function enableEmailWithChallenge(env: Env, body: Record<string, unknown>) {
+  return enableEmailMfa(env, await readChallenge(env, body.challenge, "setup"));
+}
+
+export async function setupTotpWithChallenge(env: Env, body: Record<string, unknown>) {
+  return startTotp(env, await readChallenge(env, body.challenge, "setup"));
+}
+
+export async function enableTotpWithChallenge(env: Env, body: Record<string, unknown>) {
+  return enableTotp(env, await readChallenge(env, body.challenge, "setup"), body.code);
+}
+
+/** Stap 2: 2FA-code (of herstelcode). */
+export async function verifySecondFactor(env: Env, body: Record<string, unknown>, onBlocked?: OnBlocked) {
+  const u = await readChallenge(env, body.challenge, "2fa");
+  const failed = await takeDailySlot(env, "totp", u.id, TOTP_FAILED_LIMIT);
+  if (failed === null) throw new HttpError(429, `Te veel foute codes voor dit account. Probeer het ${unblockTime()} opnieuw.`);
+  const code = String(body.code ?? "").trim().toLowerCase().replace(/\s/g, "");
+  let ok = false;
+  if (u.mfa_method === "email") {
+    ok = await checkEmailCode(env, u, code);
+  } else if (/^\d{6}$/.test(code) && u.totp_secret_enc) {
+    const step = await verifyTotp(await decryptText(env, "totp-secret", u.totp_secret_enc), code, u.totp_last_step);
+    if (step !== null) {
+      // Atomisch: dezelfde code kan maar één keer gebruikt worden, ook bij gelijktijdige pogingen.
+      const res = await env.DB.prepare("UPDATE users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?").bind(step, u.id, step).run();
+      ok = res.meta.changes === 1;
+    }
+  } else if (/^[a-z0-9]{5}-?[a-z0-9]{5}$/.test(code)) {
+    const norm = code.includes("-") ? code : `${code.slice(0, 5)}-${code.slice(5)}`;
+    const h = await tokenHash(env, `recovery:${norm}`);
+    const list: string[] = JSON.parse(u.recovery_codes || "[]");
+    if (list.includes(h)) {
+      const res = await env.DB.prepare("UPDATE users SET recovery_codes = ? WHERE id = ? AND recovery_codes = ?")
+        .bind(JSON.stringify(list.filter((x) => x !== h)), u.id, u.recovery_codes)
+        .run();
+      ok = res.meta.changes === 1;
+    }
+  }
+  if (!ok) {
+    if (failed >= TOTP_FAILED_LIMIT) onBlocked?.({ id: u.id, name: u.name }, TOTP_FAILED_LIMIT);
+    throw new HttpError(401, u.mfa_method === "email" ? "Deze code klopt niet of is verlopen. Vraag zo nodig een nieuwe code aan." : "Deze code klopt niet.");
+  }
+  await releaseDailySlot(env, "totp", u.id);
+  if (u.status === "pending_approval") throw new HttpError(403, PENDING_MESSAGE);
+  if (u.status !== "active") throw new HttpError(403, "Dit account is niet (meer) actief.");
+  // Melding bij inloggen met de app (bij de e-mailcode is de mail met de code zelf al de melding).
+  if (u.mfa_method === "totp" && u.email && mailReady(env)) {
+    const when = new Date().toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "long", timeStyle: "short" });
+    await sendMail(env, u.email, "Er is ingelogd op je Wijnproefnotities-account", [
+      `Hallo ${u.name},`,
+      "",
+      `Op ${when} is er ingelogd op je account met je wachtwoord en 2FA-code.`,
+      "",
+      "Was jij dit niet? Kies dan meteen een nieuw wachtwoord via 'Wachtwoord vergeten?' op het inlogscherm en laat de beheerder je 2FA opnieuw instellen.",
+    ].join("\n")).catch((e) => console.error("Inlogmelding mislukt", e));
+  }
+  return { token: await createToken(env, u, true), user: { id: u.id, name: u.name } };
+}
+
+// ---------- wachtwoord vergeten ----------
+
+export async function forgotPassword(env: Env, body: Record<string, unknown>, ip: string) {
+  if (!mailReady(env)) throw new HttpError(503, "Wachtwoord herstellen is nog niet mogelijk: e-mail is nog niet ingesteld.");
+  await limitIp(env, "ip_mail", ip, IP_MAIL_LIMIT);
+  const email = normEmail(body.email);
+  const u = await loadByEmail(env, email);
+  if (u && u.email_verified && u.password_hash && !["rejected", "disabled"].includes(u.status)) {
+    const token = await issueLink(env, u.id, "reset_password", RESET_TTL);
+    await sendMail(env, email, "Nieuw wachtwoord voor Wijnproefnotities", [
+      `Hallo ${u.name},`,
+      "",
+      "Kies een nieuw wachtwoord via deze link (1 uur geldig):",
+      appLink(env, `herstel/${token}`),
+      "",
+      "Je 2FA-code (uit de app of per mail) blijft daarna nodig om in te loggen.",
+      "Heb je dit niet zelf aangevraagd? Dan kun je deze mail negeren; je wachtwoord blijft ongewijzigd.",
+    ].join("\n"));
+  }
+  return { ok: true, message: "Als er een account met dit adres bestaat, is er een mail met een herstellink verstuurd." };
+}
+
+export async function resetPassword(env: Env, body: Record<string, unknown>) {
+  const userId = await useLink(env, body.token, "reset_password");
+  const u = (await loadById(env, userId))!;
+  const pw = await checkPassword(body.password, { email: u.email ?? undefined, name: u.name, lastName: u.last_name });
+  await env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
+    .bind(await hashPassword(env, pw), userId)
+    .run();
+  return { ok: true, message: "Je wachtwoord is gewijzigd. Log in met je nieuwe wachtwoord en je 2FA-code." };
+}
+
+// ---------- ingelogd: eigen account ----------
+
+export async function accountState(env: Env, userId: string) {
+  const u = (await loadById(env, userId))!;
+  return {
+    email: u.email,
+    email_verified: u.email_verified === 1,
+    has_password: !!u.password_hash,
+    mfa_method: u.mfa_method,
+    email_mfa_allowed: emailMfaAllowed(env, u),
+    recovery_codes_left: JSON.parse(u.recovery_codes || "[]").length,
+    needs_upgrade: u.legacy === 1 && !(u.password_hash && u.mfa_method),
+  };
+}
+
+/** Overstap voor de pincode-accounts: e-mailadres en wachtwoord instellen; daarna e-mail bevestigen en 2FA instellen. */
+export async function startUpgrade(env: Env, userId: string, body: Record<string, unknown>) {
+  const u = (await loadById(env, userId))!;
+  if (u.legacy !== 1 || (u.password_hash && u.mfa_method)) throw new HttpError(400, "Dit account is al overgestapt.");
+  if (!mailReady(env)) throw new HttpError(503, "Overstappen kan nog niet: e-mail is nog niet ingesteld.");
+  const email = normEmail(body.email);
+  const other = await loadByEmail(env, email);
+  if (other && other.id !== u.id) throw new HttpError(409, "Dit e-mailadres is al in gebruik.");
+  const pw = await checkPassword(body.password, { email, name: u.name, lastName: u.last_name });
+  await env.DB.prepare("UPDATE users SET email = ?, email_verified = CASE WHEN email = ? THEN email_verified ELSE 0 END, password_hash = ? WHERE id = ?")
+    .bind(email, email, await hashPassword(env, pw), u.id)
+    .run();
+  const fresh = (await loadById(env, u.id))!;
+  if (!fresh.email_verified) await sendVerifyMail(env, { id: u.id, name: u.name, email });
+  return accountState(env, u.id);
+}
+
+export async function setupTotpForSession(env: Env, userId: string) {
+  const u = (await loadById(env, userId))!;
+  if (!u.email_verified || !u.password_hash) throw new HttpError(400, "Stel eerst je e-mailadres en wachtwoord in en bevestig je e-mailadres.");
+  return startTotp(env, u);
+}
+
+export async function enableTotpForSession(env: Env, userId: string, body: Record<string, unknown>) {
+  const u = (await loadById(env, userId))!;
+  if (!u.email_verified || !u.password_hash) throw new HttpError(400, "Bevestig eerst je e-mailadres.");
+  await confirmSwitch(env, u, body.password);
+  return enableTotp(env, u, body.code);
+}
+
+export async function enableEmailForSession(env: Env, userId: string, body: Record<string, unknown>) {
+  const u = (await loadById(env, userId))!;
+  if (!u.email_verified || !u.password_hash) throw new HttpError(400, "Bevestig eerst je e-mailadres.");
+  await confirmSwitch(env, u, body.password);
+  return enableEmailMfa(env, u);
+}
+
+/** Wisselen van 2FA-methode (als 2FA al aan staat) alleen met het huidige wachtwoord. */
+async function confirmSwitch(env: Env, u: AccountRow, password: unknown) {
+  if (!u.mfa_method) return;
+  const failed = await takeDailySlot(env, "pwlogin", u.id, ACCOUNT_FAILED_LIMIT);
+  if (failed === null) throw new HttpError(429, `Te veel foute pogingen voor dit account. Probeer het ${unblockTime()} opnieuw.`);
+  if (!(await verifyPassword(env, String(password ?? ""), u.password_hash))) throw new HttpError(400, "Je wachtwoord klopt niet.");
+  await releaseDailySlot(env, "pwlogin", u.id);
+}
+
+export async function changePassword(env: Env, userId: string, body: Record<string, unknown>) {
+  const u = (await loadById(env, userId))!;
+  if (!u.password_hash || !(await verifyPassword(env, String(body.current ?? ""), u.password_hash))) {
+    throw new HttpError(400, "Je huidige wachtwoord klopt niet.");
+  }
+  const pw = await checkPassword(body.next, { email: u.email ?? undefined, name: u.name, lastName: u.last_name });
+  await env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
+    .bind(await hashPassword(env, pw), u.id)
+    .run();
+  return { token: await createToken(env, (await loadById(env, u.id))!, true) };
+}
+
+// ---------- beheer (alleen Tije, ingelogd met wachtwoord + 2FA) ----------
+
+export async function adminListUsers(env: Env) {
+  const rows = await env.DB.prepare(
+    `SELECT id, name, last_name, email, email_verified, mfa_method, status, role, legacy, created_at, approved_at, entry_day_limit, entry_week_limit
+     FROM users ORDER BY created_at DESC`,
+  ).all<Record<string, unknown> & { id: string }>();
+  // Gebruik van de afgelopen 7 dagen, om limieten te kunnen kiezen.
+  const days = Array.from({ length: 7 }, (_, i) => utcDay(Date.now() - i * 86400_000));
+  const usage = (
+    await env.DB.prepare(
+      `SELECT user_id, SUM(count) AS week, SUM(CASE WHEN day = ?1 THEN count ELSE 0 END) AS today FROM daily_counters
+       WHERE kind = 'entry' AND day IN (${days.map((_, i) => `?${i + 1}`).join(",")}) GROUP BY user_id`,
+    )
+      .bind(...days)
+      .all<{ user_id: string; week: number; today: number }>()
+  ).results;
+  return rows.results.map((r) => {
+    const us = usage.find((x) => x.user_id === r.id);
+    return { ...r, entries_today: us?.today ?? 0, entries_week: us?.week ?? 0 };
+  });
+}
+
+export async function adminAction(env: Env, admin: { id: string }, targetId: string, action: string) {
+  const u = await loadById(env, targetId);
+  if (!u) throw new HttpError(404, "Gebruiker niet gevonden");
+  if (u.id === admin.id && action !== "reset_2fa") throw new HttpError(400, "Dit kun je niet bij je eigen account doen.");
+  switch (action) {
+    case "approve": {
+      if (u.status !== "pending_approval") throw new HttpError(409, "Deze gebruiker wacht niet op goedkeuring.");
+      await env.DB.prepare("UPDATE users SET status = 'active', approved_at = ? WHERE id = ?").bind(Date.now(), u.id).run();
+      await ensurePersonalSpace(env, u.id);
+      if (u.email) {
+        await sendMail(env, u.email, "Je Wijnproefnotities-account is goedgekeurd", [
+          `Hallo ${u.name},`,
+          "",
+          "Je account is goedgekeurd. Je kunt nu inloggen met je e-mailadres, wachtwoord en 2FA-code:",
+          appLink(env, ""),
+        ].join("\n")).catch((e) => console.error("Goedkeuringsmail mislukt", e));
+      }
+      break;
+    }
+    case "reject": {
+      if (!u.status.startsWith("pending")) throw new HttpError(409, "Alleen een aanmelding die nog niet actief is kan worden afgewezen.");
+      await env.DB.prepare("DELETE FROM users WHERE id = ? AND legacy = 0").bind(u.id).run();
+      break;
+    }
+    case "disable": {
+      if (u.status !== "active") throw new HttpError(409, "Dit account is niet actief.");
+      await env.DB.prepare("UPDATE users SET status = 'disabled', session_version = session_version + 1 WHERE id = ?").bind(u.id).run();
+      break;
+    }
+    case "enable": {
+      if (u.status !== "disabled") throw new HttpError(409, "Dit account is niet geblokkeerd.");
+      await env.DB.prepare("UPDATE users SET status = 'active' WHERE id = ?").bind(u.id).run();
+      break;
+    }
+    case "reset_2fa": {
+      // Telefoon kwijt: 2FA uit; bij de volgende login stelt de gebruiker 2FA opnieuw in. Alle sessies vervallen.
+      await env.DB.prepare(
+        "UPDATE users SET mfa_method = NULL, totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = 0, recovery_codes = '[]', session_version = session_version + 1 WHERE id = ?",
+      )
+        .bind(u.id)
+        .run();
+      await env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(u.id).run();
+      break;
+    }
+    default:
+      throw new HttpError(400, "Onbekende actie");
+  }
+  return adminListUsers(env);
+}
+
+/** Limiet voor nieuwe proefnotities: leeg = standaard, -1 = onbeperkt, anders 0 t/m 1000. */
+function parseLimit(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  if (n === -1) return -1;
+  if (!Number.isInteger(n) || n < 0 || n > 1000) throw new HttpError(400, "Vul een aantal van 0 tot 1000 in, of laat het leeg voor de standaard.");
+  return n;
+}
+
+export async function adminSetLimits(env: Env, targetId: string, body: Record<string, unknown>) {
+  const u = await loadById(env, targetId);
+  if (!u) throw new HttpError(404, "Gebruiker niet gevonden");
+  if (u.legacy) throw new HttpError(400, "Angela, Dorien en Tije hebben altijd onbeperkt.");
+  await env.DB.prepare("UPDATE users SET entry_day_limit = ?, entry_week_limit = ? WHERE id = ?")
+    .bind(parseLimit(body.day), parseLimit(body.week), u.id)
+    .run();
+  return adminListUsers(env);
+}

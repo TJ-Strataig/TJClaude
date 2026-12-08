@@ -4,7 +4,13 @@ import { cellarBottles, cellarStatus, consumeCellarBottles, finishLink, getCella
 import { authenticate, changePin, clientKey, failedLoginsToday, login, logoutAll, releaseDailySlot, takeDailySlot, validPin } from "./auth";
 import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
-import { createWine, deleteNote, deleteWine, getWine, listWines, replacePhoto, updateWine, upsertNote } from "./wines";
+import { createWine, deleteNote, deleteWine, entryUsage, getWine, listWines, moveWine, replacePhoto, setPublicShare, updateWine, upsertNote } from "./wines";
+import {
+  accountState, adminAction, adminListUsers, adminSetLimits, changePassword, enableEmailForSession, enableEmailWithChallenge, enableTotpForSession, enableTotpWithChallenge, resendLoginCode, forgotPassword, loginPassword,
+  register, resendVerification, resetPassword, setupTotpForSession, setupTotpWithChallenge, startUpgrade, verifyEmail, verifySecondFactor,
+} from "./accounts";
+import { mailReady } from "./mail";
+import { createGroup, deleteGroup, inviteToGroup, leaveGroup, mySpaces, removeMember, renameGroup, respondToInvite } from "./spaces";
 
 async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
@@ -47,8 +53,29 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
   if (method === "GET" && (m = path.match(/^\/s\/([\w-]+)$/))) return sharePage(env, url, m[1]);
 
   if (method === "GET" && path === "/api/users") {
-    const rows = await env.DB.prepare("SELECT id, name FROM users ORDER BY name").all();
+    const rows = await env.DB.prepare(
+      "SELECT id, name FROM users WHERE legacy = 1 AND status = 'active' AND NOT (password_hash IS NOT NULL AND email_verified = 1) ORDER BY name",
+    ).all();
     return json(rows.results);
+  }
+
+  // ---- Accounts (openbaar): registreren, e-mail bevestigen, inloggen met wachtwoord + 2FA, wachtwoord vergeten ----
+  if (method === "GET" && path === "/api/auth/config") return json({ registration: mailReady(env) });
+  if (method === "POST" && path.startsWith("/api/auth/")) {
+    const body = await readJson<Record<string, unknown>>(req);
+    switch (path) {
+      case "/api/auth/register": return json(await register(env, body, ip));
+      case "/api/auth/resend": return json(await resendVerification(env, body, ip));
+      case "/api/auth/verify-email": return json(await verifyEmail(env, body));
+      case "/api/auth/login": return json(await loginPassword(env, body, ip, onBlocked));
+      case "/api/auth/2fa": return json(await verifySecondFactor(env, body, onBlocked));
+      case "/api/auth/2fa/setup": return json(await setupTotpWithChallenge(env, body));
+      case "/api/auth/2fa/enable": return json(await enableTotpWithChallenge(env, body));
+      case "/api/auth/2fa/email": return json(await enableEmailWithChallenge(env, body));
+      case "/api/auth/2fa/resend": return json(await resendLoginCode(env, body));
+      case "/api/auth/forgot": return json(await forgotPassword(env, body, ip));
+      case "/api/auth/reset": return json(await resetPassword(env, body));
+    }
   }
 
   if (method === "POST" && path === "/api/login") {
@@ -66,7 +93,27 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
   if (!path.startsWith("/api/")) throw new HttpError(404, "Niet gevonden");
   const user = await authenticate(req, env);
 
-  if (method === "GET" && path === "/api/me") return json({ ...user, failed_logins_today: await failedLoginsToday(env, user.id) });
+  if (method === "GET" && path === "/api/me") {
+    const [failed, account, spaces, usage] = await Promise.all([
+      failedLoginsToday(env, user.id), accountState(env, user.id), mySpaces(env, user.id), entryUsage(env, user),
+    ]);
+    return json({
+      ...user, failed_logins_today: failed, account, ...spaces, usage, mail_ready: mailReady(env),
+      ai_daily_limit: user.legacy ? Math.max(1, Number(env.AI_DAILY_LIMIT) || 50) : Math.max(1, Number(env.NEW_USER_AI_DAILY_LIMIT) || 5),
+    });
+  }
+
+  // ---- Eigen account: overstappen (pincode → e-mail + wachtwoord + 2FA), wachtwoord wijzigen ----
+  if (method === "POST" && path.startsWith("/api/account/")) {
+    const body = await readJson<Record<string, unknown>>(req);
+    switch (path) {
+      case "/api/account/upgrade": return json(await startUpgrade(env, user.id, body));
+      case "/api/account/2fa/setup": return json(await setupTotpForSession(env, user.id));
+      case "/api/account/2fa/enable": return json(await enableTotpForSession(env, user.id, body));
+      case "/api/account/2fa/email": return json(await enableEmailForSession(env, user.id, body));
+      case "/api/account/password": return json(await changePassword(env, user.id, body));
+    }
+  }
 
   if (method === "POST" && path === "/api/pin") {
     const body = await readJson<{ current?: string; next?: string }>(req);
@@ -84,6 +131,41 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     return json({ error: "Wijzig eerst je startpincode", code: "pin_change_required" }, 403);
   }
 
+  // Angela, Dorien, Tije: verplicht overstappen op e-mail + wachtwoord + 2FA (pas zodra e-mail werkt, anders kan het niet).
+  if (user.legacy && !user.mfa && mailReady(env) && (await accountState(env, user.id)).needs_upgrade) {
+    return json({ error: "Stap eerst over op inloggen met e-mail, wachtwoord en 2FA", code: "upgrade_required" }, 403);
+  }
+
+  // ---- Beheer: alleen de beheerder, en alleen na inloggen met wachtwoord + 2FA ----
+  if (path.startsWith("/api/admin/")) {
+    if (user.role !== "admin" || !user.mfa) throw new HttpError(403, "Alleen voor de beheerder, ingelogd met wachtwoord en 2FA.");
+    if (method === "GET" && path === "/api/admin/users") return json(await adminListUsers(env));
+    if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/(approve|reject|disable|enable|reset_2fa)$/))) {
+      return json(await adminAction(env, user, m[1], m[2]));
+    }
+    if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/limits$/))) {
+      return json(await adminSetLimits(env, m[1], await readJson<Record<string, unknown>>(req)));
+    }
+  }
+
+  // ---- Omgevingen en groepen ----
+  if (path === "/api/spaces") {
+    if (method === "GET") return json(await mySpaces(env, user.id));
+    if (method === "POST") return json(await createGroup(env, user, await readJson(req)));
+  }
+  if ((m = path.match(/^\/api\/spaces\/([\w-]+)(?:\/(invite|accept|decline|leave))?$/))) {
+    const [, spaceId, action] = m;
+    if (method === "PUT" && !action) return json(await renameGroup(env, user, spaceId, await readJson(req)));
+    if (method === "DELETE" && !action) return json(await deleteGroup(env, user, spaceId));
+    if (method === "POST" && action === "invite") return json(await inviteToGroup(env, user, spaceId, await readJson(req)));
+    if (method === "POST" && action === "accept") return json(await respondToInvite(env, user, spaceId, true));
+    if (method === "POST" && action === "decline") return json(await respondToInvite(env, user, spaceId, false));
+    if (method === "POST" && action === "leave") return json(await leaveGroup(env, user, spaceId));
+  }
+  if (method === "DELETE" && (m = path.match(/^\/api\/spaces\/([\w-]+)\/members\/([\w-]+)$/))) {
+    return json(await removeMember(env, user, m[1], m[2]));
+  }
+
   if (method === "POST" && path === "/api/recognize") {
     const body = await readJson<{ images?: { data?: string; media_type?: string }[]; image?: string; media_type?: string }>(req);
     const images = Array.isArray(body.images)
@@ -92,7 +174,7 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
         ? [{ data: body.image, media_type: body.media_type || "image/jpeg" }]
         : [];
     if (!images.length) throw new HttpError(400, "Geen foto ontvangen");
-    const limit = Math.max(1, Number(env.AI_DAILY_LIMIT) || 50);
+    const limit = user.legacy ? Math.max(1, Number(env.AI_DAILY_LIMIT) || 50) : Math.max(1, Number(env.NEW_USER_AI_DAILY_LIMIT) || 5);
     if (!(await takeDailySlot(env, "ai", user.id, limit))) {
       throw new HttpError(429, `Je hebt de daglimiet van ${limit} AI-herkenningen bereikt. Vul de wijn zelf in of probeer het morgen opnieuw.`);
     }
@@ -125,6 +207,14 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
 
   if (method === "POST" && (m = path.match(/^\/api\/wines\/([\w-]+)\/photo$/))) {
     return json(await replacePhoto(env, user, m[1], req));
+  }
+  if (method === "POST" && (m = path.match(/^\/api\/wines\/([\w-]+)\/share$/))) {
+    const body = await readJson<{ on?: boolean }>(req);
+    return json(await setPublicShare(env, user, m[1], body.on !== false));
+  }
+  if (method === "POST" && (m = path.match(/^\/api\/wines\/([\w-]+)\/move$/))) {
+    const body = await readJson<{ space_id?: string }>(req);
+    return json(await moveWine(env, user, m[1], String(body.space_id ?? "")));
   }
 
   // ---- Wijnkelder (alleen voor gebruikers in CELLAR_USERS) ----

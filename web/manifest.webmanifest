@@ -1,7 +1,7 @@
 {
-  "name": "Wijnnotities",
-  "short_name": "Wijn",
-  "description": "Gedeelde wijnproefnotities",
+  "name": "Wijnproefnotities",
+  "short_name": "Wijnproef",
+  "description": "Wijnproefnotities maken, privé of samen in een groep",
   "lang": "nl",
   "start_url": "./",
   "scope": "./",

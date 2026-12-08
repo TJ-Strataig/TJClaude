@@ -350,3 +350,30 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .note-head .avatars .avatar { width: 28px; height: 28px; font-size: .8rem; }
 .avatar.guest { --c: #8a8a8a; }
 .avatar.more { --c: var(--soft); color: var(--fg); font-size: .65rem; }
+
+/* Accounts */
+.login.auth { justify-content: flex-start; padding-top: 48px; }
+.auth-card { width: 100%; max-width: 420px; text-align: left; }
+.auth-card h2 { margin-bottom: 12px; }
+.steps-list { padding-left: 20px; margin: 8px 0 14px; }
+.steps-list li + li { margin-top: 10px; }
+code.secret { display: inline-block; font-size: 1rem; letter-spacing: .08em; background: var(--soft); padding: 6px 10px; border-radius: 8px; margin-top: 6px; overflow-wrap: anywhere; }
+.codes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.codes code { background: var(--soft); border-radius: 8px; padding: 8px; text-align: center; font-size: 1rem; letter-spacing: .05em; }
+.field input[type="email"] { width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); min-height: 46px; }
+
+/* Omgevingen en groepen */
+.space-chips { margin-bottom: 10px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.space-chips .chip-btn { flex: none; }
+.space-tag { display: inline-block; align-self: flex-start; font-size: .72rem; font-weight: 700; color: var(--muted); background: var(--soft); border-radius: 99px; padding: 1px 8px; margin-top: 2px; }
+.members { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+.members li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.members .avatar { width: 24px; height: 24px; font-size: .7rem; }
+.invite-form { display: flex; gap: 8px; margin-top: 6px; }
+.invite-form input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+
+/* 2FA-keuze en limieten in beheer */
+.btn.mfa-opt { flex-direction: column; align-items: flex-start; text-align: left; gap: 4px; padding: 14px 16px; }
+.btn.mfa-opt .small { font-weight: 400; opacity: .9; }
+.limits-row { display: flex; gap: 10px; }
+.limits-row > .field { flex: 1 1 0; min-width: 0; margin: 0; }
