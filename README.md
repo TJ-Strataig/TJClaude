@@ -59,7 +59,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 
 ### Overstappen (Angela, Dorien en Tije)
 
-Zodra het e-mailadres van de app is ingesteld (zie *E-mail instellen*), vraagt de app na het inloggen met pincode om eenmalig over te stappen: e-mailadres + wachtwoord kiezen, e-mail bevestigen en 2FA kiezen (code per e-mail of authenticator-app). Daarna werkt de pincode niet meer en log je overal opnieuw in met e-mail, wachtwoord en 2FA. Alle bestaande flessen en notities blijven gewoon in de groep **Angela, Dorien & Tije**. Geen goedkeuring nodig.
+Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en de e-mail*), vraagt de app na het inloggen met pincode om eenmalig over te stappen: e-mailadres + wachtwoord kiezen, e-mail bevestigen en 2FA kiezen (code per e-mail of authenticator-app). Daarna werkt de pincode niet meer en log je overal opnieuw in met e-mail, wachtwoord en 2FA. Alle bestaande flessen en notities blijven gewoon in de groep **Angela, Dorien & Tije**. Geen goedkeuring nodig.
 
 **Tije eerst:** beheer (goedkeuren van nieuwe gebruikers) kan alleen na inloggen met e-mail, wachtwoord en 2FA. Als beheerder gebruik je altijd de authenticator-app, geen e-mailcode: wie het beheerdersaccount overneemt, kan gebruikers goedkeuren en hun 2FA uitzetten.
 
@@ -184,11 +184,11 @@ Maak op **https://platform.claude.com/settings/keys** een API-sleutel aan (begin
 | Naam | Waarde |
 |---|---|
 | `D1_DATABASE_ID` | het Database ID van de D1-database `wijnapp` |
-| `MAIL_FROM` | afzender op je eigen, bij Resend geverifieerde domein, bv. `Wijnnotities <noreply@jouwdomein.nl>` (zie *E-mail instellen*) |
+| `MAIL_FROM` | afzender op je eigen, bij Resend geverifieerde domein, bv. `Wijnnotities <noreply@mail.jouwdomein.nl>` (zie *Eigen domein voor de app en de e-mail*) |
 
 Automatisch geregeld, hoef je niet in te stellen:
 - `SESSION_SECRET` wordt bij de eerste uitrol willekeurig aangemaakt en in Cloudflare bewaard. **Verander of verwijder deze nooit:** behalve de sessies zijn ook de wachtwoord-hashes en de versleutelde 2FA-sleutels ervan afhankelijk. Een nieuwe waarde betekent dat niemand meer kan inloggen.
-- Het adres van de app wordt opgezocht bij Cloudflare (`wijnnotities.pages.dev`). Wil je een eigen domein, zet dan de variabele `APP_URL`.
+- Het adres van de app wordt opgezocht bij Cloudflare (`wijnnotities.pages.dev`). Wil je een eigen domein, zet dan de variabele `APP_URL` (zie stap 5).
 
 Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Source** op **GitHub Actions**.
 
@@ -200,16 +200,23 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
    - iPhone: Safari → Deel → *Zet op beginscherm*
    - Android: Chrome-menu → *Toevoegen aan startscherm*
 
-### 5. E-mail instellen (eigen domein)
+### 5. Eigen domein voor de app en de e-mail
 
-Registreren, e-mail bevestigen, wachtwoord vergeten en het overstappen naar e-mail + 2FA werken pas als de app e-mail kan sturen naar willekeurige adressen. Resend doet dat alleen vanaf een domein dat je bezit en bij Resend hebt geverifieerd. Zolang dat niet is ingesteld, blijft alles werken zoals voorheen (pincodes, geen registratie).
+Registreren, e-mail bevestigen, wachtwoord vergeten, codes per e-mail en het overstappen naar e-mail + 2FA werken pas als de app e-mail kan sturen naar willekeurige adressen. Resend doet dat alleen vanaf een domein dat je bezit en bij Resend hebt geverifieerd. Zolang dat niet is ingesteld, blijft alles werken zoals voorheen (pincodes, geen registratie).
 
-1. Koop een domein bij een registrar naar keuze (bijv. `jouwdomein.nl`, ca. € 10 per jaar).
-2. Resend → **Domains → Add domain**, vul het domein in en zet de DNS-records die Resend toont bij je registrar (of bij Cloudflare DNS als het domein daar staat). Klik op **Verify** en wacht tot de status *Verified* is.
-3. GitHub → **Settings → Secrets and variables → Actions → *Variables*** → `MAIL_FROM`, bv. `Wijnnotities <noreply@jouwdomein.nl>`.
-4. Zorg dat de secrets `RESEND_API_KEY` en `ALERT_EMAIL` zijn ingesteld.
-5. Rol opnieuw uit: **Actions → Uitrollen naar Cloudflare → Run workflow**.
-6. Tije stapt als eerste over (zie *Overstappen*), daarna Angela en Dorien.
+Eén domein (bijv. `wijnnotities.nl`) kan voor allebei: de app op het domein zelf en de e-mail vanaf een subdomein (bijv. `mail.wijnnotities.nl`, zoals Resend aanraadt).
+
+1. **Domein kopen** bij een registrar naar keuze.
+2. **Domein in Cloudflare zetten** (gratis): Cloudflare-dashboard → *Add a domain* → Free-plan → zet bij je registrar de twee nameservers die Cloudflare toont. Wacht tot het domein *Active* is. (Wil je de app alleen op een subdomein zoals `app.jouwdomein.nl`, dan kan het ook zonder Cloudflare-nameservers met een CNAME naar `wijnnotities.pages.dev`; voor het domein zelf zijn Cloudflare-nameservers nodig.)
+3. **App op het domein:** *Workers & Pages* → `wijnnotities` → *Custom domains* → *Set up a custom domain* → `wijnnotities.nl`. Cloudflare maakt het DNS-record en het certificaat zelf aan; wacht tot de status *Active* is.
+4. **E-mail:** Resend → *Domains → Add domain* → `mail.wijnnotities.nl`. Zet de records die Resend toont in Cloudflare → DNS, met de oranje wolk **uit** (*DNS only*). Klik op *Verify* en wacht tot de status *Verified* is.
+5. **GitHub → Settings → Secrets and variables → Actions → *Variables*:**
+   - `APP_URL` = `https://wijnnotities.nl/` (voor de links in e-mails en op deelpagina's)
+   - `MAIL_FROM` = `Wijnnotities <noreply@mail.wijnnotities.nl>`
+6. Zorg dat de secrets `RESEND_API_KEY` en `ALERT_EMAIL` zijn ingesteld en rol opnieuw uit: **Actions → Uitrollen naar Cloudflare → Run workflow**.
+7. Tije stapt als eerste over (zie *Overstappen*), daarna Angela en Dorien.
+
+**Het oude adres** `wijnnotities.pages.dev` blijft werken, net als bestaande deellinks. Inloggen geldt per adres: op het nieuwe adres log je één keer opnieuw in, en zet je de app opnieuw op je beginscherm.
 
 ## Pincodes (tot de overstap)
 
