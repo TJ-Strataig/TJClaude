@@ -9,6 +9,7 @@ import { unblockTime } from "./auth";
 import { Env } from "./util";
 
 const RESEND_URL = "https://api.resend.com/emails";
+// Afzender: het eigen domein (MAIL_FROM) zodra dat is ingesteld, anders het testadres van Resend.
 const FROM = "Wijnproefnotities <onboarding@resend.dev>";
 
 export interface AlertMail {
@@ -64,7 +65,7 @@ export async function notifyAccountBlocked(env: Env, user: { id: string; name: s
     const res = await fetch(RESEND_URL, {
       method: "POST",
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ from: FROM, to: [env.ALERT_EMAIL], subject: mail.subject, text: mail.text }),
+      body: JSON.stringify({ from: env.MAIL_FROM || FROM, to: [env.ALERT_EMAIL], subject: mail.subject, text: mail.text }),
     });
     if (!res.ok) {
       console.error("Blokkade-melding mislukt", res.status, (await res.text()).slice(0, 300));
