@@ -1,12 +1,12 @@
 /**
- * E-mailmelding aan de beheerder wanneer een account geblokkeerd raakt (5 foute pincodes op één dag).
+ * E-mailmelding aan de beheerder (ALERT_EMAIL) wanneer een account geblokkeerd raakt: te veel foute wachtwoorden
+ * vanaf één netwerk of voor het hele account, of te veel foute 2FA-codes, op één dag.
  *
- * Verstuurd via Resend (https://resend.com). Zonder eigen domein mag Resend alleen mailen naar het e-mailadres
- * van het eigen Resend-account; daarom gaat de melding naar één vast adres (ALERT_EMAIL).
- * Geheimen (niet in de code): RESEND_API_KEY en ALERT_EMAIL. Ontbreekt er een, dan wordt er niets verstuurd.
+ * Verstuurd via Resend (https://resend.com). Geheimen (niet in de code): RESEND_API_KEY en ALERT_EMAIL.
+ * Ontbreekt er een, dan wordt er niets verstuurd.
  */
-import { unblockTime } from "./auth";
-import { Env } from "./util";
+import { BlockInfo, unblockTime } from "./auth";
+import { Env, utcDay } from "./util";
 
 const RESEND_URL = "https://api.resend.com/emails";
 // Afzender: het eigen domein (MAIL_FROM) zodra dat is ingesteld, anders het testadres van Resend.
@@ -17,32 +17,35 @@ export interface AlertMail {
   text: string;
 }
 
-function startOfUtcDay(ts: number): number {
-  const d = new Date(ts);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-}
-
 /** De tekst van de melding (los van het versturen, zodat die te testen is). */
-export function blockedMail(user: { id: string; name: string }, now: number, networks: string[], limit: number): AlertMail {
+export function blockedMail(user: { id: string; name: string }, now: number, networks: string[], info: BlockInfo): AlertMail {
   const when = new Date(now).toLocaleString("nl-NL", {
     timeZone: "Europe/Amsterdam", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit",
   });
+  const what = info.what === "2fa" ? "foute 2FA-codes" : "foute wachtwoorden";
+  const where = info.what === "wachtwoord" && info.scope === "netwerk" ? " vanaf één netwerk" : "";
   const net = networks.length
-    ? `Netwerken met foute pogingen vandaag: ${networks.length} (laatste: ${networks[0]})`
-    : "Netwerken met foute pogingen vandaag: onbekend";
+    ? `Netwerken met foute wachtwoorden vandaag: ${networks.length} (${networks.slice(0, 5).join(", ")}${networks.length > 5 ? ", …" : ""})`
+    : "Netwerken met foute wachtwoorden vandaag: onbekend";
+  const effect = info.what === "wachtwoord" && info.scope === "netwerk"
+    ? "- Vanaf dat netwerk kan vandaag niet meer met dit account worden ingelogd. Vanaf andere netwerken (bijvoorbeeld mobiel internet) kan dat nog wel."
+    : "- Met dit account kan vandaag niet meer worden ingelogd op een nieuw apparaat.";
   return {
-    subject: `Wijnproefnotities: account ${user.name} geblokkeerd na ${limit} foute pincodes`,
+    subject: `Wijnproefnotities: account ${user.name} geblokkeerd na ${info.limit} ${what}${where}`,
     text: [
-      `Het Wijnproefnotities-account van ${user.name} is geblokkeerd na ${limit} foute pincodes vandaag.`,
+      `Het Wijnproefnotities-account van ${user.name} is geblokkeerd na ${info.limit} ${what}${where} vandaag.`,
       "",
       `Tijdstip: ${when} (Nederlandse tijd)`,
       net,
       "",
       "Wat betekent dit?",
-      "- Met dit account kan vandaag niet meer worden ingelogd op een nieuw apparaat. Apparaten waarop al is ingelogd blijven werken.",
+      effect,
+      "- Apparaten waarop al is ingelogd blijven werken.",
       `- De blokkade vervalt ${unblockTime(now)}.`,
-      `- Was dit niet ${user.name} zelf? Wijzig dan de pincode (Profiel → Pincode wijzigen) zodra het weer kan, of kies "Uitloggen op alle apparaten".`,
-      `- Eerder vrijgeven kan in het Cloudflare-dashboard (D1 → wijnapp → Console): DELETE FROM daily_counters WHERE kind = 'login' AND user_id = '${user.id}';`,
+      info.what === "2fa"
+        ? `- Wie 2FA-codes probeert, kende het wachtwoord van ${user.name}. Was dit niet ${user.name} zelf? Laat ${user.name} dan meteen een nieuw wachtwoord kiezen via 'Wachtwoord vergeten?'.`
+        : `- Was dit niet ${user.name} zelf? Dan probeert iemand het wachtwoord te raden. Zonder de 2FA-code komt diegene niet binnen.`,
+      `- Eerder vrijgeven kan in het Cloudflare-dashboard (D1 → wijnapp → Console): DELETE FROM daily_counters WHERE kind IN ('pwlogin', 'pwnet', 'totp') AND (user_id = '${user.id}' OR substr(user_id, 1, ${user.id.length + 1}) = '${user.id}|');`,
       "",
       "Deze melding is automatisch verstuurd door Wijnproefnotities.",
     ].join("\n"),
@@ -50,18 +53,24 @@ export function blockedMail(user: { id: string; name: string }, now: number, net
 }
 
 /** Melding versturen. Fouten worden gelogd en nooit doorgegeven: inloggen mag hier nooit op vastlopen. */
-export async function notifyAccountBlocked(env: Env, user: { id: string; name: string }, limit: number, now = Date.now()): Promise<boolean> {
-  if (!env.RESEND_API_KEY || !env.ALERT_EMAIL) {
+export async function notifyAccountBlocked(env: Env, user: { id: string; name: string }, info: BlockInfo, now = Date.now()): Promise<boolean> {
+  const dev = env.MAIL_DEV_LOG === "1";
+  if (!dev && (!env.RESEND_API_KEY || !env.ALERT_EMAIL)) {
     console.warn("Blokkade-melding niet verstuurd: RESEND_API_KEY of ALERT_EMAIL ontbreekt");
     return false;
   }
   try {
+    // Per netwerk geteld als "<gebruiker>|<netwerk>" (zie loginPassword in accounts.ts).
     const rows = (
-      await env.DB.prepare("SELECT ip FROM login_attempts WHERE user_id = ? AND updated_at >= ? AND failed > 0 ORDER BY updated_at DESC")
-        .bind(user.id, startOfUtcDay(now))
-        .all<{ ip: string }>()
+      await env.DB.prepare("SELECT user_id FROM daily_counters WHERE kind = 'pwnet' AND day = ?1 AND substr(user_id, 1, length(?2)) = ?2 AND count > 0")
+        .bind(utcDay(now), `${user.id}|`)
+        .all<{ user_id: string }>()
     ).results;
-    const mail = blockedMail(user, now, rows.map((r) => r.ip), limit);
+    const mail = blockedMail(user, now, rows.map((r) => r.user_id.slice(user.id.length + 1)), info);
+    if (dev) {
+      console.log(`DEV-MAIL to=admin subject=${JSON.stringify(mail.subject)} text=${JSON.stringify(mail.text)}`);
+      return true;
+    }
     const res = await fetch(RESEND_URL, {
       method: "POST",
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },

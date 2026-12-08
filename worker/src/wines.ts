@@ -481,13 +481,17 @@ export async function entryUsage(env: Env, user: SessionUser) {
 
 // ---------- openbare deellink en verplaatsen ----------
 
-/** Openbare deellink aan of uit. Alleen voor wie de fles ziet; niet voor privé-flessen. */
+/**
+ * Openbare deellink aan of uit. Aanzetten alleen door wie de fles heeft toegevoegd (de notities van anderen bij de fles
+ * worden dan ook openbaar, tenzij die privé staan); uitzetten mag iedereen die de fles ziet. Niet voor privé-flessen.
+ */
 export async function setPublicShare(env: Env, user: SessionUser, wineId: string, on: boolean) {
-  const wine = await env.DB.prepare(`SELECT w.id, w.is_private FROM wines w WHERE w.id = ?2 AND ${WINE_VISIBLE}`)
+  const wine = await env.DB.prepare(`SELECT w.id, w.is_private, w.created_by FROM wines w WHERE w.id = ?2 AND ${WINE_VISIBLE}`)
     .bind(user.id, wineId)
-    .first<{ id: string; is_private: number }>();
+    .first<{ id: string; is_private: number; created_by: string }>();
   if (!wine) throw new HttpError(404, "Wijn niet gevonden");
   if (on && wine.is_private) throw new HttpError(400, "Een privé fles kan niet openbaar gedeeld worden.");
+  if (on && wine.created_by !== user.id) throw new HttpError(403, "Alleen degene die de fles heeft toegevoegd kan een openbare deellink aanzetten.");
   await env.DB.prepare("UPDATE wines SET public_share = ?, updated_at = ? WHERE id = ?").bind(on ? 1 : 0, Date.now(), wineId).run();
   return getWine(env, wineId, user.id);
 }

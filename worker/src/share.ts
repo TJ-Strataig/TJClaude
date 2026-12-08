@@ -2,7 +2,15 @@ import { getWine } from "./wines";
 import { TASTING } from "./tasting";
 import { CSP_SHARE, Env, escapeHtml } from "./util";
 
-const USERS: Record<string, string> = { angela: "Angela", dorien: "Dorien", tije: "Tije" };
+/** Voornamen bij de gebruikers-id's van deze fles (de interne id's komen niet op de openbare pagina). */
+async function firstNames(env: Env, ids: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return new Map();
+  const rows = (
+    await env.DB.prepare("SELECT id, name FROM users WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(unique)).all<{ id: string; name: string }>()
+  ).results;
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
 
 function stars(r: number | null | undefined): string {
   if (r == null) return "";
@@ -39,6 +47,8 @@ export async function sharePage(env: Env, url: URL, id: string): Promise<Respons
   const w = wine as Record<string, any>;
   const title = wineTitle(w);
   const notes = (w.notes as Record<string, any>[]) ?? [];
+  const names = await firstNames(env, [w.created_by, ...notes.flatMap((n) => [n.user_id, ...((n.co_tasters as string[]) ?? [])])]);
+  const nameOf = (id: string) => names.get(id) ?? "Onbekend";
   const rated = notes.filter((n) => n.rating != null);
   const avg = rated.length ? Math.round((rated.reduce((s, n) => s + n.rating, 0) / rated.length) * 10) / 10 : null;
   const origin = [...new Set([w.appellation, w.region, w.country].filter(Boolean))].join(", ");
@@ -71,10 +81,10 @@ export async function sharePage(env: Env, url: URL, id: string): Promise<Respons
     [acqLabel[w.acquisition] ?? (w.acquisition === "gekregen" ? "Herkomst" : ""), w.acquisition === "gekregen" ? "gekregen" : w.acquisition === "anders" ? "" : w.source],
     ["Prijs", w.price != null && w.acquisition !== "gekregen" ? `${euro(w.price)} per ${w.price_unit === "glas" ? "glas" : "fles"}` : ""],
     ["Datum", fmtDate(w.acquired_on)],
-    ["Toegevoegd door", `${USERS[w.created_by] ?? w.created_by}, ${fmtDate(w.created_at)}`],
+    ["Toegevoegd door", `${nameOf(w.created_by)}, ${fmtDate(w.created_at)}`],
   ].filter(([k]) => k) as [string, unknown][]);
 
-  const notesHtml = notes.map(noteHtml).join("");
+  const notesHtml = notes.map((n) => noteHtml(n, nameOf)).join("");
 
   const html = `<!doctype html>
 <html lang="nl">
@@ -129,7 +139,7 @@ ${appLink ? `<a class="btn" href="${escapeHtml(appLink)}">Open in de wijnapp</a>
 }
 
 /** Eén proefnotitie, per sectie van het proefformulier samengevat. */
-function noteHtml(n: Record<string, any>): string {
+function noteHtml(n: Record<string, any>, nameOf: (id: string) => string): string {
   const sections = TASTING.map((sec) => {
     const parts: string[] = [];
     for (const f of sec.fields) {
@@ -145,7 +155,7 @@ function noteHtml(n: Record<string, any>): string {
   }).join("");
   const extra = [["Past bij", n.food_pairing]].filter(([, v]) => v).map(([k, v]) => `<p><b>${k}:</b> ${escapeHtml(v)}</p>`).join("");
   const again = n.buy_again === 1 ? "<p>✓ Zou deze wijn nog eens kopen</p>" : n.buy_again === 0 ? "<p>✗ Zou deze wijn niet nog eens kopen</p>" : "";
-  const who = [n.user_id, ...((n.co_tasters as string[]) ?? [])].map((u) => USERS[u] ?? u);
+  const who = [n.user_id, ...((n.co_tasters as string[]) ?? [])].map(nameOf);
   const guests = (n.guests as string[]) ?? [];
   const whoText = (who.length > 1 ? `${who.slice(0, -1).join(", ")} & ${who[who.length - 1]}` : who[0]) + (guests.length ? ` + ${guests.join(", ")}` : "");
   return `<div class="note"><div class="who">${escapeHtml(whoText)}${n.rating != null ? ` <span class="stars">${stars(n.rating)}</span>` : ""}${n.tasted_on ? ` <span class="when">· geproefd ${escapeHtml(fmtDate(n.tasted_on))}</span>` : ""}</div>

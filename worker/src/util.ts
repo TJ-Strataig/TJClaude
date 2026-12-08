@@ -7,7 +7,7 @@ export interface Env {
   AI_EFFORT: string;
   ANTHROPIC_API_KEY?: string;
   SESSION_SECRET?: string;
-  INITIAL_PINS?: string;
+  CONTACT_EMAIL?: string; // contactadres in de privacyverklaring (optioneel)
   AI_DAILY_LIMIT?: string;
   CELLAR_USERS?: string;
   CELLAR_API_URL?: string;

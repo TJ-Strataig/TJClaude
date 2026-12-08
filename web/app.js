@@ -159,21 +159,11 @@ async function api(path, { method = "GET", body, form } = {}) {
   }
   let data = null;
   try { data = await res.json(); } catch { /* geen JSON */ }
-  if (res.status === 401 && !["/api/login", "/api/pin", "/api/account/password"].includes(path) && !path.startsWith("/api/auth/")) {
+  if (res.status === 401 && path !== "/api/account/password" && !path.startsWith("/api/auth/")) {
     logout();
     throw new Error(data?.error || "Log opnieuw in");
   }
-  if (res.status === 403 && data?.code === "pin_change_required" && state.user) {
-    state.user.must_change_pin = true;
-    store.set("wijn_user", JSON.stringify(state.user));
-    route();
-  }
-  if (res.status === 403 && data?.code === "upgrade_required" && state.user) {
-    state.user.account = { ...(state.user.account || {}), needs_upgrade: true };
-    state.user.mail_ready = true;
-    route();
-  }
-  if (!res.ok) throw new Error(data?.error || `Fout ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data?.error || `Fout ${res.status}`), { code: data?.code, status: res.status });
   return data;
 }
 
@@ -183,7 +173,7 @@ function setSession(token, user) {
   store.set("wijn_token", token);
   store.set("wijn_user", JSON.stringify(state.user));
 }
-function logout() {
+function logout({ quiet = false } = {}) {
   state.token = null;
   state.user = null;
   state.wines = null;
@@ -193,6 +183,7 @@ function logout() {
   state.meLoaded = false;
   store.set("wijn_token", null);
   store.set("wijn_user", null);
+  if (quiet) { history.replaceState(null, "", "#/"); return; } // zonder opnieuw te routeren (de aanroeper toont zelf een scherm)
   if (location.hash && location.hash !== "#/") location.hash = "#/";
   else route();
 }
@@ -352,10 +343,10 @@ function route() {
   // Links uit e-mails werken ook zonder ingelogd te zijn.
   if (p0[0] === "bevestig" && p0[1]) return renderVerifyEmail(p0[1]);
   if (p0[0] === "herstel" && p0[1]) return renderResetPassword(p0[1]);
+  if (p0[0] === "privacy") return renderPrivacy();
   if (!state.token) {
     if (p0[0] === "registreren") return renderRegister();
     if (p0[0] === "vergeten") return renderForgot();
-    if (p0[0] === "pincode") return renderPinLogin();
     return renderLogin();
   }
   if (!state.meLoaded) {
@@ -363,8 +354,6 @@ function route() {
     loadMe().then(() => route()).catch(() => {});
     return;
   }
-  if (state.user.must_change_pin) return renderForcePin();
-  if (state.user.account?.needs_upgrade && state.user.mail_ready) return renderUpgrade();
   const hash = location.hash.replace(/^#\/?/, "");
   const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "nieuw") return renderAdd();
@@ -385,73 +374,6 @@ window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);
   route();
 });
-
-// ---------- login ----------
-async function renderPinLogin() {
-  let users = [];
-  try { users = await api("/api/users"); } catch { /* geen verbinding */ }
-  if (!users.length) { location.hash = "#/"; renderLogin(); return; }
-  let selected = store.get("wijn_last_user");
-  if (!users.some((u) => u.id === selected)) selected = null;
-  let pin = "";
-  let busy = false;
-  render(`<div class="login">
-    <img class="logo" src="icons/icon-192.png" alt="">
-    <div><h1>Wijnproefnotities</h1><p class="muted" style="margin:6px 0 0">Wie ben je?</p></div>
-    <div class="user-pick">${users.map((u) => `<button type="button" data-u="${esc(u.id)}" aria-pressed="${u.id === selected}">${avatar(u.id, "lg")}${esc(u.name)}</button>`).join("")}</div>
-    <div id="pinarea" class="${selected ? "" : "hidden"}" style="display:grid;gap:18px">
-      <p class="muted" style="margin:0">Voer je pincode in</p>
-      <div class="pin-dots" id="dots">${"<span></span>".repeat(4)}</div>
-      <p id="loginerr" class="small" style="color:var(--danger);margin:0;min-height:1.2em"></p>
-      <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => `<button type="button" data-d="${d}">${d}</button>`).join("")}
-        <span></span><button type="button" data-d="0">0</button><button type="button" class="ghost" data-del aria-label="Wis">⌫</button></div>
-    </div>
-    <a class="small" href="#/">Inloggen met e-mail en wachtwoord</a>
-  </div>`);
-  const dots = () => $$("#dots span").forEach((s, i) => s.classList.toggle("on", i < pin.length));
-  const submit = async () => {
-    busy = true;
-    try {
-      const res = await api("/api/login", { method: "POST", body: { user: selected, pin } });
-      store.set("wijn_last_user", selected);
-      state.loginPin = res.user.must_change_pin ? pin : null;
-      setSession(res.token, res.user);
-      route();
-    } catch (e) {
-      $("#loginerr").textContent = e.message;
-      $("#dots").classList.add("shake");
-      setTimeout(() => $("#dots")?.classList.remove("shake"), 400);
-      pin = "";
-      dots();
-    } finally {
-      busy = false;
-    }
-  };
-  const press = (d) => {
-    if (busy || !selected) return;
-    if (d === "del") pin = pin.slice(0, -1);
-    else if (pin.length < 4) pin += d;
-    $("#loginerr").textContent = "";
-    dots();
-    if (pin.length === 4) submit();
-  };
-  $$(".user-pick button").forEach((b) =>
-    b.addEventListener("click", () => {
-      selected = b.dataset.u;
-      pin = "";
-      dots();
-      $$(".user-pick button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-      $("#pinarea").classList.remove("hidden");
-    }),
-  );
-  $$(".keypad [data-d]").forEach((b) => b.addEventListener("click", () => press(b.dataset.d)));
-  $(".keypad [data-del]").addEventListener("click", () => press("del"));
-  document.onkeydown = (e) => {
-    if (state.token) return;
-    if (/^\d$/.test(e.key)) press(e.key);
-    else if (e.key === "Backspace") press("del");
-  };
-}
 
 // ---------- overzicht ----------
 function saveFilters() {
@@ -1262,8 +1184,10 @@ function drawDetail(w) {
   const shareBlock = privateWine
     ? '<div class="notice">🔒 <b>Privé fles</b>: alleen jij ziet deze fles en je notitie. Delen is uitgeschakeld. Zet je notitie op gedeeld om de fles met de anderen in de groep te delen.</div>'
     : !shareable
-      ? `<div class="notice"><b>Delen buiten de app?</b> Deze fles heeft nog geen openbare link.${space?.kind === "personal" ? " Zonder link ziet alleen jij deze fles." : ""}
+      ? isOwner
+        ? `<div class="notice"><b>Delen buiten de app?</b> Deze fles heeft nog geen openbare link.${space?.kind === "personal" ? " Zonder link ziet alleen jij deze fles." : " Met een link ziet iedereen die hem krijgt de fles en de gedeelde notities van de proevers (privé-notities niet)."}
           <button class="btn block" style="margin-top:10px" id="shareon">${icons.share} Openbare deellink aanzetten</button></div>`
+        : `<div class="notice small">Deze fles heeft geen openbare deellink. Alleen ${esc(userName(w.created_by))}, die de fles heeft toegevoegd, kan die aanzetten.</div>`
       : `${shareButtons(w)}${mine?.is_private === 1 ? '<p class="small muted" style="margin:8px 0 0">🔒 Je eigen notitie is privé en staat niet op de deelpagina.</p>' : ""}
           <button class="linkbtn small" id="shareoff" style="margin-top:6px">Openbare deellink uitzetten</button>`;
   render(shell({
@@ -2017,7 +1941,6 @@ async function renderProfile() {
   const failedToday = state.user.failed_logins_today || 0;
   const acc = state.user.account || {};
   const usage = state.user.usage;
-  const pinUser = state.user.legacy && !acc.has_password;
   const statsFor = (id) => {
     const notes = wines.flatMap((w) => w.notes.filter((n) => isMember(n, id)));
     const rated = notes.filter((n) => n.rating != null);
@@ -2030,7 +1953,7 @@ async function renderProfile() {
   render(shell({
     title: "Profiel", active: "profile",
     body: `<div class="card" style="display:flex;align-items:center;gap:14px">${avatar(me.id, "lg")}<div><h2>${esc(me.name)}</h2><div class="muted small">Ingelogd op dit apparaat</div></div></div>
-    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. Was jij dat niet? Kies hieronder een nieuwe ${pinUser ? "pincode" : "wachtwoord"}.</div>` : ""}
+    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. Zonder je 2FA-code komt niemand binnen, maar was jij dat niet? Kies dan voor de zekerheid hieronder een nieuw wachtwoord.</div>` : ""}
     ${state.user.invites?.length ? `<a class="notice" style="display:block;margin-top:12px;text-decoration:none;color:inherit" href="#/groepen">📩 Je hebt ${state.user.invites.length === 1 ? "een uitnodiging" : `${state.user.invites.length} uitnodigingen`} voor een groep. Bekijken →</a>` : ""}
     <div class="stack" style="margin-top:12px">
       <a class="btn block" href="#/groepen">👥 Groepen${mySpaceList().filter((s2) => s2.kind === "group").length ? ` (${mySpaceList().filter((s2) => s2.kind === "group").length})` : ""}</a>
@@ -2040,12 +1963,7 @@ async function renderProfile() {
     <div class="section-title">Statistieken</div>
     <div class="card"><dl class="facts">${knownPeople().map((u) => { const s = statsFor(u.id); return `<dt>${avatar(u.id)} ${esc(u.name)}</dt><dd>${s.added} toegevoegd · ${s.notes} notities${s.avg != null ? ` · gem. ${fmtRating(s.avg)} ★` : ""}</dd>`; }).join("")}</dl></div>
     <div id="cellarsection"></div>
-    ${pinUser ? `<div class="section-title">Pincode wijzigen</div>
-    <form class="card stack" id="pinform">${pinFormFields(true)}
-      <button class="btn primary" type="submit">Pincode wijzigen</button>
-      <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.</p>
-      ${state.user.mail_ready ? "" : '<p class="small muted" style="margin:0">Binnenkort stap je over op inloggen met e-mail, wachtwoord en 2FA.</p>'}
-    </form>` : `<div class="section-title">Account</div>
+    <div class="section-title">Account</div>
     <div class="card small">${esc(acc.email || "")}<br>Tweestapsverificatie: ${MFA_NL[acc.mfa_method] || "uit"}${acc.mfa_method === "totp" ? ` · herstelcodes over: ${acc.recovery_codes_left ?? 0}` : ""}
       ${acc.mfa_method === "email" ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="totp">Overstappen op authenticator-app</button></div>' : ""}
       ${acc.mfa_method === "totp" && acc.email_mfa_allowed ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="email">Overstappen op code per e-mail</button></div>' : ""}
@@ -2061,17 +1979,38 @@ async function renderProfile() {
       ${field("Herhaal nieuw wachtwoord", '<input type="password" name="again" autocomplete="new-password" required>')}
       <button class="btn primary" type="submit">Wachtwoord wijzigen</button>
       <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.</p>
-    </form>`}
+    </form>
     <div class="section-title">Gegevens</div>
     <div class="stack">
       <button class="btn block" id="csv">Exporteer alles naar CSV (Excel)</button>
       <button class="btn danger block" id="logout">Uitloggen</button>
       <button class="btn danger block" id="logoutall">Uitloggen op alle apparaten</button>
       <p class="small muted" style="margin:0">Gebruik dit als je een telefoon kwijt bent: alle apparaten waarop je bent ingelogd, ook dit apparaat, worden uitgelogd.</p>
+      <a class="btn block" href="#/privacy">Privacy: wat we met je gegevens doen</a>
     </div>
+    ${state.user.role === "admin" ? "" : `<div class="section-title">Account verwijderen</div>
+    <div class="card stack">
+      <p class="small" style="margin:0">Je account en je gegevens worden definitief verwijderd: je privé-omgeving met alle flessen, notities en foto's, en je notities in groepen. Flessen die je in een groep toevoegde en waar anderen ook een notitie bij hebben, blijven voor hen bestaan. Groepen die je maakte gaan over naar een ander lid. Exporteer eerst naar CSV als je iets wilt bewaren.</p>
+      <button class="btn danger block" id="delopen">Account verwijderen…</button>
+      <form class="stack hidden" id="delform">
+        ${field("Bevestig met je wachtwoord", '<input type="password" name="password" autocomplete="current-password" required>')}
+        <button class="btn danger block" type="submit">Mijn account definitief verwijderen</button>
+      </form>
+    </div>`}
     <p class="small muted" style="margin-top:20px">Tip: zet de app op je beginscherm. iPhone: Safari → Deel-knop → “Zet op beginscherm”. Android: Chrome-menu → “Toevoegen aan startscherm”.</p>`,
   }));
-  if ($("#pinform")) bindPinForm($("#pinform"), () => toast("Pincode gewijzigd"));
+  $("#delopen")?.addEventListener("click", () => { $("#delform").classList.remove("hidden"); $("#delopen").classList.add("hidden"); $("#delform input").focus(); });
+  $("#delform")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!confirm("Weet je het zeker? Dit kan niet ongedaan worden gemaakt.")) return;
+    const btn = e.target.querySelector("button[type=submit]");
+    busyButton(btn, true);
+    try {
+      await api("/api/account/delete", { method: "POST", body: { password: String(new FormData(e.target).get("password")) } });
+      logout({ quiet: true });
+      messageScreen("Account verwijderd", "Je account en je gegevens zijn verwijderd. Je krijgt hierover nog een bevestiging per mail.");
+    } catch (err) { toast(err.message); busyButton(btn, false); }
+  });
   $$("[data-mfaswitch]").forEach((b) => b.addEventListener("click", () => {
     const f = $("#mfaswitch");
     f.dataset.target = b.dataset.mfaswitch;
@@ -2128,62 +2067,6 @@ async function renderProfile() {
       logout();
     } catch (err) { toast(err.message); }
   });
-}
-
-// ---------- pincode ----------
-/** Zelfde regels als de server: geen 1111, 1234, 4321 of 1212. */
-function weakPin(pin) {
-  return /^(\d)\1{3}$/.test(pin) || "0123456789".includes(pin) || "9876543210".includes(pin) || pin.slice(0, 2) === pin.slice(2);
-}
-function pinFormFields(withCurrent) {
-  const input = (name, auto) => `<input type="password" name="${name}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="${auto}" required class="pininput">`;
-  return `${withCurrent ? field("Huidige pincode", input("current", "current-password")) : ""}
-    ${field("Nieuwe pincode", input("next", "new-password"), "4 cijfers. Niet toegestaan: 4× hetzelfde cijfer, een reeks (1234, 4321) of een herhaald paar (1212).")}
-    ${field("Herhaal nieuwe pincode", input("again", "new-password"))}`;
-}
-function bindPinForm(form, onDone, currentPin = null) {
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const data = Object.fromEntries(new FormData(form));
-    const current = currentPin ?? data.current;
-    const { next, again } = data;
-    if (!/^\d{4}$/.test(next)) return toast("De nieuwe pincode moet uit 4 cijfers bestaan");
-    if (weakPin(next)) return toast("Deze pincode is te makkelijk te raden. Kies een andere.");
-    if (next !== again) return toast("De nieuwe pincodes zijn niet gelijk");
-    if (next === current) return toast("Kies een andere pincode dan je huidige");
-    const btn = form.querySelector('button[type="submit"]');
-    btn.disabled = true;
-    try {
-      const res = await api("/api/pin", { method: "POST", body: { current, next } });
-      state.user.must_change_pin = false;
-      setSession(res.token, state.user);
-      form.reset();
-      onDone();
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-}
-
-function renderForcePin() {
-  const known = state.loginPin;
-  render(shell({
-    title: "Kies je eigen pincode", nav: false,
-    body: `<div class="notice" style="margin-bottom:14px">Je bent ingelogd met je <b>startpincode</b>. Kies voor je veiligheid nu een eigen pincode die alleen jij kent.</div>
-    <form class="card stack" id="forcepin">${pinFormFields(!known)}
-      <button class="btn primary block" type="submit">Pincode opslaan</button>
-    </form>
-    <button class="linkbtn" id="forcelogout" style="margin-top:16px">Uitloggen</button>`,
-  }));
-  bindPinForm($("#forcepin"), () => {
-    state.loginPin = null;
-    toast("Pincode opgeslagen");
-    location.hash = "#/";
-    route();
-  }, known);
-  $("#forcelogout").addEventListener("click", () => { state.loginPin = null; logout(); });
 }
 
 // ---------- accounts: inloggen, registreren, 2FA, overstappen ----------
@@ -2245,8 +2128,7 @@ function renderLogin() {
     </form>
     <p class="small" style="margin:14px 0 0;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
       <a href="#/vergeten">Wachtwoord vergeten?</a><a href="#/registreren">Account aanmaken</a></p>
-    <p class="small muted hidden" id="pinlink" style="margin:14px 0 0">Angela, Dorien of Tije en nog niet overgestapt? <a href="#/pincode">Inloggen met pincode</a></p>`));
-  api("/api/users").then((list) => { if (list?.length) $("#pinlink")?.classList.remove("hidden"); }).catch(() => {});
+    <p class="small muted" style="margin:14px 0 0"><a href="#/privacy">Privacy: wat we met je gegevens doen</a></p>`));
   const form = $("#loginform");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2308,7 +2190,10 @@ function renderTotpPrompt(challenge, method = "totp") {
       try {
         const res = await api("/api/auth/2fa", { method: "POST", body: { challenge, code: new FormData(form).get("code") } });
         setSession(res.token, res.user);
-        location.hash = "#/";
+        // Terug naar waar je was (bijv. Beheer na opnieuw inloggen), anders het overzicht.
+        const next = store.get("wijn_after_login");
+        store.set("wijn_after_login", null);
+        location.hash = next === "#/beheer" ? next : "#/";
         route();
       } catch (err) {
         if (/goedkeuring/.test(err.message)) return messageScreen("Bijna klaar", err.message);
@@ -2403,7 +2288,7 @@ async function renderRegister() {
       ${field("E-mailadres", '<input type="email" name="email" autocomplete="email" required>')}
       ${field("Wachtwoord", '<input type="password" name="password" minlength="12" autocomplete="new-password" required>', "Minimaal 12 tekens; een zin van een paar woorden is sterk én makkelijk te onthouden. Gebruik een wachtwoord dat je nergens anders gebruikt.")}
       ${field("Herhaal wachtwoord", '<input type="password" name="again" autocomplete="new-password" required>')}
-      <p class="small muted" style="margin:0">We bewaren je voor- en achternaam, e-mailadres en je proefnotities, en gebruiken je e-mailadres alleen voor deze app. Wil je je account laten verwijderen? Vraag het de beheerder.</p>
+      <p class="small muted" style="margin:0">We bewaren je voor- en achternaam, e-mailadres en je proefnotities, en gebruiken je e-mailadres alleen voor deze app. Je kunt je account altijd zelf verwijderen (Profiel). Lees de <a href="#/privacy">privacyverklaring</a>.</p>
       ${authError()}
       <button class="btn primary block" type="submit">Account aanmaken</button>
     </form>
@@ -2478,78 +2363,6 @@ function renderResetPassword(token) {
   });
 }
 
-/** Angela, Dorien, Tije: verplicht overstappen van pincode naar e-mail + wachtwoord + 2FA. */
-function renderUpgrade(forceForm = false) {
-  const a = state.user.account || {};
-  const header = `<div class="notice" style="margin-bottom:14px">De app is uitgebreid met eigen accounts voor nieuwe gebruikers. Daarom stap je over van je pincode op inloggen met <b>e-mail, wachtwoord en een extra code (2FA): per e-mail of uit een app</b>. Dit doe je één keer; daarna werkt je pincode niet meer.</div>`;
-  const logoutLink = '<button class="linkbtn small" id="uplogout" style="margin-top:16px">Uitloggen</button>';
-  if (forceForm || !a.has_password || !a.email) {
-    render(shell({ title: "Overstappen (1/3)", nav: false, body: `${header}
-      <form id="upform" class="card stack" autocomplete="on">
-        ${field("E-mailadres", `<input type="email" name="email" value="${esc(a.email || "")}" autocomplete="username" required>`)}
-        ${field("Nieuw wachtwoord", '<input type="password" name="password" minlength="12" autocomplete="new-password" required>', "Minimaal 12 tekens; een zin van een paar woorden werkt goed. Gebruik een wachtwoord dat je nergens anders gebruikt.")}
-        ${field("Herhaal wachtwoord", '<input type="password" name="again" autocomplete="new-password" required>')}
-        ${authError()}
-        <button class="btn primary block" type="submit">Opslaan en bevestigingsmail sturen</button>
-      </form>${logoutLink}` }));
-    const form = $("#upform");
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const d = Object.fromEntries(new FormData(form));
-      if (d.password !== d.again) return showAuthError("De wachtwoorden zijn niet gelijk.");
-      const btn = form.querySelector("button[type=submit]");
-      busyButton(btn, true);
-      try {
-        state.user.account = await api("/api/account/upgrade", { method: "POST", body: { email: d.email, password: d.password } });
-        renderUpgrade();
-      } catch (err) { showAuthError(err.message); busyButton(btn, false); }
-    });
-  } else if (!a.email_verified) {
-    render(shell({ title: "Overstappen (2/3)", nav: false, body: `${header}
-      <div class="card stack">
-        <p style="margin:0">We hebben een mail gestuurd naar <b>${esc(a.email)}</b>. Open de link in die mail (24 uur geldig) en kom daarna hier terug.</p>
-        <button class="btn primary block" id="upcheck">Ik heb de link geopend</button>
-        <button class="btn block" id="upresend">Stuur de mail opnieuw</button>
-        <button class="linkbtn small" id="upother">Ander e-mailadres gebruiken</button>
-      </div>${logoutLink}` }));
-    $("#upcheck").addEventListener("click", async () => {
-      await loadMe().catch(() => {});
-      if (state.user.account?.email_verified) renderUpgrade(); else toast("Je e-mailadres is nog niet bevestigd.");
-    });
-    $("#upresend").addEventListener("click", async () => {
-      try { toast((await api("/api/auth/resend", { method: "POST", body: { email: a.email } })).message); } catch (err) { toast(err.message); }
-    });
-    $("#upother").addEventListener("click", () => renderUpgrade(true));
-  } else {
-    const app = () => renderTotpSetup({
-      inShell: true,
-      intro: "Laatste stap (3/3): stel de authenticator-app in. Daarna log je in met je e-mailadres, wachtwoord en een code uit de app.",
-      setup: () => api("/api/account/2fa/setup", { method: "POST", body: {} }),
-      enable: (code) => api("/api/account/2fa/enable", { method: "POST", body: { code } }),
-      onDone: (r) => showRecoveryCodes(r.recovery_codes, "Je bent overgestapt. Je pincode werkt niet meer; je bent op je andere apparaten uitgelogd.", () => {
-        setSession(r.token, state.user);
-        location.hash = "#/";
-        route();
-      }),
-    });
-    if (!a.email_mfa_allowed) { app(); return; }
-    renderMfaChoice({
-      inShell: true,
-      intro: "Laatste stap (3/3): kies hoe je bij het inloggen op een nieuw apparaat bevestigt dat jij het bent.",
-      onApp: app,
-      onEmail: async () => {
-        const r = await api("/api/account/2fa/email", { method: "POST", body: {} });
-        setSession(r.token, state.user);
-        toast("Je bent overgestapt. Je pincode werkt niet meer.");
-        location.hash = "#/";
-        route();
-      },
-    });
-    return;
-  }
-  $("#uplogout")?.addEventListener("click", () => logout());
-}
-
 // ---------- groepen ----------
 function applySpaces(res) {
   Object.assign(state.user, { spaces: res.spaces, invites: res.invites, people: res.people });
@@ -2593,10 +2406,18 @@ async function renderGroups() {
   };
   $$("[data-accept]").forEach((b) => b.addEventListener("click", () => act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.accept)}/accept`, { method: "POST", body: {} }), "Je bent lid van de groep")));
   $$("[data-decline]").forEach((b) => b.addEventListener("click", () => act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.decline)}/decline`, { method: "POST", body: {} }))));
-  $$("[data-leave]").forEach((b) => b.addEventListener("click", () => { if (confirm("Deze groep verlaten? Je ziet de flessen en notities van de groep dan niet meer.")) act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.leave)}/leave`, { method: "POST", body: {} })); }));
+  $$("[data-leave]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Deze groep verlaten?\n\nJe eigen flessen waar alleen jij een notitie bij hebt, gaan mee naar je privé-omgeving. Flessen waar anderen ook bij hebben geproefd, en je notities bij flessen van anderen, blijven in de groep; verwijder die eerst als je dat niet wilt.\n\nDaarna zie je de flessen en notities van de groep niet meer.")) return;
+    try {
+      const res = await api(`/api/spaces/${encodeURIComponent(b.dataset.leave)}/leave`, { method: "POST", body: {} });
+      applySpaces(res);
+      toast(res.moved ? `Groep verlaten. ${res.moved === 1 ? "1 fles ging" : `${res.moved} flessen gingen`} mee naar je privé-omgeving.` : "Groep verlaten.");
+      if (current()) renderGroups();
+    } catch (err) { toast(err.message); }
+  }));
   $$("[data-remove]").forEach((b) => b.addEventListener("click", () => {
     const [sid, uid] = b.dataset.remove.split("|");
-    if (confirm(`${userName(uid) === "Onbekend" ? "Dit lid" : userName(uid)} uit de groep verwijderen?`)) act(() => api(`/api/spaces/${encodeURIComponent(sid)}/members/${encodeURIComponent(uid)}`, { method: "DELETE" }));
+    if (confirm(`${userName(uid) === "Onbekend" ? "Dit lid" : userName(uid)} uit de groep verwijderen? Flessen van dit lid waar alleen dit lid een notitie bij heeft, gaan mee naar diens privé-omgeving.`)) act(() => api(`/api/spaces/${encodeURIComponent(sid)}/members/${encodeURIComponent(uid)}`, { method: "DELETE" }));
   }));
   $$("[data-rename]").forEach((b) => b.addEventListener("click", () => {
     const name = prompt("Nieuwe naam van de groep", spaceById(b.dataset.rename)?.name || "");
@@ -2627,7 +2448,11 @@ async function renderAdmin() {
   render(shell({ title: "Beheer", back: "#/profiel", active: "profile", body: '<div class="loading"><div class="spinner dark"></div></div>' }));
   const current = routeGuard();
   let users;
-  try { users = await api("/api/admin/users"); } catch (e) { return toast(e.message); }
+  try { users = await api("/api/admin/users"); } catch (e) {
+    if (!current()) return; // inmiddels een ander scherm: niets tonen
+    if (e.code === "reauth_required") return renderAdminReauth(e.message);
+    return toast(e.message);
+  }
   if (!current()) return;
   const card = (u) => {
     const btns = [];
@@ -2636,6 +2461,7 @@ async function renderAdmin() {
     else if (u.status === "active" && u.id !== state.user.id) btns.push(["disable", "Blokkeren", "danger"]);
     else if (u.status === "disabled") btns.push(["enable", "Deblokkeren", ""]);
     if (u.mfa_method && u.status !== "pending_approval") btns.push(["reset_2fa", "2FA opnieuw laten instellen", ""]);
+    if ((u.status === "active" || u.status === "disabled") && u.role !== "admin") btns.push(["delete", "Account verwijderen", "danger"]);
     return `<div class="card">
       <div style="display:flex;gap:10px;align-items:center">${avatarNamed(u.id, u.name)}<div style="flex:1;min-width:0"><b>${esc([u.name, u.last_name].filter(Boolean).join(" "))}</b>${u.legacy ? ' <span class="lock-badge">oorspronkelijk</span>' : ""}${u.role === "admin" ? ' <span class="lock-badge">beheerder</span>' : ""}
         <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA: ${MFA_NL[u.mfa_method] || "uit"}</div>
@@ -2677,7 +2503,8 @@ async function renderAdmin() {
     reject: (n) => `De aanmelding van ${n} verwijderen?`,
     disable: (n) => `${n} blokkeren? ${n} wordt overal uitgelogd en kan niet meer inloggen.`,
     enable: (n) => `${n} deblokkeren?`,
-    reset_2fa: (n) => `2FA van ${n} uitzetten? ${n} stelt bij de volgende keer inloggen 2FA opnieuw in. Doe dit alleen als je zeker weet dat het verzoek van ${n} zelf komt.`,
+    reset_2fa: (n) => `2FA van ${n} uitzetten? ${n} stelt bij de volgende keer inloggen 2FA opnieuw in; daarvoor is dan alleen het wachtwoord nodig. Doe dit alleen als je (bijvoorbeeld telefonisch) zeker weet dat het verzoek van ${n} zelf komt.`,
+    delete: (n) => `Het account van ${n} definitief verwijderen, met de privé-omgeving en alle notities van ${n}? Dit kan niet ongedaan worden gemaakt.`,
   };
   $$("[data-limits]").forEach((b) => b.addEventListener("click", () => $(`[data-limform="${CSS.escape(b.dataset.limits)}"]`).classList.toggle("hidden")));
   $$("[data-limform]").forEach((f) => {
@@ -2703,8 +2530,61 @@ async function renderAdmin() {
       await api(`/api/admin/users/${encodeURIComponent(b.dataset.id)}/${b.dataset.act}`, { method: "POST", body: {} });
       toast("Gedaan");
       if (current()) renderAdmin();
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      if (err.code === "reauth_required" && current()) renderAdminReauth(err.message); else toast(err.message);
+    }
   }));
+}
+
+// ---------- privacyverklaring (ook zonder in te loggen) ----------
+async function renderPrivacy() {
+  const current = routeGuard();
+  let contact = null;
+  try { contact = (await api("/api/auth/config")).contact_email; } catch { /* zonder verbinding: tekst zonder adres */ }
+  if (!current()) return;
+  const sec = (title, html) => `<h3 style="margin:18px 0 6px">${title}</h3>${html}`;
+  const body = `
+    <p class="muted small" style="margin-top:0">Laatst bijgewerkt: 8 december 2026</p>
+    <p>Wijnproefnotities is een kleinschalige, niet-commerciële app voor het bijhouden van wijnproefnotities, beheerd door Tije (de beheerder). Hier lees je welke gegevens de app gebruikt en waarom.</p>
+    ${sec("Welke gegevens", `<ul>
+      <li><b>Je account</b>: voornaam, achternaam, e-mailadres, je wachtwoord (alleen als onomkeerbare hash) en je tweestapsverificatie (het geheim van de authenticator-app versleuteld; codes per e-mail en herstelcodes alleen als hash).</li>
+      <li><b>Wat je zelf invult</b>: flessen, proefnotities, foto's van etiketten, mede-proevers en namen van gasten, en eventueel waar je een wijn kocht en voor welke prijs.</li>
+      <li><b>Beveiliging</b>: per dag het aantal (foute) inlogpogingen, mails en uitnodigingen, deels per netwerk (je IP-adres; bij IPv6 ingekort). Deze tellers worden na 30 dagen gewist.</li>
+    </ul><p>De app houdt geen bezoekersstatistieken bij en gebruikt geen advertenties of volgcookies. Op je apparaat bewaart de app alleen je inlogsessie en je instellingen.</p>`)}
+    ${sec("Wie wat ziet", `<ul>
+      <li>Je <b>privé-omgeving</b> zie alleen jij.</li>
+      <li>In een <b>groep</b> zien alle leden de flessen en notities van de groep; notities die je privé zet niet.</li>
+      <li>Een <b>openbare deellink</b> (alleen aan te zetten door wie de fles toevoegde) is zichtbaar voor iedereen die de link heeft: de fles en de gedeelde notities, met voornamen; privé-notities nooit.</li>
+      <li>Anderen zien alleen je <b>voornaam</b>. De beheerder ziet ook je achternaam, e-mailadres, de status van je account en hoeveel notities je maakt, maar niet de inhoud van je privé-omgeving.</li>
+    </ul>`)}
+    ${sec("Waarom", "<p>Om de app te leveren waar je om vraagt (AVG artikel 6 lid 1 onder b) en om je account en de app te beveiligen tegen misbruik (gerechtvaardigd belang, artikel 6 lid 1 onder f). Je gegevens worden niet verkocht of voor iets anders gebruikt.</p>")}
+    ${sec("Diensten die de app gebruikt", `<ul>
+      <li><b>Cloudflare</b>: hosting, database en opslag van foto's.</li>
+      <li><b>Resend</b>: het versturen van e-mail (bevestigingslinks, inlogcodes, meldingen).</li>
+      <li><b>Anthropic (Claude)</b>: alleen als je een etiket laat herkennen, gaan die foto's naar Anthropic voor de herkenning.</li>
+      <li><b>Have I Been Pwned</b>: bij het kiezen van een wachtwoord gaan alleen de eerste 5 tekens van een hash ervan de deur uit, om te controleren of het wachtwoord in een bekend datalek staat; niet je wachtwoord en niet je e-mailadres.</li>
+    </ul><p>Cloudflare, Resend en Anthropic zijn gevestigd in de Verenigde Staten; gegevens kunnen dus ook buiten de EU worden verwerkt. Foutmeldingen kunnen korte tijd in de logboeken van Cloudflare staan.</p>`)}
+    ${sec("Hoe lang", "<p>Zolang je account bestaat. Verwijder je je account, dan worden je gegevens direct uit de database en de foto-opslag gewist; zie hieronder wat er met gedeelde flessen gebeurt. Bevestigingslinks en inlogcodes vervallen na uiterlijk 24 uur.</p>")}
+    ${sec("Jouw rechten", `<ul>
+      <li><b>Inzien en meenemen</b>: Profiel → Exporteer alles naar CSV, of vraag het de beheerder.</li>
+      <li><b>Corrigeren</b>: je flessen en notities pas je zelf aan; voor je naam of e-mailadres vraag je de beheerder.</li>
+      <li><b>Verwijderen</b>: Profiel → Account verwijderen. Je privé-omgeving en al je notities worden gewist. Flessen die je in een groep toevoegde en waar anderen ook een notitie bij hebben, blijven voor hen bestaan (zonder jouw notities); groepen die je maakte gaan over naar een ander lid.</li>
+      <li><b>Klacht</b>: niet tevreden? Je kunt een klacht indienen bij de Autoriteit Persoonsgegevens.</li>
+    </ul>`)}
+    ${sec("Contact", `<p>${contact ? `Vragen of verzoeken over je gegevens: <a href="mailto:${esc(contact)}">${esc(contact)}</a>.` : "Vragen of verzoeken over je gegevens: neem contact op met de beheerder."}</p>`)}`;
+  if (state.token) render(shell({ title: "Privacy", back: "#/profiel", active: "profile", body: `<div class="card privacy">${body}</div>` }));
+  else render(authShell(`<h2>Privacy</h2><div class="privacy" style="text-align:left">${body}</div><a class="btn block" href="#/">Terug</a>`));
+}
+
+/** Beheer vraagt een inlog van de afgelopen 24 uur: opnieuw inloggen en daarna terug naar Beheer. */
+function renderAdminReauth(message) {
+  render(shell({
+    title: "Beheer", back: "#/profiel", active: "profile",
+    body: `<div class="notice">${esc(message)}</div>
+      <button class="btn primary block" style="margin-top:14px" id="reauth">Opnieuw inloggen</button>
+      <p class="small muted">Zo kan iemand die je telefoon in handen krijgt terwijl je ingelogd bent, niet aan het beheer komen.</p>`,
+  }));
+  $("#reauth").addEventListener("click", () => { store.set("wijn_after_login", "#/beheer"); logout(); });
 }
 
 /** Chips boven het overzicht: alles, privé, of één groep. */
