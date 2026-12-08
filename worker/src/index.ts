@@ -6,7 +6,7 @@ import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
 import { createWine, deleteNote, deleteWine, entryUsage, getWine, listWines, moveWine, replacePhoto, setPublicShare, updateWine, upsertNote } from "./wines";
 import {
-  accountState, adminAction, adminListUsers, changePassword, enableTotpForSession, enableTotpWithChallenge, forgotPassword, loginPassword,
+  accountState, adminAction, adminListUsers, adminSetLimits, changePassword, enableEmailForSession, enableEmailWithChallenge, enableTotpForSession, enableTotpWithChallenge, resendLoginCode, forgotPassword, loginPassword,
   register, resendVerification, resetPassword, setupTotpForSession, setupTotpWithChallenge, startUpgrade, verifyEmail, verifySecondFactor,
 } from "./accounts";
 import { mailReady } from "./mail";
@@ -71,6 +71,8 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
       case "/api/auth/2fa": return json(await verifySecondFactor(env, body, onBlocked));
       case "/api/auth/2fa/setup": return json(await setupTotpWithChallenge(env, body));
       case "/api/auth/2fa/enable": return json(await enableTotpWithChallenge(env, body));
+      case "/api/auth/2fa/email": return json(await enableEmailWithChallenge(env, body));
+      case "/api/auth/2fa/resend": return json(await resendLoginCode(env, body));
       case "/api/auth/forgot": return json(await forgotPassword(env, body, ip));
       case "/api/auth/reset": return json(await resetPassword(env, body));
     }
@@ -108,6 +110,7 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
       case "/api/account/upgrade": return json(await startUpgrade(env, user.id, body));
       case "/api/account/2fa/setup": return json(await setupTotpForSession(env, user.id));
       case "/api/account/2fa/enable": return json(await enableTotpForSession(env, user.id, body));
+      case "/api/account/2fa/email": return json(await enableEmailForSession(env, user.id, body));
       case "/api/account/password": return json(await changePassword(env, user.id, body));
     }
   }
@@ -139,6 +142,9 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     if (method === "GET" && path === "/api/admin/users") return json(await adminListUsers(env));
     if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/(approve|reject|disable|enable|reset_2fa)$/))) {
       return json(await adminAction(env, user, m[1], m[2]));
+    }
+    if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/limits$/))) {
+      return json(await adminSetLimits(env, m[1], await readJson<Record<string, unknown>>(req)));
     }
   }
 

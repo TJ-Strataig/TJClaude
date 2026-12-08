@@ -426,25 +426,45 @@ export const NEW_USER_WEEK_LIMIT = 30;
  * Nieuwe gebruikers (niet Angela, Dorien, Tije): maximaal 15 nieuwe flessen/proefnotities per dag en 30 per 7 dagen.
  * Atomisch geteld vóór het opslaan; verwijderen geeft geen ruimte terug.
  */
+/**
+ * Limieten voor nieuwe proefnotities (incl. nieuwe flessen). Angela, Dorien en Tije: onbeperkt.
+ * Anderen: wat de beheerder heeft ingesteld, anders de standaard. null = onbeperkt.
+ */
+export async function entryLimits(env: Env, user: SessionUser): Promise<{ day: number | null; week: number | null } | null> {
+  if (user.legacy) return null;
+  const r = await env.DB.prepare("SELECT entry_day_limit AS d, entry_week_limit AS w FROM users WHERE id = ?")
+    .bind(user.id)
+    .first<{ d: number | null; w: number | null }>();
+  const pick = (v: number | null | undefined, def: number) => (v === null || v === undefined ? def : v < 0 ? null : v);
+  return { day: pick(r?.d, NEW_USER_DAY_LIMIT), week: pick(r?.w, NEW_USER_WEEK_LIMIT) };
+}
+
+const NO_ENTRIES = "Je kunt op dit moment geen proefnotities toevoegen. Vraag de beheerder als je denkt dat dit niet klopt.";
+
 export async function takeEntrySlot(env: Env, user: SessionUser) {
-  if (user.legacy) return;
-  const today = await takeDailySlot(env, "entry", user.id, NEW_USER_DAY_LIMIT);
-  if (today === null) throw new HttpError(429, `Je kunt maximaal ${NEW_USER_DAY_LIMIT} proefnotities per dag toevoegen. Morgen kan het weer.`);
+  const lim = await entryLimits(env, user);
+  if (!lim) return;
+  if (lim.day === 0 || lim.week === 0) throw new HttpError(429, NO_ENTRIES);
+  // Ook zonder daglimiet tellen (voor de weeklimiet en het overzicht van de beheerder).
+  const today = await takeDailySlot(env, "entry", user.id, lim.day ?? 1_000_000_000);
+  if (today === null) throw new HttpError(429, `Je kunt maximaal ${lim.day} proefnotities per dag toevoegen. Morgen kan het weer.`);
+  if (lim.week === null) return;
   const days = Array.from({ length: 7 }, (_, i) => utcDay(Date.now() - i * 86400_000));
   const week = await env.DB.prepare(
     `SELECT COALESCE(SUM(count), 0) AS c FROM daily_counters WHERE kind = 'entry' AND user_id = ? AND day IN (${days.map(() => "?").join(",")})`,
   )
     .bind(user.id, ...days)
     .first<{ c: number }>();
-  if ((week?.c ?? 0) > NEW_USER_WEEK_LIMIT) {
+  if ((week?.c ?? 0) > lim.week) {
     await releaseDailySlot(env, "entry", user.id);
-    throw new HttpError(429, `Je kunt maximaal ${NEW_USER_WEEK_LIMIT} proefnotities per 7 dagen toevoegen.`);
+    throw new HttpError(429, `Je kunt maximaal ${lim.week} proefnotities per 7 dagen toevoegen.`);
   }
 }
 
-/** Hoeveel heeft deze gebruiker vandaag / deze 7 dagen toegevoegd (voor de app). */
+/** Hoeveel heeft deze gebruiker vandaag / deze 7 dagen toegevoegd (voor de app). null-limiet = onbeperkt. */
 export async function entryUsage(env: Env, user: SessionUser) {
-  if (user.legacy) return null;
+  const lim = await entryLimits(env, user);
+  if (!lim) return null;
   const days = Array.from({ length: 7 }, (_, i) => utcDay(Date.now() - i * 86400_000));
   const rows = (
     await env.DB.prepare(`SELECT day, count FROM daily_counters WHERE kind = 'entry' AND user_id = ? AND day IN (${days.map(() => "?").join(",")})`)
@@ -454,8 +474,8 @@ export async function entryUsage(env: Env, user: SessionUser) {
   return {
     today: rows.find((r) => r.day === days[0])?.count ?? 0,
     week: rows.reduce((s2, r) => s2 + r.count, 0),
-    day_limit: NEW_USER_DAY_LIMIT,
-    week_limit: NEW_USER_WEEK_LIMIT,
+    day_limit: lim.day,
+    week_limit: lim.week,
   };
 }
 

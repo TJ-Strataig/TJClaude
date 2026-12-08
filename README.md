@@ -4,7 +4,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 
 **Wat kan de app?**
 
-- **Inloggen:** met e-mailadres, een sterk wachtwoord en 2FA (een code uit een authenticator-app). Angela, Dorien en Tije beginnen nog met hun pincode en stappen eenmalig over; zie *Accounts, omgevingen en groepen*.
+- **Inloggen:** met e-mailadres, een sterk wachtwoord en 2FA: naar keuze een code per e-mail of een code uit een authenticator-app. Angela, Dorien en Tije beginnen nog met hun pincode en stappen eenmalig over; zie *Accounts, omgevingen en groepen*.
 - **Wijn toevoegen in drie stappen:**
   1. Foto van de voorkant maken of kiezen, en optioneel ook van het achteretiket.
   2. De AI (Claude) herkent de wijn op basis van één of beide foto's, en jij controleert het resultaat en keurt het goed.
@@ -48,16 +48,20 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 
 1. Op het inlogscherm: **Account aanmaken** met naam, e-mailadres en wachtwoord.
 2. Bevestigen via de link in de e-mail (24 uur geldig, één keer te gebruiken).
-3. Inloggen en 2FA instellen met een authenticator-app (bijv. Google Authenticator, Microsoft Authenticator, 1Password). Op de telefoon opent de knop de app direct; anders typ je de getoonde sleutel over. Daarna krijg je 10 herstelcodes voor als je telefoon kwijt is: bewaar die.
+3. Inloggen en 2FA kiezen:
+   - **Code per e-mail** (makkelijkst): bij inloggen op een nieuw apparaat komt er een code van 6 cijfers in je mail (10 minuten geldig, één keer te gebruiken).
+   - **Authenticator-app** (veiligst; bijv. Google Authenticator, Microsoft Authenticator, 1Password): op de telefoon opent de knop de app direct, anders typ je de getoonde sleutel over. Daarna krijg je 10 herstelcodes voor als je telefoon kwijt is: bewaar die.
+
+   Wisselen kan later onder **Profiel → Account** (met je wachtwoord).
 4. Tije krijgt een e-mail en keurt de aanmelding goed onder **Profiel → Beheer**. Pas daarna kan de nieuwe gebruiker de app gebruiken; die krijgt daarvan een e-mail.
 
 **Wachtwoordeisen:** minstens 12 tekens, niet je naam of e-mailadres, en niet voorkomend in bekende datalekken (gecontroleerd via [Have I Been Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords) met k-anonimiteit: alleen de eerste 5 tekens van een SHA-1-hash gaan de deur uit). Is die dienst onbereikbaar, dan gaat de aanmelding door zonder die controle.
 
 ### Overstappen (Angela, Dorien en Tije)
 
-Zodra het e-mailadres van de app is ingesteld (zie *E-mail instellen*), vraagt de app na het inloggen met pincode om eenmalig over te stappen: e-mailadres + wachtwoord kiezen, e-mail bevestigen en 2FA instellen. Daarna werkt de pincode niet meer en log je overal opnieuw in met e-mail, wachtwoord en 2FA. Alle bestaande flessen en notities blijven gewoon in de groep **Angela, Dorien & Tije**. Geen goedkeuring nodig.
+Zodra het e-mailadres van de app is ingesteld (zie *E-mail instellen*), vraagt de app na het inloggen met pincode om eenmalig over te stappen: e-mailadres + wachtwoord kiezen, e-mail bevestigen en 2FA kiezen (code per e-mail of authenticator-app). Daarna werkt de pincode niet meer en log je overal opnieuw in met e-mail, wachtwoord en 2FA. Alle bestaande flessen en notities blijven gewoon in de groep **Angela, Dorien & Tije**. Geen goedkeuring nodig.
 
-**Tije eerst:** beheer (goedkeuren van nieuwe gebruikers) kan alleen na inloggen met e-mail, wachtwoord en 2FA.
+**Tije eerst:** beheer (goedkeuren van nieuwe gebruikers) kan alleen na inloggen met e-mail, wachtwoord en 2FA. Als beheerder gebruik je altijd de authenticator-app, geen e-mailcode: wie het beheerdersaccount overneemt, kan gebruikers goedkeuren en hun 2FA uitzetten.
 
 ### Omgevingen en groepen
 
@@ -75,18 +79,20 @@ Zodra het e-mailadres van de app is ingesteld (zie *E-mail instellen*), vraagt d
 
 | Wat | Nieuwe gebruikers | Angela, Dorien, Tije |
 |---|---|---|
-| Nieuwe proefnotities (incl. nieuwe flessen) | 15 per dag, 30 per 7 dagen | geen limiet |
+| Nieuwe proefnotities (incl. nieuwe flessen) | standaard 15 per dag, 30 per 7 dagen; per gebruiker aan te passen in **Beheer** | altijd onbeperkt |
 | AI-herkenningen | 5 per dag (`NEW_USER_AI_DAILY_LIMIT`) | 50 per dag (`AI_DAILY_LIMIT`) |
 
 Een dag is een UTC-dag (tot 01:00 of 02:00 Nederlandse tijd); de week is de afgelopen 7 dagen. Onder **Profiel** ziet iedereen het eigen gebruik.
 
 ### Beheer (alleen Tije)
 
-Onder **Profiel → Beheer**: aanmeldingen goedkeuren of afwijzen, accounts blokkeren en deblokkeren, en 2FA van een account uitzetten (die persoon stelt het dan opnieuw in bij inloggen; doe dit alleen als je zeker weet dat het verzoek van die persoon zelf komt).
+Onder **Profiel → Beheer**: aanmeldingen goedkeuren of afwijzen, accounts blokkeren en deblokkeren, per gebruiker de limiet voor proefnotities instellen (per dag en per 7 dagen; leeg = standaard, 0 = geen nieuwe, of onbeperkt; je ziet ook het gebruik van vandaag en de afgelopen 7 dagen), en 2FA van een account uitzetten (die persoon stelt het dan opnieuw in bij inloggen; doe dit alleen als je zeker weet dat het verzoek van die persoon zelf komt).
 
 **Wachtwoord vergeten:** via **Wachtwoord vergeten?** op het inlogscherm (link 1 uur geldig). 2FA blijft daarbij nodig.
 
 **Telefoon met de authenticator-app kwijt:** log in met een herstelcode in plaats van de 2FA-code, of laat Tije 2FA uitzetten.
+
+**Geen toegang meer tot je mailbox (bij een code per e-mail):** laat Tije 2FA uitzetten. Bij de volgende keer inloggen (met je wachtwoord) stel je 2FA opnieuw in; kies dan de authenticator-app. Het e-mailadres van een account wijzigen kan (nog) niet in de app.
 
 ### Wijnkelder
 
@@ -225,7 +231,9 @@ Registreren, e-mail bevestigen, wachtwoord vergeten en het overstappen naar e-ma
 - **Inloggen:**
   - Het overzicht, de notities en het toevoegen of wijzigen werken alleen na inloggen.
   - Wachtwoorden en pincodes worden gehasht opgeslagen (PBKDF2-SHA256, 100.000 rondes, unieke salt per gebruiker); wachtwoorden daarnaast met een geheime "pepper" afgeleid van `SESSION_SECRET`, zodat een gelekte database alleen niet genoeg is om ze te kraken.
-  - 2FA volgens TOTP (RFC 6238, 30 seconden, 6 cijfers). Een code werkt maar één keer. De 2FA-sleutel staat versleuteld (AES-GCM) in de database; herstelcodes alleen als hash.
+  - 2FA met een authenticator-app volgens TOTP (RFC 6238, 30 seconden, 6 cijfers). Een code werkt maar één keer. De 2FA-sleutel staat versleuteld (AES-GCM) in de database; herstelcodes alleen als hash. Na elke inlog met de app komt er een melding per mail.
+  - 2FA per e-mail: de code wordt pas verstuurd na het juiste wachtwoord, is 10 minuten geldig, werkt één keer, staat alleen als hash in de database en vervalt na 5 foute pogingen. Max. 10 codes per account per dag. Let op: wie je mailbox overneemt, kan via *Wachtwoord vergeten* ook je wachtwoord vervangen; met een code per e-mail is je mailbox dus in feite de sleutel. Daarom is de app de veiligste keuze en gebruikt de beheerder altijd de app.
+  - Wisselen van 2FA-methode kan alleen met je huidige wachtwoord en logt je overal uit.
   - Inloggen gaat in twee stappen: na het juiste wachtwoord krijg je alleen een kortlevend tussenbewijs waarmee je niets anders kunt dan de 2FA-code invoeren.
   - Foutmeldingen verraden niet of een e-mailadres bestaat.
   - Per account max. 10 foute wachtwoorden en 10 foute 2FA-codes per dag; per netwerk max. 50 inlogpogingen en 10 aanmeldingen per dag.

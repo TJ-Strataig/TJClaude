@@ -2036,7 +2036,7 @@ async function renderProfile() {
       <a class="btn block" href="#/groepen">👥 Groepen${mySpaceList().filter((s2) => s2.kind === "group").length ? ` (${mySpaceList().filter((s2) => s2.kind === "group").length})` : ""}</a>
       ${state.user.role === "admin" ? '<a class="btn block" href="#/beheer">🛡️ Beheer: gebruikers goedkeuren</a>' : ""}
     </div>
-    ${usage ? `<div class="section-title">Gebruik</div><div class="card small">Vandaag ${usage.today} van ${usage.day_limit} proefnotities · afgelopen 7 dagen ${usage.week} van ${usage.week_limit}<br>Etiketherkenning met AI: maximaal ${state.user.ai_daily_limit} per dag</div>` : ""}
+    ${usage ? `<div class="section-title">Gebruik</div><div class="card small">Proefnotities vandaag: ${usedOf(usage.today, usage.day_limit)} · afgelopen 7 dagen: ${usedOf(usage.week, usage.week_limit)}<br>Etiketherkenning met AI: maximaal ${state.user.ai_daily_limit} per dag</div>` : ""}
     <div class="section-title">Statistieken</div>
     <div class="card"><dl class="facts">${knownPeople().map((u) => { const s = statsFor(u.id); return `<dt>${avatar(u.id)} ${esc(u.name)}</dt><dd>${s.added} toegevoegd · ${s.notes} notities${s.avg != null ? ` · gem. ${fmtRating(s.avg)} ★` : ""}</dd>`; }).join("")}</dl></div>
     <div id="cellarsection"></div>
@@ -2046,7 +2046,14 @@ async function renderProfile() {
       <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.</p>
       ${state.user.mail_ready ? "" : '<p class="small muted" style="margin:0">Binnenkort stap je over op inloggen met e-mail, wachtwoord en 2FA.</p>'}
     </form>` : `<div class="section-title">Account</div>
-    <div class="card small">${esc(acc.email || "")}<br>Tweestapsverificatie: ${acc.totp_enabled ? "aan" : "uit"} · herstelcodes over: ${acc.recovery_codes_left ?? 0}</div>
+    <div class="card small">${esc(acc.email || "")}<br>Tweestapsverificatie: ${MFA_NL[acc.mfa_method] || "uit"}${acc.mfa_method === "totp" ? ` · herstelcodes over: ${acc.recovery_codes_left ?? 0}` : ""}
+      ${acc.mfa_method === "email" ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="totp">Overstappen op authenticator-app</button></div>' : ""}
+      ${acc.mfa_method === "totp" && acc.email_mfa_allowed ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="email">Overstappen op code per e-mail</button></div>' : ""}
+      <form class="stack hidden" id="mfaswitch" style="margin-top:10px">
+        <p class="small" style="margin:0" id="mfaswitchtext"></p>
+        ${field("Wachtwoord", '<input type="password" name="password" autocomplete="current-password" required>')}
+        <button class="btn primary" type="submit">Verder</button>
+      </form></div>
     <div class="section-title">Wachtwoord wijzigen</div>
     <form class="card stack" id="pwform">
       ${field("Huidig wachtwoord", '<input type="password" name="current" autocomplete="current-password" required>')}
@@ -2065,6 +2072,40 @@ async function renderProfile() {
     <p class="small muted" style="margin-top:20px">Tip: zet de app op je beginscherm. iPhone: Safari → Deel-knop → “Zet op beginscherm”. Android: Chrome-menu → “Toevoegen aan startscherm”.</p>`,
   }));
   if ($("#pinform")) bindPinForm($("#pinform"), () => toast("Pincode gewijzigd"));
+  $$("[data-mfaswitch]").forEach((b) => b.addEventListener("click", () => {
+    const f = $("#mfaswitch");
+    f.dataset.target = b.dataset.mfaswitch;
+    $("#mfaswitchtext").textContent = b.dataset.mfaswitch === "email"
+      ? "Bevestig met je wachtwoord. Daarna krijg je bij inloggen op een nieuw apparaat een code per e-mail in plaats van een code uit de app; je herstelcodes vervallen."
+      : "Bevestig met je wachtwoord. Daarna stel je de authenticator-app in.";
+    f.classList.remove("hidden");
+    f.querySelector("input").focus();
+  }));
+  $("#mfaswitch")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const password = String(new FormData(f).get("password"));
+    if (f.dataset.target === "email") {
+      try {
+        const r = await api("/api/account/2fa/email", { method: "POST", body: { password } });
+        setSession(r.token);
+        toast("Je gebruikt nu een code per e-mail. Op je andere apparaten ben je uitgelogd.");
+        renderProfile();
+      } catch (err) { toast(err.message); }
+      return;
+    }
+    renderTotpSetup({
+      inShell: true,
+      intro: "Stel de authenticator-app in. Daarna vraagt Wijnnotities bij inloggen om een code uit die app in plaats van een code per e-mail.",
+      setup: () => api("/api/account/2fa/setup", { method: "POST", body: {} }),
+      enable: (code) => api("/api/account/2fa/enable", { method: "POST", body: { code, password } }),
+      onDone: (r) => showRecoveryCodes(r.recovery_codes, "De authenticator-app staat aan. Op je andere apparaten ben je uitgelogd.", () => {
+        setSession(r.token);
+        location.hash = "#/profiel";
+        route();
+      }),
+    });
+  });
   $("#pwform")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
@@ -2161,6 +2202,11 @@ const personalSpaceId = () => mySpaceList().find((s) => s.kind === "personal")?.
 /** Actieve leden van een omgeving (voor mede-proevers). */
 const spaceMembers = (spaceId) => (spaceById(spaceId)?.members || []).filter((m) => m.status === "active").map((m) => ({ id: m.id, name: m.name }));
 
+const MFA_NL = { totp: "authenticator-app", email: "code per e-mail" };
+const ENTRY_DEFAULTS = { day: 15, week: 30 }; // gelijk aan NEW_USER_DAY_LIMIT / NEW_USER_WEEK_LIMIT op de server
+/** "3 van 15", of "3 (onbeperkt)" als er geen limiet is. */
+const usedOf = (n, limit) => (limit == null ? `${n} (onbeperkt)` : `${n} van ${limit}`);
+
 function authShell(inner) {
   return `<div class="login auth">
     <img class="logo" src="icons/icon-192.png" alt="">
@@ -2181,7 +2227,11 @@ function busyButton(btn, busy, label) {
   else btn.textContent = label || btn.dataset.label || btn.textContent;
 }
 function messageScreen(title, text, linkHref = "#/", linkLabel = "Naar inloggen") {
-  render(authShell(`<h2>${esc(title)}</h2><p>${esc(text)}</p><a class="btn primary block" href="${esc(linkHref)}">${esc(linkLabel)}</a>`));
+  render(authShell(`<h2>${esc(title)}</h2><p>${esc(text)}</p><a class="btn primary block" id="msglink" href="${esc(linkHref)}">${esc(linkLabel)}</a>`));
+  // Staat het adres al op de bestemming, dan verandert er niets aan de hash: dan zelf opnieuw routeren.
+  $("#msglink").addEventListener("click", (ev) => {
+    if ((location.hash || "#/") === linkHref) { ev.preventDefault(); route(); }
+  });
 }
 
 function renderLogin() {
@@ -2205,15 +2255,24 @@ function renderLogin() {
     busyButton(btn, true);
     try {
       const res = await api("/api/auth/login", { method: "POST", body: { email: data.email, password: data.password } });
-      if (res.stage === "2fa") renderTotpPrompt(res.challenge);
-      else if (res.stage === "setup_2fa") renderTotpSetup({
-        intro: "Je e-mailadres is bevestigd. Stel nu tweestapsverificatie (2FA) in: daarna heb je bij het inloggen ook een code uit een app op je telefoon nodig.",
-        setup: () => api("/api/auth/2fa/setup", { method: "POST", body: { challenge: res.challenge } }),
-        enable: (code) => api("/api/auth/2fa/enable", { method: "POST", body: { challenge: res.challenge, code } }),
-        onDone: (r) => showRecoveryCodes(r.recovery_codes, r.message || "", () => {
-          if (r.token) { setSession(r.token, r.user); location.hash = "#/"; route(); } else { location.hash = "#/"; renderLogin(); }
-        }),
-      });
+      if (res.stage === "2fa") renderTotpPrompt(res.challenge, res.method);
+      else if (res.stage === "setup_2fa") {
+        const finish = (r) => {
+          if (r.token) { setSession(r.token, r.user); location.hash = "#/"; route(); } else messageScreen("Bijna klaar", r.message || "");
+        };
+        const app = () => renderTotpSetup({
+          intro: "Stel de authenticator-app in: daarna heb je bij het inloggen ook een code uit die app nodig.",
+          setup: () => api("/api/auth/2fa/setup", { method: "POST", body: { challenge: res.challenge } }),
+          enable: (code) => api("/api/auth/2fa/enable", { method: "POST", body: { challenge: res.challenge, code } }),
+          onDone: (r) => showRecoveryCodes(r.recovery_codes, r.message || "", () => finish(r)),
+        });
+        if (!res.email_allowed) app();
+        else renderMfaChoice({
+          intro: "Je e-mailadres is bevestigd. Kies hoe je bij het inloggen op een nieuw apparaat bevestigt dat jij het bent (tweestapsverificatie).",
+          onApp: app,
+          onEmail: async () => finish(await api("/api/auth/2fa/email", { method: "POST", body: { challenge: res.challenge } })),
+        });
+      }
     } catch (err) {
       showAuthError(err.message);
       busyButton(btn, false);
@@ -2221,12 +2280,13 @@ function renderLogin() {
   });
 }
 
-function renderTotpPrompt(challenge) {
+function renderTotpPrompt(challenge, method = "totp") {
   let recovery = false;
+  const byMail = method === "email";
   const draw = () => {
     render(authShell(`
       <h2>Tweestapsverificatie</h2>
-      <p class="muted small" style="margin-top:0">${recovery ? "Vul een van je herstelcodes in (bijvoorbeeld abcde-12345). Elke code werkt één keer." : "Open je authenticator-app en vul de 6 cijfers in die bij Wijnnotities staan."}</p>
+      <p class="muted small" style="margin-top:0">${byMail ? "We hebben een code van 6 cijfers naar je e-mailadres gestuurd. De code is 10 minuten geldig. Geen mail? Kijk ook in je spam." : recovery ? "Vul een van je herstelcodes in (bijvoorbeeld abcde-12345). Elke code werkt één keer." : "Open je authenticator-app en vul de 6 cijfers in die bij Wijnnotities staan."}</p>
       <form id="totpform" class="stack">
         ${recovery
           ? field("Herstelcode", '<input type="text" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" required>')
@@ -2234,9 +2294,12 @@ function renderTotpPrompt(challenge) {
         ${authError()}
         <button class="btn primary block" type="submit">Inloggen</button>
       </form>
-      <p class="small" style="margin:14px 0 0;display:flex;justify-content:space-between"><button class="linkbtn small" id="togglerec">${recovery ? "Toch een code uit de app gebruiken" : "Telefoon niet bij de hand? Herstelcode gebruiken"}</button><a href="#/">Annuleren</a></p>`));
+      <p class="small" style="margin:14px 0 0;display:flex;justify-content:space-between;gap:10px"><button class="linkbtn small" id="togglerec">${byMail ? "Stuur een nieuwe code" : recovery ? "Toch een code uit de app gebruiken" : "Telefoon niet bij de hand? Herstelcode gebruiken"}</button><a href="#/">Annuleren</a></p>`));
     $("#totpform input").focus();
-    $("#togglerec").addEventListener("click", () => { recovery = !recovery; draw(); });
+    $("#togglerec").addEventListener("click", async () => {
+      if (!byMail) { recovery = !recovery; draw(); return; }
+      try { toast((await api("/api/auth/2fa/resend", { method: "POST", body: { challenge } })).message); } catch (err) { showAuthError(err.message); }
+    });
     const form = $("#totpform");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -2255,6 +2318,25 @@ function renderTotpPrompt(challenge) {
     });
   };
   draw();
+}
+
+/** 2FA kiezen: code per e-mail (makkelijkst) of authenticator-app (veiligst). */
+function renderMfaChoice({ intro, onEmail, onApp, inShell = false }) {
+  const inner = `
+    <h2>Tweestapsverificatie</h2>
+    <p class="small" style="margin-top:0">${esc(intro)}</p>
+    <div class="stack">
+      <button type="button" class="btn primary block mfa-opt" id="mfaemail"><b>📧 Code per e-mail</b><span class="small">Makkelijkst. Log je in op een nieuw apparaat, dan krijg je een code in je mail.</span></button>
+      <button type="button" class="btn block mfa-opt" id="mfaapp"><b>📱 Authenticator-app</b><span class="small">Veiligst. Ook wie in je mailbox komt, kan dan niet inloggen. Je hebt een app als Google of Microsoft Authenticator nodig.</span></button>
+      ${authError()}
+    </div>`;
+  render(inShell ? shell({ title: "2FA kiezen", nav: false, body: `<div class="card">${inner}</div>` }) : authShell(inner));
+  $("#mfaapp").addEventListener("click", onApp);
+  $("#mfaemail").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try { await onEmail(); } catch (err) { showAuthError(err.message); btn.disabled = false; }
+  });
 }
 
 /** 2FA instellen: link naar de authenticator-app en de sleutel om over te nemen, daarna een eerste code. */
@@ -2398,7 +2480,7 @@ function renderResetPassword(token) {
 /** Angela, Dorien, Tije: verplicht overstappen van pincode naar e-mail + wachtwoord + 2FA. */
 function renderUpgrade(forceForm = false) {
   const a = state.user.account || {};
-  const header = `<div class="notice" style="margin-bottom:14px">De app is uitgebreid met eigen accounts voor nieuwe gebruikers. Daarom stap je over van je pincode op inloggen met <b>e-mail, wachtwoord en een code uit een app (2FA)</b>. Dit doe je één keer; daarna werkt je pincode niet meer.</div>`;
+  const header = `<div class="notice" style="margin-bottom:14px">De app is uitgebreid met eigen accounts voor nieuwe gebruikers. Daarom stap je over van je pincode op inloggen met <b>e-mail, wachtwoord en een extra code (2FA): per e-mail of uit een app</b>. Dit doe je één keer; daarna werkt je pincode niet meer.</div>`;
   const logoutLink = '<button class="linkbtn small" id="uplogout" style="margin-top:16px">Uitloggen</button>';
   if (forceForm || !a.has_password || !a.email) {
     render(shell({ title: "Overstappen (1/3)", nav: false, body: `${header}
@@ -2438,9 +2520,9 @@ function renderUpgrade(forceForm = false) {
     });
     $("#upother").addEventListener("click", () => renderUpgrade(true));
   } else {
-    renderTotpSetup({
+    const app = () => renderTotpSetup({
       inShell: true,
-      intro: "Laatste stap (3/3): stel tweestapsverificatie in. Daarna log je in met je e-mailadres, wachtwoord en een code uit de app.",
+      intro: "Laatste stap (3/3): stel de authenticator-app in. Daarna log je in met je e-mailadres, wachtwoord en een code uit de app.",
       setup: () => api("/api/account/2fa/setup", { method: "POST", body: {} }),
       enable: (code) => api("/api/account/2fa/enable", { method: "POST", body: { code } }),
       onDone: (r) => showRecoveryCodes(r.recovery_codes, "Je bent overgestapt. Je pincode werkt niet meer; je bent op je andere apparaten uitgelogd.", () => {
@@ -2448,6 +2530,19 @@ function renderUpgrade(forceForm = false) {
         location.hash = "#/";
         route();
       }),
+    });
+    if (!a.email_mfa_allowed) { app(); return; }
+    renderMfaChoice({
+      inShell: true,
+      intro: "Laatste stap (3/3): kies hoe je bij het inloggen op een nieuw apparaat bevestigt dat jij het bent.",
+      onApp: app,
+      onEmail: async () => {
+        const r = await api("/api/account/2fa/email", { method: "POST", body: {} });
+        setSession(r.token, state.user);
+        toast("Je bent overgestapt. Je pincode werkt niet meer.");
+        location.hash = "#/";
+        route();
+      },
     });
     return;
   }
@@ -2539,13 +2634,32 @@ async function renderAdmin() {
     else if (u.status === "pending_email" || u.status === "pending_2fa") btns.push(["reject", "Verwijderen", "danger"]);
     else if (u.status === "active" && u.id !== state.user.id) btns.push(["disable", "Blokkeren", "danger"]);
     else if (u.status === "disabled") btns.push(["enable", "Deblokkeren", ""]);
-    if (u.totp_enabled && u.status !== "pending_approval") btns.push(["reset_2fa", "2FA opnieuw laten instellen", ""]);
+    if (u.mfa_method && u.status !== "pending_approval") btns.push(["reset_2fa", "2FA opnieuw laten instellen", ""]);
     return `<div class="card">
       <div style="display:flex;gap:10px;align-items:center">${avatarNamed(u.id, u.name)}<div style="flex:1;min-width:0"><b>${esc(u.name)}</b>${u.legacy ? ' <span class="lock-badge">oorspronkelijk</span>' : ""}${u.role === "admin" ? ' <span class="lock-badge">beheerder</span>' : ""}
-        <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA ${u.totp_enabled ? "aan" : "uit"}</div>
+        <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA: ${MFA_NL[u.mfa_method] || "uit"}</div>
         <div class="small muted">Aangemeld ${u.created_at ? esc(fmtDate(u.created_at)) : "—"}</div></div></div>
+      ${limitsBlock(u)}
       ${btns.length ? `<div class="btn-row" style="margin-top:10px">${btns.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}" data-id="${esc(u.id)}" data-name="${esc(u.name)}">${l}</button>`).join("")}</div>` : ""}
     </div>`;
+  };
+  const limTxt = (v, def) => (v == null ? `${def} (standaard)` : v < 0 ? "onbeperkt" : String(v));
+  const limitsBlock = (u) => {
+    if (u.legacy) return '<div class="small muted" style="margin-top:8px">Proefnotities: altijd onbeperkt</div>';
+    const unl = u.entry_day_limit === -1 && u.entry_week_limit === -1;
+    const val = (v) => (v != null && v >= 0 ? String(v) : "");
+    return `<div class="small" style="margin-top:8px">Proefnotities: vandaag ${u.entries_today}, afgelopen 7 dagen ${u.entries_week}<br>
+        Limiet: ${limTxt(u.entry_day_limit, ENTRY_DEFAULTS.day)} per dag · ${limTxt(u.entry_week_limit, ENTRY_DEFAULTS.week)} per 7 dagen
+        <button type="button" class="linkbtn small" data-limits="${esc(u.id)}">aanpassen</button></div>
+      <form class="stack hidden limits-form" data-limform="${esc(u.id)}" style="margin-top:10px">
+        <div class="limits-row">
+          ${field("Per dag", `<input type="number" name="day" min="0" max="1000" inputmode="numeric" placeholder="${ENTRY_DEFAULTS.day}" value="${val(u.entry_day_limit)}">`)}
+          ${field("Per 7 dagen", `<input type="number" name="week" min="0" max="1000" inputmode="numeric" placeholder="${ENTRY_DEFAULTS.week}" value="${val(u.entry_week_limit)}">`)}
+        </div>
+        <label class="check"><input type="checkbox" name="unlimited" ${unl ? "checked" : ""}> Onbeperkt</label>
+        <p class="small muted" style="margin:0">Leeg = standaard (${ENTRY_DEFAULTS.day} per dag, ${ENTRY_DEFAULTS.week} per 7 dagen). 0 = geen nieuwe proefnotities.</p>
+        <button class="btn primary" type="submit">Limiet opslaan</button>
+      </form>`;
   };
   const sections = [
     ["Wacht op goedkeuring", users.filter((u) => u.status === "pending_approval")],
@@ -2564,6 +2678,24 @@ async function renderAdmin() {
     enable: (n) => `${n} deblokkeren?`,
     reset_2fa: (n) => `2FA van ${n} uitzetten? ${n} stelt bij de volgende keer inloggen 2FA opnieuw in. Doe dit alleen als je zeker weet dat het verzoek van ${n} zelf komt.`,
   };
+  $$("[data-limits]").forEach((b) => b.addEventListener("click", () => $(`[data-limform="${CSS.escape(b.dataset.limits)}"]`).classList.toggle("hidden")));
+  $$("[data-limform]").forEach((f) => {
+    const unl = f.querySelector("[name=unlimited]");
+    const sync = () => f.querySelectorAll("input[type=number]").forEach((i) => { i.disabled = unl.checked; });
+    unl.addEventListener("change", sync);
+    sync();
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(f));
+      const num = (v) => (v === undefined || v === "" ? null : Number(v));
+      const body = unl.checked ? { day: -1, week: -1 } : { day: num(d.day), week: num(d.week) };
+      try {
+        await api(`/api/admin/users/${encodeURIComponent(f.dataset.limform)}/limits`, { method: "POST", body });
+        toast("Limiet opgeslagen");
+        if (current()) renderAdmin();
+      } catch (err) { toast(err.message); }
+    });
+  });
   $$("[data-act]").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm(confirmText[b.dataset.act](b.dataset.name))) return;
     try {
