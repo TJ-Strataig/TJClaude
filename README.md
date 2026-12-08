@@ -37,9 +37,9 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 - **Delen:**
   - **Deel met foto** opent het deelmenu van de telefoon, met de foto van de fles plus tekst en link (bijvoorbeeld naar WhatsApp).
   - **WhatsApp** opent WhatsApp met tekst en een link naar een openbare alleen-lezen pagina van die ene wijn. WhatsApp toont daarbij de foto als preview.
-  - Een openbare deellink staat alleen aan voor flessen waarvoor je dat bewust aanzet (**Deellink aanzetten** in de wijn). Bestaande flessen van Angela, Dorien en Tije en nieuwe flessen in hun groep staan standaard aan, zoals voorheen.
+  - Een openbare deellink staat alleen aan voor flessen waarvoor je dat bewust aanzet (**Deellink aanzetten** in de wijn); dat kan alleen wie de fles heeft toegevoegd. Bestaande flessen van Angela, Dorien en Tije en nieuwe flessen in hun groep staan standaard aan, zoals voorheen.
   - Het totaaloverzicht blijft achter de login.
-- **Overig:** exporteren naar CSV (Excel), wachtwoord wijzigen, donkere modus, en op het beginscherm te zetten als app.
+- **Overig:** exporteren naar CSV (Excel), wachtwoord wijzigen, account verwijderen, een privacyverklaring (`#/privacy`), donkere modus, en op het beginscherm te zetten als app.
 - **Wijnkelder (alleen Angela en Tije):** zie *Koppeling met de wijnkelder* hieronder. Proef een fles uit jullie wijnkelder, met de gegevens en etiketfoto uit de kelder, en verplaats daarna de gedronken fles(sen) naar de historie van de wijnkelder.
 
 ## Accounts, omgevingen en groepen
@@ -59,9 +59,9 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 
 ### Overstappen (Angela, Dorien en Tije)
 
-Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en de e-mail*), vraagt de app na het inloggen met pincode om eenmalig over te stappen: e-mailadres + wachtwoord kiezen, e-mail bevestigen en 2FA kiezen (code per e-mail of authenticator-app). Daarna werkt de pincode niet meer en log je overal opnieuw in met e-mail, wachtwoord en 2FA. Alle bestaande flessen en notities blijven gewoon in de groep **Angela, Dorien & Tije**. Geen goedkeuring nodig.
+Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en de e-mail*), vraagt de app na het inloggen met pincode om eenmalig over te stappen: e-mailadres + wachtwoord kiezen, e-mail bevestigen en 2FA kiezen (code per e-mail of authenticator-app). Daarna werkt de pincode niet meer en log je overal opnieuw in met e-mail, wachtwoord en 2FA. Alle bestaande flessen en notities blijven gewoon in de groep **Angela, Dorien & Tije**. Geen goedkeuring nodig. Na elke afgeronde overstap krijgt de beheerder een mail (naam en e-mailadres); was jij of die persoon het niet, blokkeer het account dan direct in **Beheer**.
 
-**Tije eerst:** beheer (goedkeuren van nieuwe gebruikers) kan alleen na inloggen met e-mail, wachtwoord en 2FA. Als beheerder gebruik je altijd de authenticator-app, geen e-mailcode: wie het beheerdersaccount overneemt, kan gebruikers goedkeuren en hun 2FA uitzetten.
+**Tije eerst:** beheer (goedkeuren van nieuwe gebruikers) kan alleen na inloggen met e-mail, wachtwoord en 2FA. Als beheerder gebruik je altijd de authenticator-app, geen e-mailcode: wie het beheerdersaccount overneemt, kan gebruikers goedkeuren, verwijderen en hun 2FA uitzetten.
 
 ### Omgevingen en groepen
 
@@ -70,6 +70,8 @@ Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en 
   - Iedereen kan groepen aanmaken (max. 20) en goedgekeurde gebruikers uitnodigen op e-mailadres (max. 30 leden per groep).
   - Een uitnodiging moet eerst geaccepteerd worden; daarna zien de leden elkaars flessen in die groep en kunnen ze samen proeven (**👥 Geproefd door**) of een eigen notitie toevoegen.
   - De maker kan de groep hernoemen, leden verwijderen en de groep verwijderen zolang er geen flessen in staan. Leden kunnen een groep verlaten.
+  - Max. 20 uitnodigingen per gebruiker per dag (elke uitnodiging is een mail; zo kan niemand het mailtegoed opmaken).
+  - **Vertrekken of verwijderd worden:** je eigen flessen waar alleen jij een notitie bij hebt, gaan mee naar je privé-omgeving (zonder openbare deellink). Flessen waar anderen ook bij hebben geproefd, en je notities bij flessen van anderen, blijven in de groep.
   - Binnen een groep kan een notitie nog steeds **🔒 Alleen voor mij** zijn.
 - **Verplaatsen:** de maker van een fles kan die naar een andere omgeving verplaatsen, als alle proevers van die fles daar lid zijn.
 - **Filter:** bovenaan de lijst kies je *Alles*, *Privé* of een groep.
@@ -86,13 +88,26 @@ Een dag is een UTC-dag (tot 01:00 of 02:00 Nederlandse tijd); de week is de afge
 
 ### Beheer (alleen Tije)
 
-Onder **Profiel → Beheer**: aanmeldingen goedkeuren of afwijzen, accounts blokkeren en deblokkeren, per gebruiker de limiet voor proefnotities instellen (per dag en per 7 dagen; leeg = standaard, 0 = geen nieuwe, of onbeperkt; je ziet ook het gebruik van vandaag en de afgelopen 7 dagen), en 2FA van een account uitzetten (die persoon stelt het dan opnieuw in bij inloggen; doe dit alleen als je zeker weet dat het verzoek van die persoon zelf komt).
+Onder **Profiel → Beheer**: aanmeldingen goedkeuren of afwijzen, accounts blokkeren, deblokkeren en verwijderen, per gebruiker de limiet voor proefnotities instellen (per dag en per 7 dagen; leeg = standaard, 0 = geen nieuwe, of onbeperkt; je ziet ook het gebruik van vandaag en de afgelopen 7 dagen), en 2FA van een account uitzetten.
+
+- **2FA uitzetten:** die persoon stelt 2FA opnieuw in bij de volgende keer inloggen, en heeft daarvoor alleen het wachtwoord nodig. Doe dit dus alleen als je (bijvoorbeeld telefonisch) zeker weet dat het verzoek van die persoon zelf komt. De gebruiker krijgt er een mail over.
+- **Beheer kan tot 24 uur na het inloggen.** Daarna vraagt de app je opnieuw in te loggen met wachtwoord en 2FA-code. Zo kan iemand die je telefoon in handen krijgt terwijl je ingelogd bent, niet aan het beheer komen.
+- **Naam of e-mailadres van iemand wijzigen** kan (nog) niet in de app, wel in het Cloudflare-dashboard (D1 → `wijnapp` → Console), bijv. `UPDATE users SET email = 'nieuw@voorbeeld.nl' WHERE id = 'u_…';`.
+
+### Account verwijderen
+
+Onder **Profiel → Account verwijderen** (met je wachtwoord), of door de beheerder in **Beheer**. Het account van de beheerder zelf kan niet worden verwijderd.
+
+- Je privé-omgeving met alle flessen, notities en foto's wordt gewist, net als al je notities in groepen. Als mede-proever word je uit notities van anderen gehaald.
+- Flessen die je in een groep toevoegde en waar anderen een eigen notitie bij hebben, blijven voor hen bestaan en gaan over naar degene met de oudste notitie. Andere flessen van jou worden verwijderd.
+- Groepen die je maakte gaan over naar het lid dat het langst in de groep zit; zonder andere leden wordt de groep met alle flessen verwijderd.
+- Ook de koppeling met de wijnkelder, e-maillinks, inlogcodes en tellers worden gewist. Je krijgt een bevestiging per mail.
 
 **Wachtwoord vergeten:** via **Wachtwoord vergeten?** op het inlogscherm (link 1 uur geldig). 2FA blijft daarbij nodig.
 
 **Telefoon met de authenticator-app kwijt:** log in met een herstelcode in plaats van de 2FA-code, of laat Tije 2FA uitzetten.
 
-**Geen toegang meer tot je mailbox (bij een code per e-mail):** laat Tije 2FA uitzetten. Bij de volgende keer inloggen (met je wachtwoord) stel je 2FA opnieuw in; kies dan de authenticator-app. Het e-mailadres van een account wijzigen kan (nog) niet in de app.
+**Geen toegang meer tot je mailbox (bij een code per e-mail):** laat Tije 2FA uitzetten en je e-mailadres wijzigen (zie hierboven). Bij de volgende keer inloggen (met je wachtwoord) stel je 2FA opnieuw in; kies dan de authenticator-app.
 
 ### Wijnkelder
 
@@ -175,7 +190,7 @@ Maak op **https://platform.claude.com/settings/keys** een API-sleutel aan (begin
 | `CLOUDFLARE_API_TOKEN` | het Cloudflare API-token (begint met `cfut_`) |
 | `CLOUDFLARE_ACCOUNT_ID` | je Cloudflare Account ID |
 | `ANTHROPIC_API_KEY` | de Claude API-sleutel (begint met `sk-ant-`) |
-| `INITIAL_PINS` | startpincodes, bv. `angela:4821,dorien:1937,tije:6054` |
+| `INITIAL_PINS` | startpincodes, bv. `angela:4821,dorien:1937,tije:6054`; nodig tot iedereen is overgestapt |
 | `RESEND_API_KEY` | API-sleutel van [Resend](https://resend.com) voor alle e-mail (begint met `re_`) |
 | `ALERT_EMAIL` | ontvanger van meldingen aan de beheerder (nieuwe aanmelding, geblokkeerd account); zonder eigen domein bij Resend moet dit het e-mailadres van je Resend-account zijn |
 
@@ -185,6 +200,7 @@ Maak op **https://platform.claude.com/settings/keys** een API-sleutel aan (begin
 |---|---|
 | `D1_DATABASE_ID` | het Database ID van de D1-database `wijnapp` |
 | `MAIL_FROM` | afzender op je eigen, bij Resend geverifieerde domein, bv. `Wijnproefnotities <noreply@mail.jouwdomein.nl>` (zie *Eigen domein voor de app en de e-mail*) |
+| `CONTACT_EMAIL` | contactadres voor vragen over privacy; staat in de privacyverklaring in de app en is dus openbaar (gebruik bijv. een apart adres) |
 
 Automatisch geregeld, hoef je niet in te stellen:
 - `SESSION_SECRET` wordt bij de eerste uitrol willekeurig aangemaakt en in Cloudflare bewaard. **Verander of verwijder deze nooit:** behalve de sessies zijn ook de wachtwoord-hashes en de versleutelde 2FA-sleutels ervan afhankelijk. Een nieuwe waarde betekent dat niemand meer kan inloggen.
@@ -240,20 +256,23 @@ Eén domein (hier `wijnproefnotities.app`) kan voor allebei: de app op het domei
   - Wachtwoorden en pincodes worden gehasht opgeslagen (PBKDF2-SHA256, 100.000 rondes, unieke salt per gebruiker); wachtwoorden daarnaast met een geheime "pepper" afgeleid van `SESSION_SECRET`, zodat een gelekte database alleen niet genoeg is om ze te kraken.
   - 2FA met een authenticator-app volgens TOTP (RFC 6238, 30 seconden, 6 cijfers). Een code werkt maar één keer. De 2FA-sleutel staat versleuteld (AES-GCM) in de database; herstelcodes alleen als hash. Na elke inlog met de app komt er een melding per mail.
   - 2FA per e-mail: de code wordt pas verstuurd na het juiste wachtwoord, is 10 minuten geldig, werkt één keer, staat alleen als hash in de database en vervalt na 5 foute pogingen. Max. 10 codes per account per dag. Let op: wie je mailbox overneemt, kan via *Wachtwoord vergeten* ook je wachtwoord vervangen; met een code per e-mail is je mailbox dus in feite de sleutel. Daarom is de app de veiligste keuze en gebruikt de beheerder altijd de app.
-  - Wisselen van 2FA-methode kan alleen met je huidige wachtwoord en logt je overal uit.
+  - Wisselen van 2FA-methode, je wachtwoord wijzigen en je account verwijderen kan alleen met je huidige wachtwoord (max. 10 foute pogingen per dag, ook als iemand je sessie heeft).
+  - **Meldingen per mail** bij een gewijzigd wachtwoord (ook via *Wachtwoord vergeten*), een gewijzigde 2FA, 2FA uitgezet door de beheerder, en een verwijderd account.
   - Inloggen gaat in twee stappen: na het juiste wachtwoord krijg je alleen een kortlevend tussenbewijs waarmee je niets anders kunt dan de 2FA-code invoeren.
   - Foutmeldingen verraden niet of een e-mailadres bestaat.
-  - Per account max. 10 foute wachtwoorden en 10 foute 2FA-codes per dag; per netwerk max. 50 inlogpogingen en 10 aanmeldingen per dag.
+  - Foute wachtwoorden: max. 10 per account per netwerk per dag, en 50 per account per dag over alle netwerken samen. Foute 2FA-codes: max. 10 per account per dag (daarvoor moet het wachtwoord al kloppen). Per netwerk max. 50 inlogpogingen en 10 aanmeldingen per dag.
   - E-maillinks (bevestigen, wachtwoord herstellen) zijn eenmalig, verlopen, en worden alleen als hash bewaard.
   - Wachtwoord wijzigen of herstellen logt je overal uit.
-  - Sessies zijn ondertekend (HMAC) en 180 dagen geldig.
+  - Sessies zijn ondertekend (HMAC) en 180 dagen geldig; beheer kan alleen tot 24 uur na het inloggen.
 - **Bescherming tegen raden:**
   - Elke poging wordt vóór de controle in één databasestap geteld; een geslaagde poging telt achteraf niet mee. Ook veel pogingen tegelijk komen zo niet langs de blokkade.
-  - Per account geldt een plafond van **5 foute pogingen per dag** (UTC-dag, dus tot 01:00 of 02:00 Nederlandse tijd), over alle netwerken en apparaten samen. Na elke foute poging zie je hoeveel pogingen je nog hebt; na de 5e is het account geblokkeerd tot dat tijdstip, ook voor de juiste pincode. Wie al ingelogd is, merkt niets.
-  - Per netwerk (IP-adres, IPv6 per /64) wordt bijgehouden waar de foute pogingen vandaan kwamen, alleen ter informatie in de e-mail bij een blokkade.
+  - De blokkade voor foute wachtwoorden geldt **per account en per netwerk** (IP-adres, IPv6 per /64): wie vanaf één netwerk je wachtwoord probeert te raden, blokkeert alleen dat netwerk, niet jou. Pas na 50 foute pogingen op één dag (vanaf minstens 5 netwerken) gaat het hele account dicht. Een dag is een UTC-dag (tot 01:00 of 02:00 Nederlandse tijd).
+  - Pincodes (tot de overstap): per account max. **5 foute pogingen per dag**, over alle netwerken en apparaten samen. Na elke foute poging zie je hoeveel pogingen je nog hebt; na de 5e is het account tot de volgende dag geblokkeerd voor inloggen met pincode, ook voor de juiste pincode. Na de overstap werkt de pincode niet meer.
   - Wie al ingelogd is, merkt niets van een blokkade.
+  - Vrijgeven kan in het Cloudflare-dashboard (D1 → `wijnapp` → Console); de query staat in de e-mail bij een blokkade.
   - Onder **Profiel** zie je hoeveel mislukte inlogpogingen er vandaag op jouw account zijn gedaan.
-  - **E-mail bij een blokkade:** zodra een account de 5e foute pincode van de dag krijgt, gaat er één e-mail naar `ALERT_EMAIL`, met het account, het tijdstip, het aantal netwerken met foute pogingen en wat je kunt doen. Verstuurd via Resend, vanaf `onboarding@resend.dev`. Zonder `RESEND_API_KEY` of `ALERT_EMAIL` wordt er niets verstuurd; de uitrol waarschuwt dan.
+  - **E-mail bij een blokkade:** bij elke blokkade (pincode, een netwerk, het hele account, of 2FA-codes) gaat er één e-mail naar `ALERT_EMAIL`, met het account, het tijdstip, de netwerken met foute pogingen en wat je kunt doen. Zonder `RESEND_API_KEY` of `ALERT_EMAIL` wordt er niets verstuurd; de uitrol waarschuwt dan.
+  - Dagtellers (waar IP-adressen in staan) worden na 30 dagen gewist.
 - **CSV-export:** tekst die met `=`, `+`, `-` of `@` begint, krijgt een apostrof ervoor. Zo voert Excel (of Numbers, Google Sheets) iets als `=HYPERLINK(...)` uit een notitie nooit als formule uit.
 - **Invoer:** datums (proefdatum, aankoopdatum) worden op de server alleen als echte datum `JJJJ-MM-DD` geaccepteerd, en de app en de deelpagina escapen alle tekst voordat die in de pagina komt.
 - **Security-headers:**
@@ -268,13 +287,14 @@ Eén domein (hier `wijnproefnotities.app`) kan voor allebei: de app op het domei
 - **Openbare deelpagina's:**
   - Die staan op `…/s/<id>`. Iedereen met de link kan ze bekijken; het id is willekeurig en niet te raden.
   - Op een deelpagina staan de foto, de wijn, de scores en de notities, en bij gekochte wijnen ook winkel en prijs.
-  - Van wie een wijn gekregen is, staat er niet op.
+  - Van wie een wijn gekregen is, staat er niet op. Proevers staan er met hun voornaam op.
 - **Oud adres (`wijnapp-api….workers.dev`):**
   - Dat adres stuurt alleen nog oude deellinks door naar het nieuwe adres en toont oude foto's.
   - De API is daar niet meer bereikbaar.
 - **Privé:** de server geeft flessen alleen aan leden van de omgeving waarin ze staan, en privé-notities en privé-flessen alleen aan de maker. Andere gebruikers en de openbare deelpagina krijgen ze ook niet via de API.
 - **Deelpagina's** werken alleen voor flessen waarvan de deellink aan staat en die niet privé zijn.
-- **Wie mag wat wijzigen:** alleen degene die een wijn heeft toegevoegd kan die bewerken, verwijderen, verplaatsen of de deellink aan- en uitzetten. Iedereen beheert alleen de eigen proefnotitie.
+- **Wie mag wat wijzigen:** alleen degene die een wijn heeft toegevoegd kan die bewerken, verwijderen, verplaatsen of de openbare deellink aanzetten; uitzetten kan iedereen die de fles ziet. Iedereen beheert alleen de eigen proefnotitie.
+- **Privacyverklaring:** in de app onder `#/privacy` (link op het inlogscherm, bij registreren en in Profiel). Met de GitHub-variabele `CONTACT_EMAIL` staat daar een contactadres in. Dit is een praktische basis, geen juridisch advies.
 - **Foto's naar Anthropic:** voor de herkenning gaan foto's naar de Claude API van Anthropic. Zet geen persoonlijke dingen in beeld.
 
 ## AI-instellingen
@@ -296,6 +316,7 @@ npm install
 cat > .dev.vars <<'EOF'
 SESSION_SECRET="lokaal-geheim-0123456789abcdef"
 INITIAL_PINS="angela:1111,dorien:2222,tije:3333"
+MAIL_DEV_LOG="1"   # mails (links, codes) in het logboek in plaats van versturen; nooit in productie
 # ANTHROPIC_API_KEY="sk-ant-..."   # optioneel, voor echte herkenning
 EOF
 npm run db:migrate:local
@@ -305,3 +326,5 @@ npx wrangler dev --var "ALLOWED_ORIGINS:http://127.0.0.1:8788" --var "APP_URL:ht
 cd pages && rm -rf public && cp -r ../web public && echo 'window.WIJN_CONFIG = { apiUrl: "" };' > public/config.js
 ../worker/node_modules/.bin/wrangler pages dev --port 8788
 ```
+
+Lokaal log je in met de pincodes uit `INITIAL_PINS` en kun je overstappen; e-maillinks en codes (overstap, registratie) staan in het logboek van `wrangler dev`. Beheer kan pas als Tije lokaal is overgestapt.

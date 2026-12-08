@@ -377,3 +377,9 @@ code.secret { display: inline-block; font-size: 1rem; letter-spacing: .08em; bac
 .btn.mfa-opt .small { font-weight: 400; opacity: .9; }
 .limits-row { display: flex; gap: 10px; }
 .limits-row > .field { flex: 1 1 0; min-width: 0; margin: 0; }
+
+/* Privacyverklaring */
+.privacy { font-size: .95rem; line-height: 1.5; }
+.privacy ul { padding-left: 20px; margin: 6px 0; }
+.privacy li + li { margin-top: 4px; }
+.privacy h3 { font-size: 1rem; }

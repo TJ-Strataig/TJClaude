@@ -21,6 +21,7 @@ export interface SessionUser {
   role: string; // admin | user
   legacy: boolean; // Angela, Dorien, Tije
   mfa: boolean; // ingelogd met wachtwoord + 2FA (niet met pincode)
+  auth_at: number; // tijdstip van de laatste aanmelding (wachtwoord + 2FA, pincode, of wachtwoordwijziging)
 }
 
 async function hmacKey(env: Env): Promise<CryptoKey> {
@@ -103,11 +104,22 @@ export async function releaseDailySlot(env: Env, kind: string, userId: string): 
     .run();
 }
 
+/** Foute pincodes, wachtwoorden en 2FA-codes voor dit account vandaag (alle netwerken samen). */
 export async function failedLoginsToday(env: Env, userId: string): Promise<number> {
-  const row = await env.DB.prepare("SELECT count FROM daily_counters WHERE kind = 'login' AND user_id = ? AND day = ?")
+  const row = await env.DB.prepare("SELECT COALESCE(SUM(count), 0) AS c FROM daily_counters WHERE kind IN ('login', 'pwlogin', 'totp') AND user_id = ? AND day = ?")
     .bind(userId, utcDay())
-    .first<{ count: number }>();
-  return row?.count ?? 0;
+    .first<{ c: number }>();
+  return row?.c ?? 0;
+}
+
+/** Af en toe opruimen: dagtellers en IP-regels (met IP-adressen) ouder dan 30 dagen, verlopen e-maillinks en codes. */
+export async function cleanupOld(env: Env, now = Date.now()): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM login_attempts WHERE updated_at < ? AND locked_until < ?").bind(now - 30 * 86400_000, now),
+    env.DB.prepare("DELETE FROM daily_counters WHERE day < ?").bind(utcDay(now - 30 * 86400_000)),
+    env.DB.prepare("DELETE FROM auth_tokens WHERE expires_at < ?").bind(now),
+    env.DB.prepare("DELETE FROM email_codes WHERE expires_at < ?").bind(now),
+  ]);
 }
 
 /**
@@ -125,8 +137,14 @@ export function unblockTime(now = Date.now()): string {
   return `${nlNext === nlToday ? "vannacht" : "morgen"} ${time} (Nederlandse tijd)`;
 }
 
-/** onBlocked wordt aangeroepen bij de foute poging die het dagplafond bereikt (precies één keer per blokkade). */
-export type OnBlocked = (user: { id: string; name: string }, limit: number) => void;
+/** Wat er geblokkeerd raakte: foute pincodes, foute wachtwoorden (per netwerk of voor het hele account) of foute 2FA-codes. */
+export interface BlockInfo {
+  what: "pincode" | "wachtwoord" | "2fa";
+  scope: "netwerk" | "account";
+  limit: number;
+}
+/** onBlocked wordt aangeroepen bij de foute poging die een dagplafond bereikt (precies één keer per blokkade). */
+export type OnBlocked = (user: { id: string; name: string }, info: BlockInfo) => void;
 
 export async function login(env: Env, userId: string, pin: string, ip: string, onBlocked?: OnBlocked): Promise<{ token: string; user: SessionUser }> {
   const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first<UserRow & { legacy: number; password_hash: string | null; email_verified: number; status: string }>();
@@ -139,12 +157,7 @@ export async function login(env: Env, userId: string, pin: string, ip: string, o
   const now = Date.now();
 
   // Af en toe opruimen (oude IP-regels en dagtellers ouder dan 30 dagen).
-  if (Math.random() < 0.05) {
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM login_attempts WHERE updated_at < ? AND locked_until < ?").bind(now - 30 * 86400_000, now),
-      env.DB.prepare("DELETE FROM daily_counters WHERE day < ?").bind(utcDay(now - 30 * 86400_000)),
-    ]);
-  }
+  if (Math.random() < 0.05) await cleanupOld(env, now);
 
   // 1. Dagplafond per account, atomisch vóór de controle van de pincode (ook veel gelijktijdige pogingen komen er niet
   //    langs). Geldt over alle netwerken en apparaten samen; een geslaagde poging telt achteraf niet mee.
@@ -182,7 +195,7 @@ export async function login(env: Env, userId: string, pin: string, ip: string, o
       .bind(user.id, ip, now)
       .run();
     if (failedToday >= DAILY_FAILED_LIMIT) {
-      onBlocked?.({ id: user.id, name: user.name }, DAILY_FAILED_LIMIT);
+      onBlocked?.({ id: user.id, name: user.name }, { what: "pincode", scope: "account", limit: DAILY_FAILED_LIMIT });
       throw new HttpError(401, `Onjuiste pincode. Dit account is nu geblokkeerd tot ${unblockTime(now)} na ${DAILY_FAILED_LIMIT} foute pincodes vandaag. Apparaten waarop je al bent ingelogd blijven werken.`);
     }
     const left = DAILY_FAILED_LIMIT - failedToday;
@@ -194,13 +207,14 @@ export async function login(env: Env, userId: string, pin: string, ip: string, o
   await releaseDailySlot(env, "login", user.id);
   return {
     token: await createToken(env, user),
-    user: { id: user.id, name: user.name, must_change_pin: user.pin_is_initial === 1, role: (user as any).role ?? "user", legacy: true, mfa: false },
+    user: { id: user.id, name: user.name, must_change_pin: user.pin_is_initial === 1, role: (user as any).role ?? "user", legacy: true, mfa: false, auth_at: now },
   };
 }
 
-/** Sessietoken. mfa = ingelogd met wachtwoord + 2FA (vereist voor beheer). */
+/** Sessietoken. mfa = ingelogd met wachtwoord + 2FA (vereist voor beheer); iat = tijdstip van de aanmelding. */
 export async function createToken(env: Env, user: Pick<UserRow, "id" | "session_version">, mfa = false): Promise<string> {
-  return signPayload(env, { u: user.id, v: user.session_version, m: mfa ? 1 : 0, exp: Date.now() + SESSION_DAYS * 86400_000 });
+  const now = Date.now();
+  return signPayload(env, { u: user.id, v: user.session_version, m: mfa ? 1 : 0, iat: now, exp: now + SESSION_DAYS * 86400_000 });
 }
 
 /** Ondertekend object (sessies en tussenstappen van het inloggen). */
@@ -233,7 +247,7 @@ export async function authenticate(req: Request, env: Env): Promise<SessionUser>
   const header = req.headers.get("authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) throw new HttpError(401, "Niet ingelogd");
-  const data = await verifyPayload<{ u: string; v: number; m?: number; t?: string; exp: number }>(env, token);
+  const data = await verifyPayload<{ u: string; v: number; m?: number; t?: string; iat?: number; exp: number }>(env, token);
   // Tokens met een type (t) zijn tussenstappen van het inloggen, geen sessies.
   if (!data || data.t) throw new HttpError(401, "Sessie verlopen");
   const user = await env.DB.prepare("SELECT id, name, session_version, pin_is_initial, status, role, legacy FROM users WHERE id = ?")
@@ -247,6 +261,8 @@ export async function authenticate(req: Request, env: Env): Promise<SessionUser>
     role: user.role,
     legacy: user.legacy === 1,
     mfa: data.m === 1,
+    // Oude tokens zonder iat: aanmelding = verloopdatum − 180 dagen.
+    auth_at: typeof data.iat === "number" ? data.iat : data.exp - SESSION_DAYS * 86400_000,
   };
 }
 

@@ -3,12 +3,13 @@
  * De eigenaar nodigt bestaande, actieve gebruikers uit (op e-mailadres); de uitgenodigde moet accepteren.
  * Flessen en notities in een groep zijn zichtbaar voor alle actieve leden van die groep.
  */
-import { SessionUser } from "./auth";
+import { SessionUser, releaseDailySlot, takeDailySlot } from "./auth";
 import { appLink, mailReady, sendMail } from "./mail";
 import { Env, HttpError, randomId } from "./util";
 
 const MAX_GROUPS_OWNED = 20;
 const MAX_MEMBERS = 30;
+const INVITES_PER_DAY = 20; // uitnodigingen per gebruiker per dag (elke uitnodiging is een mail)
 
 export const personalSpaceId = (userId: string) => `p_${userId}`;
 
@@ -108,12 +109,18 @@ export async function inviteToGroup(env: Env, user: SessionUser, spaceId: string
   if (target.id === user.id) throw new HttpError(400, "Je zit zelf al in deze groep.");
   const count = await env.DB.prepare("SELECT COUNT(*) AS c FROM space_members WHERE space_id = ?").bind(spaceId).first<{ c: number }>();
   if ((count?.c ?? 0) >= MAX_MEMBERS) throw new HttpError(429, `Een groep kan maximaal ${MAX_MEMBERS} leden hebben.`);
+  if ((await takeDailySlot(env, "invite", user.id, INVITES_PER_DAY)) === null) {
+    throw new HttpError(429, `Je kunt maximaal ${INVITES_PER_DAY} uitnodigingen per dag versturen. Probeer het morgen opnieuw.`);
+  }
   const res = await env.DB.prepare(
     "INSERT OR IGNORE INTO space_members (space_id, user_id, role, status, invited_by, created_at) VALUES (?, ?, 'member', 'invited', ?, ?)",
   )
     .bind(spaceId, target.id, user.id, Date.now())
     .run();
-  if (!res.meta.changes) throw new HttpError(409, `${target.name} is al lid of al uitgenodigd.`);
+  if (!res.meta.changes) {
+    await releaseDailySlot(env, "invite", user.id);
+    throw new HttpError(409, `${target.name} is al lid of al uitgenodigd.`);
+  }
   if (mailReady(env)) {
     const group = await env.DB.prepare("SELECT name FROM spaces WHERE id = ?").bind(spaceId).first<{ name: string }>();
     await sendMail(env, target.email, `Uitnodiging voor de groep "${group?.name}" in Wijnproefnotities`, [
@@ -138,15 +145,36 @@ export async function leaveGroup(env: Env, user: SessionUser, spaceId: string) {
   const s = await activeSpace(env, user.id, spaceId);
   if (!s || s.kind !== "group") throw new HttpError(404, "Groep niet gevonden");
   if (s.owner_id === user.id) throw new HttpError(400, "Je hebt deze groep gemaakt. Verwijder de groep, of verwijder eerst de andere leden.");
+  const moved = await takeOwnWinesHome(env, spaceId, user.id);
   await env.DB.prepare("DELETE FROM space_members WHERE space_id = ? AND user_id = ?").bind(spaceId, user.id).run();
-  return mySpaces(env, user.id);
+  return { ...(await mySpaces(env, user.id)), moved };
 }
 
 export async function removeMember(env: Env, user: SessionUser, spaceId: string, memberId: string) {
   await requireOwnedGroup(env, user, spaceId);
   if (memberId === user.id) throw new HttpError(400, "Je kunt jezelf niet verwijderen.");
+  await takeOwnWinesHome(env, spaceId, memberId);
   await env.DB.prepare("DELETE FROM space_members WHERE space_id = ? AND user_id = ?").bind(spaceId, memberId).run();
   return mySpaces(env, user.id);
+}
+
+/**
+ * Bij vertrekken uit (of verwijderd worden uit) een groep: je eigen flessen waar alleen jij een notitie bij hebt
+ * (geen notities of mede-proevers van anderen) gaan mee naar je privé-omgeving, zonder openbare deellink.
+ * Flessen waar anderen ook bij hebben geproefd blijven in de groep. Geeft het aantal verplaatste flessen terug.
+ */
+async function takeOwnWinesHome(env: Env, spaceId: string, userId: string): Promise<number> {
+  const member = await env.DB.prepare("SELECT status FROM space_members WHERE space_id = ? AND user_id = ?").bind(spaceId, userId).first<{ status: string }>();
+  if (member?.status !== "active") return 0;
+  await ensurePersonalSpace(env, userId);
+  const res = await env.DB.prepare(
+    `UPDATE wines SET space_id = ?3, public_share = 0, updated_at = ?4
+     WHERE space_id = ?1 AND created_by = ?2
+       AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = wines.id AND (n.user_id <> ?2 OR json_array_length(n.co_tasters) > 0))`,
+  )
+    .bind(spaceId, userId, personalSpaceId(userId), Date.now())
+    .run();
+  return res.meta.changes ?? 0;
 }
 
 export async function deleteGroup(env: Env, user: SessionUser, spaceId: string) {
