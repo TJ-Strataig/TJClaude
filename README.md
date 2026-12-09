@@ -14,36 +14,21 @@ AI-gestuurde portfolio-tracker voor aandelen, ETF's, grondstoffen, crypto, certi
 | Claude | De API-key staat alleen op de server. Opus 5.5 voor analyses, Haiku 5.5 voor snelle taken |
 | Afscherming | Alles behalve de loginpagina vereist een volledige sessie. Verder: CSRF-check op Origin, rate limiting en strikte security-headers |
 
-## Deployen naar Cloudflare
+## Online zetten (alles in het Cloudflare-dashboard)
 
-Vereist Node.js 20+ en een Cloudflare-account (`npx wrangler login`).
+Je hoeft lokaal niets te installeren. Cloudflare bouwt en deployt de app rechtstreeks vanuit GitHub, maakt de D1-database bij de eerste deploy zelf aan, en de Worker maakt daarna zijn eigen tabellen.
 
-```bash
-npm install
+1. **Koppel de repo.** Ga naar **Workers & Pages → Create → Import a repository**, kies deze GitHub-repo en de branch die je wilt deployen. Laat het build command leeg en houd `npx wrangler deploy` als deploy command. Daarna deployt elke push naar die branch automatisch.
+2. **Zet drie secrets.** Ga in de Worker naar **Settings → Variables and Secrets → Add**, kies type *Secret* en maak deze aan:
+   | Naam | Waarde |
+   |---|---|
+   | `ANTHROPIC_API_KEY` | Je Claude API-key |
+   | `SETUP_TOKEN` | Een willekeurige string van minimaal 24 tekens, bijvoorbeeld uit je wachtwoordmanager |
+   | `VAULT_KEY` | Een willekeurige string van minimaal 32 tekens. **Bewaar deze ook in je wachtwoordmanager** |
+3. **Optioneel: een eigen domein.** Voeg het toe via **Settings → Domains & Routes** en zet daar de `workers.dev`-route uit. Doe dit vóór de setup: passkeys zijn gekoppeld aan het domein waarop je ze aanmaakt.
+4. **Setup.** Open `https://<jouw-domein>/login`. Ontbreekt er nog een secret, dan zegt de pagina welke.
 
-# 1. Database aanmaken; zet de getoonde database_id in wrangler.jsonc
-npx wrangler d1 create meridian
-npm run db:migrate
-
-# 2. Secrets instellen (worden gevraagd, komen nooit in git)
-npx wrangler secret put ANTHROPIC_API_KEY
-npx wrangler secret put SETUP_TOKEN     # bijv. uitvoer van: openssl rand -base64 32
-npx wrangler secret put VAULT_KEY       # exact 32 bytes: openssl rand -base64 32
-
-# 3. Deployen
-npm run deploy
-```
-
-Gebruik je een eigen domein, voeg dat dan toe als custom domain van de Worker en zet `RP_ID` (bijv. `meridian.jouwdomein.nl`) en `ORIGIN` (`https://meridian.jouwdomein.nl`) onder `vars` in `wrangler.jsonc`. Passkeys zijn gebonden aan dit domein, dus kies het vóór de eerste setup.
-
-### Eerste keer instellen
-
-1. Open `https://<jouw-domein>/login`. Je ziet het setup-scherm.
-2. Vul het `SETUP_TOKEN` in en maak een passkey aan.
-3. Scan de QR-code met je authenticator-app (1Password, Google Authenticator, Aegis, …) en vul de code in.
-4. **Bewaar de 10 herstelcodes** op een veilige plek, los van je telefoon.
-
-Daarna is setup gesloten: een tweede account aanmaken is niet mogelijk. Je kunt `SETUP_TOKEN` desgewenst verwijderen met `npx wrangler secret delete SETUP_TOKEN`.
+Liever vanaf de command line? Dan doe je `npx wrangler login`, daarna `npx wrangler secret put <NAAM>` per secret, en tot slot `npm run deploy`.
 
 ### Bestaande data overzetten
 
@@ -58,11 +43,10 @@ Heb je Meridian eerder lokaal gebruikt? Exporteer daar per profiel een backup vi
 | Herstelcodes bijna op | **Beveiliging → Nieuwe codes** |
 | Alles kwijt | Noodreset via Cloudflare (zie hieronder) |
 
-Noodreset: je data blijft bewaard, alleen de inloggegevens worden gewist.
+Noodreset: je data blijft bewaard, alleen de inloggegevens worden gewist. Open in het dashboard **Storage & Databases → D1 → meridian → Console** en voer dit uit:
 
-```bash
-npx wrangler d1 execute meridian --remote --command \
-  "DELETE FROM credentials; DELETE FROM sessions; DELETE FROM recovery_codes; UPDATE owner SET setup_complete = 0"
+```sql
+DELETE FROM credentials; DELETE FROM sessions; DELETE FROM recovery_codes; UPDATE owner SET setup_complete = 0;
 ```
 
 Daarna kun je via `/login` opnieuw setup doen met het `SETUP_TOKEN`. Zet dat eerst opnieuw als je het had verwijderd.
@@ -77,15 +61,15 @@ Maak `.dev.vars` aan (staat in `.gitignore`):
 
 ```
 SETUP_TOKEN=een-lang-lokaal-token-van-24-tekens-of-meer
-VAULT_KEY=<openssl rand -base64 32>
+VAULT_KEY=een-willekeurige-string-van-32-tekens-of-meer
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 ```bash
-npm run db:migrate:local
-npm run dev          # http://localhost:8787
+npm install
+npm run dev          # http://localhost:8787, tabellen worden automatisch aangemaakt
 ```
 
-Passkeys werken op `localhost` zonder https.
+Passkeys werken op `localhost` zonder https. Let op: in `.dev.vars` begint `#` een commentaar, dus gebruik dat teken daar niet in waarden.
 
 Zie [ROADMAP.md](ROADMAP.md) voor de volgende stappen.

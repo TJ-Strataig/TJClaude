@@ -4,6 +4,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import * as auth from './auth.js';
 import { encryptText, decryptText, json, err } from './lib.js';
+import { ensureSchema } from './schema.js';
 
 // ---------- security headers ----------
 const BASE_HEADERS = {
@@ -42,6 +43,7 @@ const PUBLIC_ASSETS = new Set(['/login', '/login.html', '/login.js', '/login.css
 export default {
   async fetch(request, env, ctx) {
     try {
+      await ensureSchema(env);
       return await handle(request, env, ctx);
     } catch (e) {
       console.error('Unhandled error:', e && e.stack || e);

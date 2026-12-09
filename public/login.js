@@ -127,7 +127,13 @@
     try {
       const st = await api('/api/auth/status', null, 'GET');
       if (st.stage === 'full') return goApp();
-      if (!st.setupComplete) return show('step-setup');
+      if (!st.setupComplete) {
+        show('step-setup');
+        if (st.missing && st.missing.length) {
+          showError('Stel eerst in Cloudflare (Worker → Settings → Variables and Secrets) deze secrets in: ' + st.missing.join(', ') + '.');
+        }
+        return;
+      }
       show(st.stage === 'mfa' ? 'step-totp' : 'step-login');
     } catch (e) {
       show('step-login');

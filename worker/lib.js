@@ -40,9 +40,17 @@ export async function safeEqual(a, b) {
 let cachedKey = null;
 async function vaultKey(env) {
   if (cachedKey) return cachedKey;
-  if (!env.VAULT_KEY) throw new Error('VAULT_KEY ontbreekt (wrangler secret put VAULT_KEY)');
-  const raw = fromB64url(env.VAULT_KEY.replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_'));
-  if (raw.length !== 32) throw new Error('VAULT_KEY moet 32 bytes (base64) zijn');
+  const k = env.VAULT_KEY || '';
+  if (k.length < 32) throw new Error('VAULT_KEY ontbreekt of is korter dan 32 tekens');
+  // A base64-encoded 32-byte key is used as-is; any other long random string
+  // (e.g. from a password manager) is hashed to 32 bytes.
+  let raw = null;
+  if (/^[A-Za-z0-9+/_-]{43}=?$/.test(k)) {
+    try { raw = fromB64url(k.replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')); } catch (e) { raw = null; }
+  }
+  if (!raw || raw.length !== 32) {
+    raw = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)));
+  }
   cachedKey = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
   return cachedKey;
 }

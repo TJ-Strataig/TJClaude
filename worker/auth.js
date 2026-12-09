@@ -168,7 +168,15 @@ async function setChallenge(env, session, challenge) {
 export async function status(request, env) {
   const owner = await getOwner(env);
   const s = await getSession(request, env);
-  return json({ setupComplete: !!(owner && owner.setup_complete), stage: s ? s.stage : null });
+  const setupComplete = !!(owner && owner.setup_complete);
+  const out = { setupComplete, stage: s ? s.stage : null };
+  if (!setupComplete) {
+    out.missing = [];
+    if (!env.SETUP_TOKEN || env.SETUP_TOKEN.length < 24) out.missing.push('SETUP_TOKEN (min. 24 tekens)');
+    if (!env.VAULT_KEY || env.VAULT_KEY.length < 32) out.missing.push('VAULT_KEY (min. 32 tekens)');
+    if (!env.ANTHROPIC_API_KEY) out.missing.push('ANTHROPIC_API_KEY');
+  }
+  return json(out);
 }
 
 // ---- Setup (only while no owner has completed setup) ----
