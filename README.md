@@ -43,7 +43,7 @@ Heb je Meridian eerder lokaal gebruikt? Exporteer daar per profiel een backup vi
 | Herstelcodes bijna op | **Beveiliging → Nieuwe codes** |
 | Alles kwijt | Noodreset via Cloudflare (zie hieronder) |
 
-Noodreset: je data blijft bewaard, alleen de inloggegevens worden gewist. Open in het dashboard **Storage & Databases → D1 → meridian → Console** en voer dit uit:
+Noodreset: je data blijft bewaard, alleen de inloggegevens worden gewist. Open in het dashboard **Storage & Databases → D1 → meridian-portfolio → Console** en voer dit uit:
 
 ```sql
 DELETE FROM credentials; DELETE FROM sessions; DELETE FROM recovery_codes; UPDATE owner SET setup_complete = 0;

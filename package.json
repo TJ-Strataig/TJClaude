@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply meridian --local",
-    "db:migrate": "wrangler d1 migrations apply meridian --remote",
+    "db:migrate:local": "wrangler d1 migrations apply meridian-portfolio --local",
+    "db:migrate": "wrangler d1 migrations apply meridian-portfolio --remote",
     "vendor": "cp node_modules/chart.js/dist/chart.umd.js public/vendor/chart.umd.min.js && cp node_modules/@simplewebauthn/browser/dist/bundle/index.umd.min.js public/vendor/webauthn.umd.min.js && cp node_modules/qrcode-generator/dist/qrcode.js public/vendor/qrcode.js"
   },
   "dependencies": {

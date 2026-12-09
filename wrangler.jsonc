@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "meridian",
+  "name": "meridian-portfolio",
   "main": "worker/index.js",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -17,7 +17,7 @@
       "binding": "DB",
       // No database_id: `wrangler deploy` creates the database on first deploy
       // and finds it by name afterwards. The Worker creates its own tables.
-      "database_name": "meridian",
+      "database_name": "meridian-portfolio",
       "migrations_dir": "migrations"
     }
   ],
@@ -27,7 +27,9 @@
   // Secrets (Cloudflare dashboard → Worker → Settings → Variables and Secrets,
   // or `npx wrangler secret put <NAME>`; never in this file):
   //   ANTHROPIC_API_KEY, SETUP_TOKEN, VAULT_KEY
-  // Optional vars when using a custom domain:
+  // Keep plain-text variables set in the dashboard (e.g. RP_ID, ORIGIN) on deploy
+  "keep_vars": true,
+  // Optional vars when using a custom domain (or set them in the dashboard):
   "vars": {
     // "RP_ID": "meridian.example.com",
     // "ORIGIN": "https://meridian.example.com"
