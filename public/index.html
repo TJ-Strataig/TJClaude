@@ -1169,7 +1169,6 @@
     }
     .modal-overlay.hidden { display: none; }
     /* PIN modal must sit above the login wall (z-index: 100) */
-    #pin-modal { z-index: 110; }
     .modal {
       background: var(--surface);
       border: 1px solid var(--border-strong);
@@ -1941,70 +1940,6 @@
     body.dark .import-table input, body.dark .import-table select { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
 
     /* Login wall overlay */
-    #login-wall {
-      position: fixed;
-      top: var(--suite-bar-h); left: 0; right: 0; bottom: 0;
-      background: radial-gradient(ellipse at top, var(--surface) 0%, var(--bg) 70%);
-      z-index: 100;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-direction: column;
-      padding: 24px;
-    }
-    body.dark #login-wall {
-      background: radial-gradient(ellipse at top, #181B24 0%, #0A0B0D 60%);
-    }
-    .login-wall-card {
-      background: var(--surface);
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius-lg);
-      box-shadow: var(--shadow-lg);
-      padding: 40px 44px;
-      text-align: center;
-      max-width: 440px;
-      width: 100%;
-      position: relative;
-      overflow: hidden;
-    }
-    .login-wall-card::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 3px;
-      background: linear-gradient(90deg, var(--accent), var(--cat-etf), var(--cat-cert));
-    }
-    .login-wall-card h1 {
-      font-family: var(--font-display);
-      font-size: 22px;
-      font-weight: 700;
-      margin-bottom: 8px;
-      color: var(--text);
-      letter-spacing: -0.02em;
-    }
-    .login-wall-card p {
-      color: var(--text-secondary);
-      margin-bottom: 28px;
-      font-size: 13.5px;
-      line-height: 1.55;
-    }
-    .login-wall-profiles { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px; }
-    .login-wall-profile {
-      display: flex; align-items: center; gap: 14px;
-      padding: 12px 14px; border-radius: var(--radius-md);
-      border: 1px solid var(--border); cursor: pointer;
-      transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
-      text-align: left;
-      background: transparent;
-    }
-    .login-wall-profile:hover {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-    }
-    .login-wall-profile .profile-item-avatar { width: 40px; height: 40px; font-size: 14px; }
-    .login-wall-profile-name { font-weight: 600; font-size: 14px; color: var(--text); }
 
     /* Profile switcher */
     .profile-dropdown {
@@ -2110,6 +2045,8 @@
     }
   </style>
   <script src="/vendor/chart.umd.min.js"></script>
+  <script src="/vendor/webauthn.umd.min.js"></script>
+  <script src="/vendor/qrcode.js"></script>
 </head>
 <body>
 
@@ -2125,6 +2062,7 @@
     </div>
     <div class="suite-bar-right">
       <span class="live-indicator" aria-label="Live data"><span class="live-dot" aria-hidden="true"></span> Live</span>
+      <span id="sync-status" class="suite-clock" style="min-width:0;font-size:12px;" role="status" aria-live="polite" title="Synchronisatie"></span>
       <span class="suite-clock" id="clock" aria-label="Huidige tijd"></span>
       <button id="dark-mode-btn" class="suite-icon-btn" onclick="toggleDarkMode()" title="Donkere/lichte modus" aria-label="Donkere/lichte modus">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -2199,9 +2137,9 @@
         </div>
         <div class="nav-group">
           <div class="nav-group-header">Instellingen</div>
-          <button class="nav-item" data-tab="apiconfig" onclick="switchTab('apiconfig')" title="API Configuratie" aria-label="API configuratie">
-            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="15" r="4"/><path d="m10.85 12.15 10-10"/><path d="m18 6 4 4"/><path d="m15 9 4 4"/></svg></span>
-            <span class="nav-label">API configuratie</span>
+          <button class="nav-item" data-tab="apiconfig" onclick="switchTab('apiconfig');loadSecurity()" title="Beveiliging" aria-label="Beveiliging">
+            <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
+            <span class="nav-label">Beveiliging</span>
           </button>
           <button class="nav-item" data-tab="settings" onclick="switchTab('settings')" title="Voorkeuren" aria-label="Voorkeuren">
             <span class="nav-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
@@ -2889,24 +2827,46 @@
       <!-- PAGE: API CONFIGURATIE -->
       <div id="page-apiconfig" class="page">
         <div class="page-header">
-          <div class="page-title">API Configuratie</div>
-          <div class="page-subtitle">Configureer uw Anthropic API-key voor AI-functies</div>
+          <div class="page-title">Beveiliging</div>
+          <div class="page-subtitle">Passkeys, authenticator, herstelcodes en sessies</div>
+        </div>
+        <div id="sec-notice"></div>
+        <div class="card">
+          <div class="card-header"><span class="card-title">Passkeys</span>
+            <button class="btn btn-sm btn-primary" onclick="secAddPasskey()">Passkey toevoegen</button></div>
+          <div class="card-body">
+            <p style="color:var(--text-secondary);margin-bottom:12px;">Voeg een passkey toe per apparaat dat je passkeys niet automatisch synchroniseert (bijv. een hardware-sleutel).</p>
+            <div id="sec-passkeys"><div class="skeleton skeleton-line"></div></div>
+          </div>
         </div>
         <div class="card">
-          <div class="card-header"><span class="card-title">API Key</span></div>
+          <div class="card-header"><span class="card-title">Authenticator-app</span>
+            <button class="btn btn-sm btn-secondary" onclick="secResetTotp()">Opnieuw instellen</button></div>
           <div class="card-body">
-            <div class="alert alert-info">Uw API key wordt <strong>versleuteld</strong> opgeslagen met AES-256-GCM, afgeleid van uw pincode via PBKDF2 (100.000 iteraties). De key is alleen leesbaar tijdens uw sessie. De key wordt alleen naar uw eigen proxy-server gestuurd, nooit naar derden.</div>
+            <p style="color:var(--text-secondary);">Na je passkey vraagt Meridian altijd een 6-cijferige code. Stel opnieuw in als je van telefoon wisselt.</p>
+            <div id="sec-totp" style="margin-top:12px;"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title">Herstelcodes</span>
+            <button class="btn btn-sm btn-secondary" onclick="secNewCodes()">Nieuwe codes</button></div>
+          <div class="card-body">
+            <p style="color:var(--text-secondary);">Nog <strong id="sec-codes-left">?</strong> ongebruikte codes. Een herstelcode vervangt één factor als je je passkey of authenticator kwijt bent.</p>
+            <div id="sec-codes" style="margin-top:12px;"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title">Sessies</span></div>
+          <div class="card-body" style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-secondary" onclick="logout()">Uitloggen</button>
+            <button class="btn btn-danger" onclick="secLogoutAll()">Overal uitloggen</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title">Claude API</span></div>
+          <div class="card-body">
             <div id="api-server-status" style="margin-bottom:12px;"></div>
-            <div class="form-group">
-              <label class="form-label" for="api-key-input">Anthropic API Key</label>
-              <input type="password" id="api-key-input" class="form-control" placeholder="sk-ant-...">
-              <div class="form-hint">Verkrijgbaar op <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a> → API Keys</div>
-            </div>
-            <div style="display:flex;gap:8px;">
-              <button class="btn btn-primary" onclick="saveApiKey()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>Opslaan</span></button>
-              <button class="btn btn-danger" onclick="removeApiKey()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg><span>Verwijderen</span></button>
-              <button class="btn btn-secondary" onclick="testApiKey()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/></svg><span>Testen</span></button>
-            </div>
+            <button class="btn btn-secondary" onclick="testApiKey()"><span>Verbinding testen</span></button>
             <div id="api-test-result" style="margin-top:12px;"></div>
           </div>
         </div>
@@ -2975,11 +2935,6 @@
               <input type="text" id="profile-name" class="form-control" placeholder="bijv. Thomas, Zakelijk, Kinderen">
             </div>
             <div class="form-group">
-              <label class="form-label required">Pincode (6 cijfers, max 2 dezelfde)</label>
-              <input type="password" id="profile-pin" class="form-control" maxlength="6" placeholder="bijv. 314592" inputmode="numeric" pattern="[0-9]*">
-              <div class="form-hint" id="pin-hint">Kies 6 cijfers. Maximaal 2 dezelfde cijfers toegestaan.</div>
-            </div>
-            <div class="form-group">
               <label class="form-label">AI Profielfoto (beschrijf kort)</label>
               <input type="text" id="profile-avatar-prompt" class="form-control" placeholder="bijv. een blauwe uil met een bril, een stoere leeuw">
               <div class="form-hint">De AI genereert een unieke avatar op basis van uw beschrijving.</div>
@@ -3021,19 +2976,6 @@
   </div>
 
   <!-- MODAL: PIN INVOER -->
-  <div id="pin-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
-    <div class="modal-content" style="max-width:360px;text-align:center;">
-      <h2 id="pin-modal-title" style="margin-bottom:8px;">Profiel Ontgrendelen</h2>
-      <p style="color:var(--gray-600);margin-bottom:16px;" id="pin-modal-sub">Voer de 6-cijferige pincode in</p>
-      <input type="password" id="pin-modal-input" class="form-control" maxlength="6" inputmode="numeric" pattern="[0-9]*" style="text-align:center;font-size:24px;letter-spacing:8px;margin-bottom:12px;">
-      <div id="pin-modal-error" style="color:var(--value-negative);font-size:13px;margin-bottom:8px;"></div>
-      <div style="display:flex;gap:8px;justify-content:center;">
-        <button class="btn btn-secondary" onclick="document.getElementById('pin-modal').style.display='none'">Annuleren</button>
-        <button class="btn btn-primary" onclick="verifyPin()">Ontgrendelen</button>
-      </div>
-    </div>
-  </div>
-
   <!-- MODAL: POSITIE BEWERKEN -->
   <div id="edit-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
     <div class="modal-content" style="max-width:560px;">
@@ -3152,18 +3094,145 @@
   <!-- PROFILE SWITCHER DROPDOWN -->
   <div id="profile-dropdown" class="profile-dropdown" style="display:none;"></div>
 
-  <!-- LOGIN WALL -->
-  <div id="login-wall">
-    <div class="login-wall-card">
-      <h1 style="display:inline-flex;align-items:center;gap:10px;justify-content:center;"><span style="color:var(--accent);display:inline-flex;"><svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 L22 8 L12 14 L2 8 Z"/><path d="M2 16 L12 22 L22 16"/><path d="M2 12 L12 18 L22 12" opacity="0.55"/></svg></span>Meridian</h1>
-      <p>Selecteer een profiel om in te loggen</p>
-      <div id="login-wall-profiles"></div>
-      <button class="btn btn-primary" onclick="showCreateProfile()" style="width:100%;justify-content:center;margin-bottom:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nieuw profiel aanmaken</span></button>
-      <button class="btn btn-secondary" onclick="createDemoProfile()" style="width:100%;justify-content:center;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg><span>Probeer demo-account</span></button>
-    </div>
-  </div>
 
 <script>
+// ============================================================
+// Vault sync — the app keeps using localStorage; selected keys are mirrored
+// to the server (encrypted at rest) so every device sees the same data.
+// Conflicts: last writer wins; other devices pull when they regain focus.
+// ============================================================
+const MeridianSync = (function() {
+  const SYNC_RE = /^(meridian-profiles|meridian-prefs|profile-[A-Za-z0-9_-]+-(portfolio|savings|snapshots))$/;
+  let version = 0, timer = null, inflight = null, dirty = false, applying = false, ready = false;
+
+  function setStatus(text, tone) {
+    const el = document.getElementById('sync-status');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = tone === 'error' ? 'var(--value-negative)' : 'var(--text-tertiary)';
+  }
+  function snapshot() {
+    const data = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (SYNC_RE.test(k)) data[k] = localStorage.getItem(k);
+    }
+    return data;
+  }
+  function apply(data) {
+    applying = true;
+    try {
+      const keep = new Set(Object.keys(data));
+      const local = [];
+      for (let i = 0; i < localStorage.length; i++) local.push(localStorage.key(i));
+      local.forEach(function(k) { if (SYNC_RE.test(k) && !keep.has(k)) localStorage.removeItem(k); });
+      Object.keys(data).forEach(function(k) { if (SYNC_RE.test(k)) localStorage.setItem(k, String(data[k])); });
+    } finally { applying = false; }
+  }
+  async function request(method, body, keepalive) {
+    const resp = await fetch('/api/vault', {
+      method: method, keepalive: !!keepalive,
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    if (resp.status === 401) { window.location.href = '/login'; throw new Error('Sessie verlopen'); }
+    const data = await resp.json().catch(function() { return {}; });
+    return { status: resp.status, data: data };
+  }
+  async function push(keepalive) {
+    if (!ready) return;
+    if (inflight) { dirty = true; return inflight; }
+    dirty = false;
+    setStatus('Opslaan…');
+    inflight = (async function() {
+      try {
+        let r = await request('PUT', { version: version, data: snapshot() }, keepalive);
+        if (r.status === 409) {
+          // Someone else wrote first; this device's change is newer, so write on top
+          version = r.data.version || 0;
+          r = await request('PUT', { version: version, data: snapshot() }, keepalive);
+        }
+        if (r.status !== 200) throw new Error(r.data.error || ('Fout ' + r.status));
+        version = r.data.version;
+        setStatus('Gesynchroniseerd');
+      } catch (e) {
+        console.warn('Sync fout:', e);
+        setStatus('Niet gesynchroniseerd', 'error');
+        dirty = true;
+      } finally {
+        inflight = null;
+        if (dirty) schedule();
+      }
+    })();
+    return inflight;
+  }
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(function() { timer = null; push(); }, 1200);
+  }
+  async function pull() {
+    const r = await request('GET');
+    if (r.status !== 200) throw new Error(r.data.error || ('Fout ' + r.status));
+    return r.data;
+  }
+  function rerender() {
+    try {
+      updateStorageKeys(); loadPrefs(); updateProfileUI();
+      renderPortfolio(); renderSavings(); renderWealthOverview();
+    } catch (e) { console.warn(e); }
+  }
+
+  // Mirror writes to synced keys (patch the prototype: assigning to localStorage.setItem would store an item)
+  const origSet = Storage.prototype.setItem, origRemove = Storage.prototype.removeItem;
+  Storage.prototype.setItem = function(k, v) {
+    origSet.call(this, k, v);
+    if (this === window.localStorage && !applying && SYNC_RE.test(k)) schedule();
+  };
+  Storage.prototype.removeItem = function(k) {
+    origRemove.call(this, k);
+    if (this === window.localStorage && !applying && SYNC_RE.test(k)) schedule();
+  };
+
+  return {
+    async init() {
+      setStatus('Laden…');
+      try {
+        const remote = await pull();
+        version = remote.version || 0;
+        if (remote.data) apply(remote.data);
+        ready = true;
+        setStatus('Gesynchroniseerd');
+        // First run: upload whatever this browser already has
+        if (!remote.data && Object.keys(snapshot()).length) schedule();
+      } catch (e) {
+        console.warn('Kluis laden mislukt:', e);
+        setStatus('Offline — wijzigingen niet opgeslagen', 'error');
+      }
+    },
+    start() {
+      document.addEventListener('visibilitychange', async function() {
+        if (document.visibilityState === 'hidden') {
+          if (timer) { clearTimeout(timer); timer = null; push(true); }
+          return;
+        }
+        if (!ready || timer || inflight || dirty) return;
+        try {
+          const remote = await pull();
+          if ((remote.version || 0) > version && remote.data) {
+            version = remote.version;
+            apply(remote.data);
+            rerender();
+          }
+        } catch (e) {}
+      });
+    },
+    async flush() {
+      if (timer) { clearTimeout(timer); timer = null; await push(); }
+      else if (inflight) await inflight;
+    }
+  };
+})();
+
 // ============================================================
 // Meridian Portfolio Intelligence — Core Utilities
 // ============================================================
@@ -3185,11 +3254,6 @@ function savePortfolio(data) { localStorage.setItem(STORAGE_KEY, JSON.stringify(
 // 2. TAB SWITCHING
 // ------------------------------------------------------------
 function switchTab(tabName) {
-  // Block navigation when not logged in (except newprofile page)
-  if (!isLoggedIn() && tabName !== 'newprofile') {
-    updateProfileUI(); // Show login wall
-    return;
-  }
   // Update sidebar nav items
   document.querySelectorAll('.sidebar .nav-item').forEach(function(n) {
     n.classList.remove('active');
@@ -3385,24 +3449,12 @@ async function callClaude(messages, opts = {}) {
   };
   if (opts.webSearch) body.web_search = true;
   const headers = { 'Content-Type': 'application/json' };
-  // Plaintext keys are only kept for this tab (sessionStorage), never on disk
-  let clientKey = sessionStorage.getItem('meridian-api-key');
-  if (localStorage.getItem('meridian-api-key')) {
-    // Migrate legacy plaintext key out of persistent storage
-    clientKey = clientKey || localStorage.getItem('meridian-api-key');
-    sessionStorage.setItem('meridian-api-key', clientKey);
-    localStorage.removeItem('meridian-api-key');
-  }
-  if (!clientKey && sessionCryptoKey) {
-    const encKey = localStorage.getItem('meridian-api-key-enc');
-    if (encKey) clientKey = await decryptData(sessionCryptoKey, encKey);
-  }
-  if (clientKey) headers['x-api-key'] = clientKey;
   const resp = await fetch(API_URL, {
     method: 'POST',
     headers: headers,
     body: JSON.stringify(body)
   });
+  if (resp.status === 401) { window.location.href = '/login'; throw new Error('Sessie verlopen'); }
   if (!resp.ok) {
     let msg = '';
     try { msg = (await resp.json()).error || ''; } catch (e) {}
@@ -4396,29 +4448,6 @@ function initDarkMode() {
 }
 
 // ============ API CONFIGURATIE ============
-async function saveApiKey() {
-  const key = document.getElementById('api-key-input').value.trim();
-  if (!key || !key.startsWith('sk-ant-')) { showError('Voer een geldige API key in (begint met sk-ant-).'); return; }
-  if (sessionCryptoKey) {
-    const encrypted = await encryptData(sessionCryptoKey, key);
-    localStorage.setItem('meridian-api-key-enc', encrypted);
-    localStorage.removeItem('meridian-api-key');
-  } else {
-    // No unlocked profile (e.g. demo): keep the key only for this browser tab
-    sessionStorage.setItem('meridian-api-key', key);
-  }
-  document.getElementById('api-key-input').value = '';
-  document.getElementById('api-test-result').innerHTML = sessionCryptoKey
-    ? '<span class="positive">✅ API key versleuteld opgeslagen.</span>'
-    : '<span class="positive">✅ API key actief voor dit tabblad.</span> <span style="color:var(--text-tertiary);">Niet permanent opgeslagen omdat dit profiel geen pincode heeft.</span>';
-}
-function removeApiKey() {
-  sessionStorage.removeItem('meridian-api-key');
-  localStorage.removeItem('meridian-api-key');
-  localStorage.removeItem('meridian-api-key-enc');
-  document.getElementById('api-key-input').value = '';
-  document.getElementById('api-test-result').innerHTML = '<span style="color:var(--gray-600);">API key verwijderd uit browser.</span>';
-}
 async function testApiKey() {
   const resultEl = document.getElementById('api-test-result');
   resultEl.innerHTML = '<div class="loading-spinner"></div> Testen...';
@@ -4426,22 +4455,114 @@ async function testApiKey() {
     const text = await callClaude([{ role: 'user', content: 'Zeg alleen: "API werkt correct!"' }], { task: 'test' });
     resultEl.innerHTML = '<span class="positive">✅ ' + escapeHtml(text) + '</span>';
   } catch (e) {
-    resultEl.innerHTML = '<span class="negative" style="display:inline-flex;align-items:center;gap:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>' + e.message + '</span></span>';
+    resultEl.innerHTML = '<span class="negative">' + escapeHtml(e.message) + '</span>';
   }
 }
-async function checkServerKey() {
+
+// ============ BEVEILIGING (passkeys, TOTP, herstelcodes) ============
+async function secApi(path, body, method) {
+  method = method || 'POST';
+  const resp = await fetch(path, {
+    method: method,
+    headers: { 'Content-Type': 'application/json' },
+    body: method === 'GET' ? undefined : JSON.stringify(body || {})
+  });
+  if (resp.status === 401) { window.location.href = '/login'; throw new Error('Sessie verlopen'); }
+  let data = {};
+  try { data = await resp.json(); } catch (e) {}
+  if (!resp.ok) {
+    const e = new Error(data.error || ('Fout ' + resp.status));
+    e.reauth = !!data.reauth;
+    throw e;
+  }
+  return data;
+}
+function secNotice(html, kind) {
+  const el = document.getElementById('sec-notice');
+  if (el) el.innerHTML = html ? '<div class="alert alert-' + (kind || 'info') + '" style="margin-bottom:16px;">' + html + '</div>' : '';
+}
+function secHandleError(e) {
+  if (e && e.reauth) {
+    secNotice('Voor deze wijziging moet je in de afgelopen 10 minuten zijn ingelogd. <button class="btn btn-sm btn-primary" onclick="logout()" style="margin-left:8px;">Opnieuw inloggen</button>', 'warning');
+  } else if (e && e.name === 'NotAllowedError') {
+    secNotice('Passkey-verzoek geannuleerd.', 'warning');
+  } else {
+    secNotice(escapeHtml(e && e.message || 'Er ging iets mis.'), 'danger');
+  }
+}
+function fmtDate(sec) {
+  return sec ? new Date(sec * 1000).toLocaleString('nl-NL', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+}
+async function loadSecurity() {
   try {
-    const resp = await fetch('/api/check-key');
-    const data = await resp.json();
-    const el = document.getElementById('api-server-status');
-    const hasClient = !!sessionStorage.getItem('meridian-api-key') || !!localStorage.getItem('meridian-api-key-enc');
-    if (el) {
-      if (hasClient && localStorage.getItem('meridian-api-key-enc')) el.innerHTML = '<span class="badge badge-success" style="display:inline-flex;align-items:center;gap:4px;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Browser key actief (versleuteld)</span></span>';
-      else if (hasClient) el.innerHTML = '<span class="badge badge-success">Browser key actief</span>';
-      else if (data.hasEnvKey) el.innerHTML = '<span class="badge badge-success">Server key actief</span>';
-      else el.innerHTML = '<span class="badge badge-danger">Geen API key geconfigureerd</span>';
-    }
-  } catch (e) { console.warn('check-key fout:', e); }
+    const a = await secApi('/api/account', null, 'GET');
+    const list = document.getElementById('sec-passkeys');
+    list.innerHTML = a.passkeys.map(function(p) {
+      return '<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);">'
+        + '<div style="flex:1;"><strong>' + escapeHtml(p.name) + '</strong><br><small style="color:var(--text-tertiary);">Toegevoegd ' + fmtDate(p.createdAt) + ' · laatst gebruikt ' + fmtDate(p.lastUsedAt) + '</small></div>'
+        + (a.passkeys.length > 1 ? '<button class="btn btn-sm btn-ghost" onclick="secDeletePasskey(\'' + safeId(p.id) + '\')" aria-label="Verwijder passkey">Verwijderen</button>' : '')
+        + '</div>';
+    }).join('');
+    document.getElementById('sec-codes-left').textContent = a.recoveryCodesLeft;
+    const st = document.getElementById('api-server-status');
+    if (st) st.innerHTML = a.claudeConfigured
+      ? '<span class="badge badge-success">API key ingesteld op de server</span>'
+      : '<span class="badge badge-danger">Geen ANTHROPIC_API_KEY op de server</span>';
+    if (a.recoveryCodesLeft <= 3) secNotice('Je hebt nog maar ' + a.recoveryCodesLeft + ' herstelcodes. Genereer nieuwe codes.', 'warning');
+  } catch (e) { secHandleError(e); }
+}
+async function secAddPasskey() {
+  secNotice('');
+  try {
+    const name = (prompt('Naam voor deze passkey (bijv. "iPhone" of "YubiKey")') || '').trim();
+    if (!name) return;
+    const r = await secApi('/api/account/passkeys/options');
+    const response = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON: r.options });
+    await secApi('/api/account/passkeys', { response: response, name: name });
+    secNotice('Passkey toegevoegd.', 'info');
+    loadSecurity();
+  } catch (e) { secHandleError(e); }
+}
+async function secDeletePasskey(id) {
+  if (!confirm('Deze passkey verwijderen?')) return;
+  try { await secApi('/api/account/passkeys', { id: id }, 'DELETE'); loadSecurity(); }
+  catch (e) { secHandleError(e); }
+}
+async function secResetTotp() {
+  secNotice('');
+  try {
+    const r = await secApi('/api/account/totp/start');
+    const qr = qrcode(0, 'M'); qr.addData(r.otpauth); qr.make();
+    document.getElementById('sec-totp').innerHTML =
+      '<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">'
+      + '<div style="background:#fff;padding:8px;border-radius:8px;width:180px;">' + qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true }) + '</div>'
+      + '<div style="flex:1;min-width:200px;"><p style="margin-bottom:8px;">Scan met je authenticator-app en voer de nieuwe code in.</p>'
+      + '<code style="display:block;word-break:break-all;margin-bottom:8px;">' + escapeHtml(r.secret.replace(/(.{4})/g, '$1 ')) + '</code>'
+      + '<input id="sec-totp-code" class="form-control" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" style="margin-bottom:8px;">'
+      + '<button class="btn btn-primary" onclick="secConfirmTotp()">Bevestigen</button></div></div>';
+  } catch (e) { secHandleError(e); }
+}
+async function secConfirmTotp() {
+  try {
+    await secApi('/api/account/totp/confirm', { code: document.getElementById('sec-totp-code').value });
+    document.getElementById('sec-totp').innerHTML = '<span class="positive">✅ Nieuwe authenticator gekoppeld. De oude code werkt niet meer.</span>';
+  } catch (e) { secHandleError(e); }
+}
+async function secNewCodes() {
+  if (!confirm('Nieuwe herstelcodes genereren? De oude codes werken daarna niet meer.')) return;
+  try {
+    const r = await secApi('/api/account/recovery-codes');
+    document.getElementById('sec-codes').innerHTML =
+      '<ol style="list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;font-family:var(--font-mono);">'
+      + r.recoveryCodes.map(function(c) { return '<li style="background:var(--surface-2);padding:6px;border-radius:6px;text-align:center;">' + escapeHtml(c) + '</li>'; }).join('')
+      + '</ol><p style="margin-top:8px;color:var(--text-secondary);">Bewaar deze codes nu; ze worden niet opnieuw getoond.</p>';
+    loadSecurity();
+  } catch (e) { secHandleError(e); }
+}
+async function secLogoutAll() {
+  if (!confirm('Alle sessies op alle apparaten beëindigen?')) return;
+  try { await secApi('/api/account/logout-all'); } catch (e) {}
+  window.location.href = '/login';
 }
 
 // ============ VOORKEUREN ============
@@ -4476,96 +4597,18 @@ function saveProfiles(p) { localStorage.setItem(PROFILES_KEY, JSON.stringify(p))
 function getActiveProfileId() { return localStorage.getItem(ACTIVE_PROFILE_KEY) || ''; }
 function isLoggedIn() { return !!getActiveProfileId(); }
 
-// Session encryption key — lives only in memory, never in localStorage
-let sessionCryptoKey = null;
-
-async function deriveKeyFromPin(pin, salt) {
-  const enc = new TextEncoder();
-  const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: enc.encode(salt), iterations: 100000, hash: 'SHA-256' },
-    keyMaterial,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  );
-}
-
-async function hashPinPBKDF2(pin, salt) {
-  const enc = new TextEncoder();
-  const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: enc.encode(salt), iterations: 100000, hash: 'SHA-256' },
-    keyMaterial, 256
-  );
-  return Array.from(new Uint8Array(bits)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function encryptData(key, plaintext) {
-  const enc = new TextEncoder();
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(plaintext));
-  const combined = new Uint8Array(iv.length + ciphertext.byteLength);
-  combined.set(iv);
-  combined.set(new Uint8Array(ciphertext), iv.length);
-  return btoa(String.fromCharCode(...combined));
-}
-
-async function decryptData(key, encryptedB64) {
-  try {
-    const raw = Uint8Array.from(atob(encryptedB64), c => c.charCodeAt(0));
-    const iv = raw.slice(0, 12);
-    const ciphertext = raw.slice(12);
-    const dec = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, ciphertext);
-    return new TextDecoder().decode(dec);
-  } catch (e) { return null; }
-}
-
-// Backwards-compatible hashPin: still supports old simple hashes for existing profiles
-function hashPin(pin) {
-  let hash = 0;
-  const str = 'meridian-salt-' + pin + '-pepper';
-  for (let i = 0; i < str.length; i++) {
-    const chr = str.charCodeAt(i);
-    hash = ((hash << 5) - hash) + chr;
-    hash |= 0;
-  }
-  return 'h' + Math.abs(hash).toString(36);
-}
-
-function validatePin(pin) {
-  if (!/^\d{6}$/.test(pin)) return 'Pincode moet exact 6 cijfers zijn.';
-  const counts = {};
-  for (const d of pin) { counts[d] = (counts[d] || 0) + 1; }
-  for (const d in counts) { if (counts[d] > 2) return 'Maximaal 2 dezelfde cijfers. "' + d + '" komt ' + counts[d] + 'x voor.'; }
-  return null;
-}
-
 function showCreateProfile() {
-  const wall = document.getElementById('login-wall');
-  if (wall) wall.style.display = 'none';
   switchTab('newprofile');
 }
 
 async function createProfile() {
   const name = document.getElementById('profile-name').value.trim();
-  const pin = document.getElementById('profile-pin').value.trim();
   const avatarPrompt = document.getElementById('profile-avatar-prompt').value.trim();
-
   if (!name) { showError('Vul een profielnaam in.'); return; }
-  const pinError = validatePin(pin);
-  if (pinError) { showError(pinError); return; }
-
   const profiles = loadProfiles();
   if (profiles.find(p => p.name.toLowerCase() === name.toLowerCase())) {
     showError('Er bestaat al een profiel met deze naam.'); return;
   }
-
-  const id = 'profile-' + Date.now();
-  const initials = name.substring(0, 2).toUpperCase();
-  const salt = id + '-meridian-v2';
-
-  // Generate avatar via AI if prompt given
   let avatarData = null;
   if (avatarPrompt) {
     try {
@@ -4574,38 +4617,33 @@ async function createProfile() {
         content: 'Genereer een SVG icoon (64x64px) als profielfoto gebaseerd op: "' + avatarPrompt + '". Geef ALLEEN de SVG code terug, geen uitleg. Gebruik levendige kleuren. Houd het simpel en herkenbaar.'
       }], { task: 'avatar' });
       const svgMatch = text.match(/<svg[\s\S]*?<\/svg>/i);
-      if (svgMatch) avatarData = 'data:image/svg+xml;base64,' + btoa(svgMatch[0]);
+      if (svgMatch) avatarData = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgMatch[0])));
     } catch (e) { console.warn('Avatar generatie gefaald:', e); }
   }
+  const id = addProfile(name, avatarData);
+  switchProfile(id);
+  document.getElementById('profile-name').value = '';
+  document.getElementById('profile-avatar-prompt').value = '';
+  switchTab('portfolio');
+}
 
-  const pbkdf2Hash = await hashPinPBKDF2(pin, salt);
-  profiles.push({
-    id: id,
-    name: name,
-    pinHash: pbkdf2Hash,
-    pinSalt: salt,
-    initials: initials,
-    avatar: avatarData,
-    created: new Date().toISOString()
-  });
+// Profiles are just separate portfolios now; access is protected by passkey + TOTP login.
+function addProfile(name, avatar) {
+  const profiles = loadProfiles();
+  const id = 'profile-' + Date.now();
+  profiles.push({ id: id, name: name, initials: name.substring(0, 2).toUpperCase(), avatar: avatar || null, created: new Date().toISOString() });
   saveProfiles(profiles);
-
-  // Derive session encryption key from PIN
-  sessionCryptoKey = await deriveKeyFromPin(pin, salt);
-
-  // Initialize empty data for this profile
   localStorage.setItem(id + '-portfolio', '[]');
   localStorage.setItem(id + '-savings', '[]');
-
-  // Switch to new profile
+  return id;
+}
+// Guarantee there is always an active profile
+function ensureActiveProfile() {
+  const profiles = loadProfiles();
+  const active = getActiveProfileId();
+  if (active && profiles.find(p => p.id === active)) return;
+  const id = profiles.length ? profiles[0].id : addProfile('Mijn portfolio');
   switchProfile(id);
-
-  // Reset form
-  document.getElementById('profile-name').value = '';
-  document.getElementById('profile-pin').value = '';
-  document.getElementById('profile-avatar-prompt').value = '';
-
-  switchTab('portfolio');
 }
 
 function switchProfile(profileId) {
@@ -4753,8 +4791,6 @@ function createDemoProfile() {
   }
   localStorage.setItem(id + '-snapshots', JSON.stringify(snapshots));
 
-  // Switch to the demo profile (no PIN, no crypto session)
-  sessionCryptoKey = null;
   switchProfile(id);
   switchTab('portfolio');
 }
@@ -4790,7 +4826,6 @@ function updateProfileUI() {
   const profiles = loadProfiles();
   const profile = profiles.find(p => p.id === pid);
   const avatarEl = document.getElementById('profile-avatar');
-  const loginWall = document.getElementById('login-wall');
 
   if (profile) {
     if (profile.avatar) {
@@ -4799,45 +4834,19 @@ function updateProfileUI() {
       avatarEl.textContent = profile.initials;
     }
     avatarEl.title = profile.name;
-    if (loginWall) loginWall.style.display = 'none';
   } else {
     avatarEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
     avatarEl.title = 'Niet ingelogd';
-    if (loginWall) {
-      loginWall.style.display = 'flex';
-      renderLoginWall();
-    }
+    ensureActiveProfile();
+    return;
   }
   renderProfilesList();
 }
 
-function renderLoginWall() {
-  const el = document.getElementById('login-wall-profiles');
-  if (!el) return;
-  const profiles = loadProfiles();
-  if (profiles.length === 0) {
-    el.innerHTML = '<p style="color:var(--gray-400);font-size:13px;">Nog geen profielen. Maak er een aan.</p>';
-    return;
-  }
-  let html = '';
-  profiles.forEach(p => {
-    const av = p.avatar ? '<img src="' + safeAvatar(p.avatar) + '" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">' : escapeHtml(p.initials);
-    html += '<div class="login-wall-profile" onclick="requestProfileSwitch(\'' + safeId(p.id) + '\')">';
-    html += '<div class="profile-item-avatar">' + av + '</div>';
-    html += '<div class="login-wall-profile-name">' + escapeHtml(p.name) + '</div>';
-    html += '</div>';
-  });
-  el.innerHTML = html;
-}
-
-function logout() {
-  sessionCryptoKey = null;
-  localStorage.removeItem(ACTIVE_PROFILE_KEY);
-  updateStorageKeys();
-  updateProfileUI();
-  renderPortfolio();
-  renderSavings();
-  renderWealthOverview();
+async function logout() {
+  try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch (e) {}
+  await MeridianSync.flush();
+  window.location.href = '/login';
 }
 
 function renderProfilesList() {
@@ -4873,7 +4882,10 @@ function deleteProfile(profileId) {
   saveProfiles(profiles);
   localStorage.removeItem(profileId + '-portfolio');
   localStorage.removeItem(profileId + '-savings');
-  logout();
+  localStorage.removeItem(profileId + '-snapshots');
+  localStorage.removeItem(ACTIVE_PROFILE_KEY);
+  ensureActiveProfile();
+  renderProfilesList();
 }
 
 // Profile switcher dropdown
@@ -4893,6 +4905,7 @@ function showProfileSwitcher() {
 
   html += '<div class="profile-actions" style="display:flex;gap:6px;">';
   html += '<button class="btn btn-sm btn-primary" onclick="hideProfileDropdown();showCreateProfile();" style="flex:1;">➕ Nieuw profiel</button>';
+  html += '<button class="btn btn-sm btn-secondary" onclick="hideProfileDropdown();createDemoProfile();" style="flex:1;">Demo</button>';
   if (isLoggedIn()) {
     html += '<button class="btn btn-sm btn-secondary" onclick="hideProfileDropdown();logout();" style="flex:1;display:inline-flex;align-items:center;gap:6px;justify-content:center;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>Uitloggen</span></button>';
   }
@@ -4910,62 +4923,11 @@ function closeProfileDropdownOutside(e) {
   }
 }
 
-let pendingSwitchProfileId = null;
 function requestProfileSwitch(profileId) {
   hideProfileDropdown();
   if (profileId === getActiveProfileId()) return;
-  const profiles = loadProfiles();
-  const profile = profiles.find(p => p.id === profileId);
-  // Demo profiles skip PIN entirely
-  if (profile && profile.isDemo) {
-    sessionCryptoKey = null;
-    switchProfile(profileId);
-    return;
-  }
-  // Ask for PIN
-  pendingSwitchProfileId = profileId;
-  document.getElementById('pin-modal-title').textContent = profile ? profile.name : 'Profiel';
-  document.getElementById('pin-modal-input').value = '';
-  document.getElementById('pin-modal-error').textContent = '';
-  document.getElementById('pin-modal').style.display = 'flex';
-  setTimeout(() => document.getElementById('pin-modal-input').focus(), 100);
-}
-
-async function verifyPin() {
-  const pin = document.getElementById('pin-modal-input').value.trim();
-  const profiles = loadProfiles();
-  const profile = profiles.find(p => p.id === pendingSwitchProfileId);
-  if (!profile) { document.getElementById('pin-modal').style.display = 'none'; return; }
-
-  let pinMatch = false;
-  if (profile.pinSalt) {
-    // New PBKDF2 hash
-    const computed = await hashPinPBKDF2(pin, profile.pinSalt);
-    pinMatch = (computed === profile.pinHash);
-  } else {
-    // Legacy simple hash — upgrade on success
-    pinMatch = (hashPin(pin) === profile.pinHash);
-  }
-
-  if (pinMatch) {
-    // Derive session encryption key
-    const salt = profile.pinSalt || profile.id + '-meridian-v2';
-    sessionCryptoKey = await deriveKeyFromPin(pin, salt);
-
-    // Upgrade legacy profile to PBKDF2 if needed
-    if (!profile.pinSalt) {
-      profile.pinSalt = salt;
-      profile.pinHash = await hashPinPBKDF2(pin, salt);
-      saveProfiles(profiles);
-    }
-
-    document.getElementById('pin-modal').style.display = 'none';
-    switchProfile(pendingSwitchProfileId);
-  } else {
-    document.getElementById('pin-modal-error').textContent = 'Onjuiste pincode. Probeer opnieuw.';
-    document.getElementById('pin-modal-input').value = '';
-    document.getElementById('pin-modal-input').focus();
-  }
+  if (!loadProfiles().find(p => p.id === profileId)) return;
+  switchProfile(profileId);
 }
 
 // ============ SPAARREKENINGEN ============
@@ -5299,7 +5261,8 @@ function importProfileJSON(input) {
 }
 
 // ============ ADDITIONAL INIT ============
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', async function() {
+  await MeridianSync.init();
   initSearch();
   initUpload();
   initDarkMode();
@@ -5320,7 +5283,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
   updateStorageKeys();
   updateProfileUI();
-  checkServerKey();
   loadPrefs();
   renderPortfolio();
   renderSavings();
@@ -5330,13 +5292,7 @@ document.addEventListener('DOMContentLoaded', function() {
   if (qtyInput) qtyInput.addEventListener('input', updateAddPreview);
   if (priceInput) priceInput.addEventListener('input', updateAddPreview);
 
-  // Enter key handler for PIN modal
-  var pinInput = document.getElementById('pin-modal-input');
-  if (pinInput) {
-    pinInput.addEventListener('keydown', function(e) {
-      if (e.key === 'Enter') { e.preventDefault(); verifyPin(); }
-    });
-  }
+  MeridianSync.start();
 });
 </script>
 </body>

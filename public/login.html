@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Meridian · Inloggen</title>
+  <link rel="stylesheet" href="/login.css">
+  <script src="/vendor/webauthn.umd.min.js" defer></script>
+  <script src="/vendor/qrcode.js" defer></script>
+  <script src="/login.js" defer></script>
+</head>
+<body>
+  <main class="card" aria-live="polite">
+    <div class="brand">
+      <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 L22 8 L12 14 L2 8 Z"/><path d="M2 16 L12 22 L22 16"/><path d="M2 12 L12 18 L22 12" opacity="0.55"/></svg>
+      <span>Meridian</span>
+    </div>
+
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <!-- Loading -->
+    <section id="step-loading"><p class="muted">Laden…</p></section>
+
+    <!-- Login: passkey -->
+    <section id="step-login" hidden>
+      <h1>Inloggen</h1>
+      <p class="muted">Gebruik je passkey (vingerafdruk, gezicht of apparaat-pincode).</p>
+      <button id="btn-login" class="btn primary">Inloggen met passkey</button>
+      <button id="link-recover" class="link">Passkey kwijt?</button>
+    </section>
+
+    <!-- Login: second factor -->
+    <section id="step-totp" hidden>
+      <h1>Verificatiecode</h1>
+      <p class="muted">Voer de 6-cijferige code uit je authenticator-app in.</p>
+      <form id="form-totp">
+        <input id="totp-code" class="input code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="Verificatiecode">
+        <button class="btn primary" type="submit">Bevestigen</button>
+      </form>
+      <button id="link-use-recovery" class="link">Geen toegang tot je authenticator? Gebruik een herstelcode</button>
+      <form id="form-totp-recovery" hidden>
+        <input id="totp-recovery-code" class="input" autocomplete="off" placeholder="XXXX-XXXX-XXXX" required aria-label="Herstelcode">
+        <button class="btn primary" type="submit">Herstelcode gebruiken</button>
+      </form>
+    </section>
+
+    <!-- Recovery: lost passkey -->
+    <section id="step-recover" hidden>
+      <h1>Passkey herstellen</h1>
+      <p class="muted">Voer een herstelcode én een code uit je authenticator-app in. Daarna registreer je een nieuwe passkey.</p>
+      <form id="form-recover">
+        <label for="recover-code">Herstelcode</label>
+        <input id="recover-code" class="input" autocomplete="off" placeholder="XXXX-XXXX-XXXX" required>
+        <label for="recover-totp">Authenticator-code</label>
+        <input id="recover-totp" class="input code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+        <button class="btn primary" type="submit">Nieuwe passkey registreren</button>
+      </form>
+      <button id="link-back" class="link">Terug naar inloggen</button>
+    </section>
+
+    <!-- Setup 1: token -->
+    <section id="step-setup" hidden>
+      <h1>Eerste installatie</h1>
+      <p class="muted">Deze Meridian is nog niet ingericht. Voer het setup-token in dat je als server-secret hebt ingesteld.</p>
+      <form id="form-setup">
+        <input id="setup-token" class="input" type="password" autocomplete="off" required aria-label="Setup-token">
+        <button class="btn primary" type="submit">Passkey aanmaken</button>
+      </form>
+    </section>
+
+    <!-- Setup 2: authenticator -->
+    <section id="step-setup-totp" hidden>
+      <h1>Authenticator koppelen</h1>
+      <p class="muted">Scan de QR-code met je authenticator-app (bijv. 1Password, Google Authenticator, Authy) en voer de code in.</p>
+      <div id="qr" class="qr" aria-label="QR-code"></div>
+      <details><summary>Handmatig invoeren</summary><code id="totp-secret" class="secret"></code></details>
+      <form id="form-setup-totp">
+        <input id="setup-totp-code" class="input code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required aria-label="Verificatiecode">
+        <button class="btn primary" type="submit">Koppelen</button>
+      </form>
+    </section>
+
+    <!-- Setup 3 / regenerate: recovery codes -->
+    <section id="step-codes" hidden>
+      <h1>Herstelcodes</h1>
+      <p class="muted">Bewaar deze codes op een veilige plek, bijvoorbeeld in je wachtwoordmanager. Elke code werkt één keer en vervangt één factor (passkey <em>of</em> authenticator) als je die kwijt bent.</p>
+      <ol id="codes" class="codes"></ol>
+      <button id="btn-copy-codes" class="btn">Kopiëren</button>
+      <label class="check"><input type="checkbox" id="codes-saved"> Ik heb de codes veilig bewaard</label>
+      <button id="btn-codes-done" class="btn primary" disabled>Naar Meridian</button>
+    </section>
+
+    <!-- After logging in with a recovery code -->
+    <section id="step-recovered" hidden>
+      <h1>Ingelogd met herstelcode</h1>
+      <p class="muted">Stel je authenticator opnieuw in via <strong>Beveiliging</strong> in de app. Je hebt nog <span id="codes-left">?</span> herstelcodes over.</p>
+      <a class="btn primary" href="/">Naar Meridian</a>
+    </section>
+  </main>
+</body>
+</html>

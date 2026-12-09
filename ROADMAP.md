@@ -1,7 +1,7 @@
 # Meridian 2.0 — Roadmap
 
 Gekozen richting (december 2026):
-- **Beschikbaarheid:** online gehost, met versleutelde sync tussen apparaten.
+- **Beschikbaarheid:** online op Cloudflare, voor één eigenaar, met sync tussen apparaten.
 - **Modellen:** automatisch per taak. Opus 5.5 voor analyses en advies, Haiku 5.5 voor ticker, zoeken, screenshot-import en avatars. Elk model blijft vast te kiezen in Voorkeuren.
 - **Nieuwe features:** AI-chat over je portfolio, dividend & rendement, alerts & doelen, betere import.
 
@@ -21,22 +21,31 @@ Gekozen richting (december 2026):
 | Headers | Geen | CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS (bij https) |
 | XSS | Ticker, zoekresultaten, portfoliorijen, profielen en spaarrekeningen ongeëscaped | `escapeHtml` op alle sinks; avatars alleen als `data:image`; ID's gefilterd |
 | API-key zonder pincode | Onversleuteld in `localStorage` | Alleen in `sessionStorage` (tabblad); oude keys worden gemigreerd |
-| Toegang online | — | Optioneel `APP_PASSWORD` (Basic Auth) als tussenoplossing tot fase 2 |
+| Toegang online | — | Optioneel `APP_PASSWORD` (Basic Auth); vervangen door passkey + 2FA in fase 2 |
 
 Ook gerepareerd: de vermogensgrafiek verscheen nooit na inloggen (het canvas werd vóór het inloggen weggegooid), en de navigatieknoppen toonden standaard-browserranden.
 
-## Fase 2 — Accounts & versleutelde sync
+## Fase 2 — Cloudflare, één eigenaar, passkey + 2FA ✅
 
-Doel: dezelfde portfolio op telefoon en laptop, zonder dat de server je data kan lezen.
+Bijgestelde keuze: hosting op **Cloudflare** (Workers + D1), **maximaal één account** (alleen de eigenaar) en inloggen met **passkey én authenticator-code**.
 
-- **Accounts:** e-mail + passkey (WebAuthn) als hoofdmethode, met een wachtwoordzin als fallback. De 6-cijferige pincode is offline in minuten te kraken.
-- **End-to-end versleuteling:** de kluissleutel wordt in de browser afgeleid (Argon2id/PBKDF2-600k) en alle data wordt client-side versleuteld met AES-GCM. De server bewaart alleen versleutelde blobs met een versienummer.
-- **Sync:** `GET/PUT /api/vault` met optimistic locking (versie). Bij een conflict wint de laatste schrijver, met merge per item (posities, spaarrekeningen, snapshots).
-- **Sessies:** httpOnly + Secure + SameSite=Strict cookies en CSRF-bescherming; rate limiting op login.
-- **API-key:** op de server (env), zodat gebruikers geen eigen key meer hoeven in te voeren. Budget per account.
-- **PWA:** manifest, service worker en offline-modus, installeerbaar op iOS/Android/desktop.
-- **Hosting:** container met persistente opslag (SQLite) op Fly.io of Render, of Cloudflare Workers + D1. Daarbij een Dockerfile en een deploy-handleiding.
-- **Migratie:** bestaande lokale profielen worden bij de eerste login geüpload (versleuteld).
+| Onderdeel | Invulling |
+|---|---|
+| Hosting | Eén Worker met static assets (`public/`) en API (`worker/`); D1 voor account, sessies en kluis. `server.js` (Express) is vervangen |
+| Account | Eenmalige setup met een geheim `SETUP_TOKEN`; daarna is setup dicht |
+| Inloggen | Passkey met verplichte gebruikersverificatie (`@simplewebauthn`) + TOTP (RFC 6238, replay-bescherming) |
+| Herstel | 10 eenmalige herstelcodes; elke code vervangt precies één factor. Noodreset via `wrangler d1 execute` |
+| Sessies | `__Host-`-cookie, HttpOnly/Secure/SameSite=Strict. Alleen de hash wordt opgeslagen. Nieuw sessie-ID na elke stap, max. 7 dagen / 12 uur inactief. Gevoelige wijzigingen vereisen een login van < 10 min |
+| Misbruik | Origin-check (CSRF), max. 10 mislukte pogingen per IP per 15 min en een globale limiet op 2FA-pogingen |
+| Kluis | Alle profielen in D1, AES-256-GCM met server-side `VAULT_KEY`; optimistic locking, last writer wins |
+| App | Login-wall en pincodes verwijderd (de passkey beschermt alles). Nieuwe pagina **Beveiliging**: passkeys, authenticator, herstelcodes, sessies. Demo-profiel in het profielmenu |
+| Headers | Strikte CSP op de loginpagina (geen inline code), HSTS, COOP/CORP, `frame-ancestors 'none'` |
+
+Getest met Playwright en een virtuele authenticator: setup, login, replay-weigering, herstelcode-login, passkey-herstel, sync tussen "apparaten", gating, CSRF en rate limiting.
+
+Bewuste afweging: de versleuteling is server-side, niet end-to-end. Met één eigenaar en een passkey-login weegt het gemak (geen extra wachtwoordzin, AI-functies kunnen bij de data) op tegen het risico. End-to-end blijft mogelijk als latere stap.
+
+Nog open: PWA (manifest, service worker, offline) en een merge per item bij sync-conflicten.
 
 ## Fase 3 — Nieuwe functionaliteit
 
