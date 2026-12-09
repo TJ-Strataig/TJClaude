@@ -469,6 +469,11 @@
       margin-bottom: 1px;
       white-space: nowrap;
       overflow: hidden;
+      /* nav items are <button>s — reset UA button chrome */
+      border: none;
+      background: transparent;
+      font-family: inherit;
+      text-align: left;
     }
     .nav-item:hover {
       background: var(--surface-2);
@@ -2104,7 +2109,7 @@
       .btn { padding: 9px 16px; }
     }
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="/vendor/chart.umd.min.js"></script>
 </head>
 <body>
 
@@ -2863,7 +2868,7 @@
         <div class="card">
           <div class="card-header"><span class="card-title">Vermogensontwikkeling</span></div>
           <div class="card-body">
-            <div class="chart-container"><canvas id="wealth-chart"></canvas></div>
+            <div class="chart-container"><canvas id="wealth-chart" role="img" aria-label="Vermogensverloop"></canvas><p id="wealth-chart-empty" style="display:none;color:var(--text-tertiary);text-align:center;padding:48px 0;font-size:13px;">Minimaal 2 datapunten nodig. De grafiek wordt automatisch opgebouwd naarmate u de app gebruikt.</p></div>
           </div>
         </div>
 
@@ -2919,11 +2924,12 @@
             <div class="form-group">
               <label class="form-label">Actief model</label>
               <select id="pref-model" class="form-control" onchange="savePref('model', this.value)">
-                <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5 — Snel & goedkoop</option>
-                <option value="claude-sonnet-4-20250514">Claude Sonnet 4 — Gebalanceerd</option>
-                <option value="claude-opus-4-20250514">Claude Opus 4 — Meest capabel</option>
+                <option value="auto">Automatisch per taak (aanbevolen)</option>
+                <option value="claude-opus-5-5">Claude Opus 5.5 — Meest capabel</option>
+                <option value="claude-sonnet-5-5">Claude Sonnet 5.5 — Gebalanceerd</option>
+                <option value="claude-haiku-5-5">Claude Haiku 5.5 — Snel & goedkoop</option>
               </select>
-              <div class="form-hint">Haiku is ~10x goedkoper dan Sonnet, Opus is het duurst maar meest intelligent.</div>
+              <div class="form-hint">Automatisch: Opus 5.5 voor analyses en advies, Haiku 5.5 voor nieuwsticker, zoeken, screenshot-import en avatars. Een vast model geldt voor alle taken.</div>
             </div>
           </div>
         </div>
@@ -3316,9 +3322,39 @@ updateClock();
 // ------------------------------------------------------------
 // 4. ANTHROPIC API HELPER
 // ------------------------------------------------------------
-const API_URL = '/api/claude';  // Will be proxied
-let MODEL = 'claude-haiku-4-5-20251001';
-const MAX_TOKENS = 4096;
+const API_URL = '/api/claude';  // Same-origin proxy (server.js)
+// 'auto' = pick per task; otherwise one fixed model for every task.
+let MODEL = 'auto';
+const MAX_TOKENS = 16000;
+const KNOWN_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
+// Model + effort per task when MODEL === 'auto'
+const TASK_PROFILES = {
+  analysis: { model: 'claude-opus-5-5',  effort: 'high'   }, // portfolio/risk/ESG/currency/advice
+  ticker:   { model: 'claude-haiku-5-5', effort: 'low'    },
+  search:   { model: 'claude-haiku-5-5', effort: 'low'    },
+  vision:   { model: 'claude-haiku-5-5', effort: 'medium' },
+  avatar:   { model: 'claude-haiku-5-5', effort: 'low'    },
+  test:     { model: 'claude-haiku-5-5', effort: 'low'    }
+};
+function resolveTask(task) {
+  const profile = TASK_PROFILES[task] || TASK_PROFILES.analysis;
+  const model = (MODEL !== 'auto' && KNOWN_MODELS.includes(MODEL)) ? MODEL : profile.model;
+  return { model, effort: profile.effort };
+}
+
+// Only allow image data URIs as avatar sources
+function safeAvatar(src) {
+  return /^data:image\/(svg\+xml|png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(String(src)) ? src : '';
+}
+// IDs end up inside inline handlers — keep them to a safe charset
+function safeId(id) { return String(id).replace(/[^A-Za-z0-9_-]/g, ''); }
+
+// Escape untrusted text before inserting into HTML
+function escapeHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 
 // AI response cache (30 min)
 const AI_CACHE = {};
@@ -3330,35 +3366,33 @@ function getCached(key) {
 }
 function setCache(key, data) { AI_CACHE[key] = { data, time: Date.now() }; }
 
-// CORS proxy with fallback
-async function fetchWithProxy(yahooUrl) {
-  const proxies = [
-    (u) => 'https://corsproxy.io/?' + u,
-    (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u)
-  ];
-  for (const proxy of proxies) {
-    try {
-      const resp = await fetch(proxy(yahooUrl));
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data.chart && data.chart.result) return data;
-      }
-    } catch (e) { continue; }
-  }
-  throw new Error('Alle proxies gefaald');
+// Market quotes via our own server (no third-party CORS proxies)
+async function fetchQuote(symbol) {
+  const resp = await fetch('/api/quote?symbol=' + encodeURIComponent(symbol));
+  if (!resp.ok) throw new Error('Koers niet beschikbaar voor ' + symbol);
+  const data = await resp.json();
+  if (!data.chart || !data.chart.result) throw new Error('Geen koersdata voor ' + symbol);
+  return data;
 }
 
-async function callClaude(messages, tools = null) {
+async function callClaude(messages, opts = {}) {
+  const { model, effort } = resolveTask(opts.task);
   const body = {
-    model: MODEL,
+    model: model,
     max_tokens: MAX_TOKENS,
+    effort: effort,
     messages: messages
   };
-  if (tools && tools.length > 0) {
-    body.tools = tools;
-  }
+  if (opts.webSearch) body.web_search = true;
   const headers = { 'Content-Type': 'application/json' };
-  let clientKey = localStorage.getItem('meridian-api-key');
+  // Plaintext keys are only kept for this tab (sessionStorage), never on disk
+  let clientKey = sessionStorage.getItem('meridian-api-key');
+  if (localStorage.getItem('meridian-api-key')) {
+    // Migrate legacy plaintext key out of persistent storage
+    clientKey = clientKey || localStorage.getItem('meridian-api-key');
+    sessionStorage.setItem('meridian-api-key', clientKey);
+    localStorage.removeItem('meridian-api-key');
+  }
   if (!clientKey && sessionCryptoKey) {
     const encKey = localStorage.getItem('meridian-api-key-enc');
     if (encKey) clientKey = await decryptData(sessionCryptoKey, encKey);
@@ -3370,22 +3404,23 @@ async function callClaude(messages, tools = null) {
     body: JSON.stringify(body)
   });
   if (!resp.ok) {
-    const err = await resp.text();
-    throw new Error(`API fout (${resp.status}): ${err}`);
+    let msg = '';
+    try { msg = (await resp.json()).error || ''; } catch (e) {}
+    throw new Error(`API fout (${resp.status})${msg ? ': ' + msg : ''}`);
   }
   const data = await resp.json();
-  // Extract text from content blocks
-  const textBlocks = data.content.filter(b => b.type === 'text');
-  return textBlocks.map(b => b.text).join('\n');
+  if (data.stop_reason === 'refusal') {
+    throw new Error('Claude heeft dit verzoek geweigerd' + (data.refusal ? ': ' + data.refusal : '.'));
+  }
+  return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
 }
 
-async function callClaudeWithSearch(messages) {
-  return callClaude(messages, [{ type: 'web_search_20250305', name: 'web_search' }]);
+async function callClaudeWithSearch(messages, task = 'analysis') {
+  return callClaude(messages, { task, webSearch: true });
 }
 
 async function callClaudeVision(messages) {
-  // For vision calls, no tools
-  return callClaude(messages, null);
+  return callClaude(messages, { task: 'vision' });
 }
 
 // ------------------------------------------------------------
@@ -3412,8 +3447,7 @@ async function fetchMarketData() {
 
   for (const item of symbols) {
     try {
-      const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${item.symbol}?range=1d&interval=1m`;
-      const data = await fetchWithProxy(yahooUrl);
+      const data = await fetchQuote(item.symbol);
       const meta = data.chart.result[0].meta;
       const price = meta.regularMarketPrice;
       const prevClose = meta.chartPreviousClose || meta.previousClose;
@@ -3470,7 +3504,7 @@ async function fetchNewsTicker() {
     const text = cached || await callClaudeWithSearch([{
       role: 'user',
       content: `Het is vandaag ${todayStr} (${isoDate}). Zoek de meest recente financiële nieuwskoppen op het web. Geef maximaal 5 actuele koppen over beurzen, aandelen, economie of crypto in het Nederlands. Max 15 woorden per kop, één kop per regel. Prefix elke regel met [POSITIEF], [NEGATIEF] of [NEUTRAAL]. Geef alleen de koppen terug, geen inleiding, geen bronvermelding, geen extra uitleg.`
-    }]);
+    }], 'ticker');
     if (!cached && text) setCache(cacheKey, text);
     if (tickerEl && text) {
       const lines = text.trim().split('\n').filter(l => l.trim() && (l.includes('[POSITIEF]') || l.includes('[NEGATIEF]') || l.includes('[NEUTRAAL]')));
@@ -3485,8 +3519,8 @@ async function fetchNewsTicker() {
         else if (line.includes('[NEGATIEF]')) cls = 'negative';
         const clean = line.replace(/\[(POSITIEF|NEGATIEF|NEUTRAAL)\]/g, '').trim();
         if (!clean) return;
-        const searchQuery = encodeURIComponent(clean);
-        html += `<span class="ticker-item ${cls}" onclick="window.open('https://www.google.com/search?q=${searchQuery}+beurs+nieuws','_blank')" style="cursor:pointer;" title="Klik om meer te lezen"> ● ${clean} &nbsp;&nbsp;&nbsp;</span>`;
+        const href = 'https://www.google.com/search?q=' + encodeURIComponent(clean + ' beurs nieuws');
+        html += `<a class="ticker-item ${cls}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" title="Klik om meer te lezen"> ● ${escapeHtml(clean)} &nbsp;&nbsp;&nbsp;</a>`;
       });
       if (html) {
         tickerEl.innerHTML = html + html;
@@ -3573,17 +3607,17 @@ function renderPortfolio() {
 
     const priceDisplay = isEur
       ? `€${parseFloat(pos.currentPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}`
-      : `${currency} ${parseFloat(pos.currentPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}<br><small>€${(parseFloat(pos.currentPrice) * rate).toLocaleString('nl-NL', {minimumFractionDigits: 2})}</small>`;
+      : `${escapeHtml(currency)} ${parseFloat(pos.currentPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}<br><small>€${(parseFloat(pos.currentPrice) * rate).toLocaleString('nl-NL', {minimumFractionDigits: 2})}</small>`;
     const buyDisplay = isEur
       ? `€${parseFloat(pos.buyPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}`
-      : `${currency} ${parseFloat(pos.buyPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}<br><small>€${(parseFloat(pos.buyPrice) * rate).toLocaleString('nl-NL', {minimumFractionDigits: 2})}</small>`;
+      : `${escapeHtml(currency)} ${parseFloat(pos.buyPrice).toLocaleString('nl-NL', {minimumFractionDigits: 2})}<br><small>€${(parseFloat(pos.buyPrice) * rate).toLocaleString('nl-NL', {minimumFractionDigits: 2})}</small>`;
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><strong>${pos.name}</strong></td>
-      <td>${pos.ticker}</td>
-      <td><span class="type-badge">${pos.type || '-'}</span></td>
-      <td>${pos.broker || '-'}</td>
+      <td><strong>${escapeHtml(pos.name)}</strong></td>
+      <td>${escapeHtml(pos.ticker)}</td>
+      <td><span class="type-badge">${escapeHtml(pos.type || '-')}</span></td>
+      <td>${escapeHtml(pos.broker || '-')}</td>
       <td>${parseFloat(pos.qty).toLocaleString('nl-NL')}</td>
       <td>${buyDisplay}</td>
       <td>${priceDisplay}</td>
@@ -3803,7 +3837,7 @@ async function searchInstrument(query) {
     const text = await callClaudeWithSearch([{
       role: 'user',
       content: 'Zoek het financieel instrument "' + query + '". Geef de resultaten als JSON array (maximaal 5 resultaten). Elk object moet hebben: name (bedrijfsnaam), ticker (symbool), exchange (beurs), isin (ISIN code indien bekend, anders ""), currency (EUR/USD/etc), type (Aandeel/ETF/Crypto/Obligatie/Goud/Grondstof/Certificaat/RSU), currentPrice (actuele koers als nummer), dayChange (dagverandering als percentage nummer), weekRange52 (string "laag - hoog"), marketCap (string), sector (string). Zoek de ACTUELE koers via het web. Antwoord ALLEEN met de JSON array, geen andere tekst. Als niets gevonden, antwoord met lege array [].'
-    }]);
+    }], 'search');
     let results = [];
     try {
       const jsonMatch = text.match(/\[[\s\S]*\]/);
@@ -3816,7 +3850,7 @@ async function searchInstrument(query) {
       div.className = 'search-item';
       const changeClass = parseFloat(r.dayChange) >= 0 ? 'positive' : 'negative';
       const changeSign = parseFloat(r.dayChange) >= 0 ? '+' : '';
-      div.innerHTML = '<div class="search-item-main"><strong>' + r.name + '</strong> <span class="ticker-label">' + r.ticker + '</span> <span class="exchange-label">' + r.exchange + '</span></div><div class="search-item-detail">' + (r.isin ? 'ISIN: ' + r.isin + ' · ' : '') + r.currency + ' ' + parseFloat(r.currentPrice).toFixed(2) + ' <span class="' + changeClass + '">' + changeSign + parseFloat(r.dayChange).toFixed(2) + '%</span></div>';
+      div.innerHTML = '<div class="search-item-main"><strong>' + escapeHtml(r.name) + '</strong> <span class="ticker-label">' + escapeHtml(r.ticker) + '</span> <span class="exchange-label">' + escapeHtml(r.exchange) + '</span></div><div class="search-item-detail">' + (r.isin ? 'ISIN: ' + escapeHtml(r.isin) + ' · ' : '') + escapeHtml(r.currency) + ' ' + parseFloat(r.currentPrice).toFixed(2) + ' <span class="' + changeClass + '">' + changeSign + parseFloat(r.dayChange).toFixed(2) + '%</span></div>';
       div.onclick = function() { selectInstrumentResult(r); };
       dropdown.appendChild(div);
     });
@@ -3831,7 +3865,7 @@ function selectInstrumentResult(r) {
   document.getElementById('search-input').value = r.name + ' (' + r.ticker + ')';
   var card = document.getElementById('instrument-card');
   card.style.display = 'block';
-  card.innerHTML = '<div class="card-header"><span class="card-title">' + r.name + ' <span class="ticker-label">' + r.ticker + '</span></span></div><div class="card-body"><div class="instrument-details"><div><strong>Beurs:</strong> ' + r.exchange + '</div><div><strong>ISIN:</strong> ' + (r.isin || 'N/B') + '</div><div><strong>Type:</strong> ' + r.type + '</div><div><strong>Sector:</strong> ' + (r.sector || 'N/B') + '</div><div><strong>Koers:</strong> ' + r.currency + ' ' + parseFloat(r.currentPrice).toFixed(2) + ' <span class="' + (parseFloat(r.dayChange) >= 0 ? 'positive' : 'negative') + '">' + (parseFloat(r.dayChange) >= 0 ? '+' : '') + parseFloat(r.dayChange).toFixed(2) + '%</span></div><div><strong>52-weeks range:</strong> ' + (r.weekRange52 || 'N/B') + '</div><div><strong>Marktwaarde:</strong> ' + (r.marketCap || 'N/B') + '</div></div></div>';
+  card.innerHTML = '<div class="card-header"><span class="card-title">' + escapeHtml(r.name) + ' <span class="ticker-label">' + escapeHtml(r.ticker) + '</span></span></div><div class="card-body"><div class="instrument-details"><div><strong>Beurs:</strong> ' + escapeHtml(r.exchange) + '</div><div><strong>ISIN:</strong> ' + escapeHtml(r.isin || 'N/B') + '</div><div><strong>Type:</strong> ' + escapeHtml(r.type) + '</div><div><strong>Sector:</strong> ' + escapeHtml(r.sector || 'N/B') + '</div><div><strong>Koers:</strong> ' + escapeHtml(r.currency) + ' ' + parseFloat(r.currentPrice).toFixed(2) + ' <span class="' + (parseFloat(r.dayChange) >= 0 ? 'positive' : 'negative') + '">' + (parseFloat(r.dayChange) >= 0 ? '+' : '') + parseFloat(r.dayChange).toFixed(2) + '%</span></div><div><strong>52-weeks range:</strong> ' + escapeHtml(r.weekRange52 || 'N/B') + '</div><div><strong>Marktwaarde:</strong> ' + escapeHtml(r.marketCap || 'N/B') + '</div></div></div>';
   var form = document.getElementById('add-form');
   form.style.display = 'block';
   document.getElementById('add-price').value = parseFloat(r.currentPrice).toFixed(2);
@@ -4146,8 +4180,7 @@ async function fetchExchangeRates() {
   ];
   await Promise.allSettled(pairs.map(async ({ ticker, currency }) => {
     try {
-      const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?range=1d&interval=1m`;
-      const data = await fetchWithProxy(yahooUrl);
+      const data = await fetchQuote(ticker);
       const meta = data.chart.result[0].meta;
       if (meta.regularMarketPrice > 0) {
         exchangeRates[currency] = meta.regularMarketPrice;
@@ -4167,8 +4200,7 @@ async function updatePortfolioPrices() {
     await Promise.allSettled(portfolio.map(async (pos) => {
       if (!pos.ticker) return;
       try {
-        const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(pos.ticker)}?range=1d&interval=1m`;
-        const data = await fetchWithProxy(yahooUrl);
+        const data = await fetchQuote(pos.ticker);
         const meta = data.chart.result[0].meta;
         if (meta.regularMarketPrice > 0) {
           pos.currentPrice = meta.regularMarketPrice;
@@ -4372,12 +4404,16 @@ async function saveApiKey() {
     localStorage.setItem('meridian-api-key-enc', encrypted);
     localStorage.removeItem('meridian-api-key');
   } else {
-    localStorage.setItem('meridian-api-key', key);
+    // No unlocked profile (e.g. demo): keep the key only for this browser tab
+    sessionStorage.setItem('meridian-api-key', key);
   }
   document.getElementById('api-key-input').value = '';
-  document.getElementById('api-test-result').innerHTML = '<span class="positive">✅ API key ' + (sessionCryptoKey ? 'versleuteld ' : '') + 'opgeslagen.</span>';
+  document.getElementById('api-test-result').innerHTML = sessionCryptoKey
+    ? '<span class="positive">✅ API key versleuteld opgeslagen.</span>'
+    : '<span class="positive">✅ API key actief voor dit tabblad.</span> <span style="color:var(--text-tertiary);">Niet permanent opgeslagen omdat dit profiel geen pincode heeft.</span>';
 }
 function removeApiKey() {
+  sessionStorage.removeItem('meridian-api-key');
   localStorage.removeItem('meridian-api-key');
   localStorage.removeItem('meridian-api-key-enc');
   document.getElementById('api-key-input').value = '';
@@ -4387,8 +4423,8 @@ async function testApiKey() {
   const resultEl = document.getElementById('api-test-result');
   resultEl.innerHTML = '<div class="loading-spinner"></div> Testen...';
   try {
-    const text = await callClaude([{ role: 'user', content: 'Zeg alleen: "API werkt correct!"' }]);
-    resultEl.innerHTML = '<span class="positive">✅ ' + text + '</span>';
+    const text = await callClaude([{ role: 'user', content: 'Zeg alleen: "API werkt correct!"' }], { task: 'test' });
+    resultEl.innerHTML = '<span class="positive">✅ ' + escapeHtml(text) + '</span>';
   } catch (e) {
     resultEl.innerHTML = '<span class="negative" style="display:inline-flex;align-items:center;gap:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>' + e.message + '</span></span>';
   }
@@ -4398,7 +4434,7 @@ async function checkServerKey() {
     const resp = await fetch('/api/check-key');
     const data = await resp.json();
     const el = document.getElementById('api-server-status');
-    const hasClient = !!localStorage.getItem('meridian-api-key') || !!localStorage.getItem('meridian-api-key-enc');
+    const hasClient = !!sessionStorage.getItem('meridian-api-key') || !!localStorage.getItem('meridian-api-key-enc');
     if (el) {
       if (hasClient && localStorage.getItem('meridian-api-key-enc')) el.innerHTML = '<span class="badge badge-success" style="display:inline-flex;align-items:center;gap:4px;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Browser key actief (versleuteld)</span></span>';
       else if (hasClient) el.innerHTML = '<span class="badge badge-success">Browser key actief</span>';
@@ -4417,7 +4453,13 @@ function savePref(key, value) {
 }
 function loadPrefs() {
   const prefs = JSON.parse(localStorage.getItem('meridian-prefs') || '{}');
-  if (prefs.model) { MODEL = prefs.model; const el = document.getElementById('pref-model'); if (el) el.value = prefs.model; }
+  // Migrate retired model IDs (Claude 4.x) to automatic per-task selection
+  if (prefs.model && prefs.model !== 'auto' && !KNOWN_MODELS.includes(prefs.model)) {
+    prefs.model = 'auto';
+    localStorage.setItem('meridian-prefs', JSON.stringify(prefs));
+  }
+  MODEL = prefs.model || 'auto';
+  { const el = document.getElementById('pref-model'); if (el) el.value = MODEL; }
   if (prefs.currency) { const el = document.getElementById('pref-currency'); if (el) el.value = prefs.currency; }
 }
 function clearAICache() {
@@ -4530,7 +4572,7 @@ async function createProfile() {
       const text = await callClaude([{
         role: 'user',
         content: 'Genereer een SVG icoon (64x64px) als profielfoto gebaseerd op: "' + avatarPrompt + '". Geef ALLEEN de SVG code terug, geen uitleg. Gebruik levendige kleuren. Houd het simpel en herkenbaar.'
-      }]);
+      }], { task: 'avatar' });
       const svgMatch = text.match(/<svg[\s\S]*?<\/svg>/i);
       if (svgMatch) avatarData = 'data:image/svg+xml;base64,' + btoa(svgMatch[0]);
     } catch (e) { console.warn('Avatar generatie gefaald:', e); }
@@ -4752,7 +4794,7 @@ function updateProfileUI() {
 
   if (profile) {
     if (profile.avatar) {
-      avatarEl.innerHTML = '<img src="' + profile.avatar + '" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">';
+      avatarEl.innerHTML = '<img src="' + safeAvatar(profile.avatar) + '" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">';
     } else {
       avatarEl.textContent = profile.initials;
     }
@@ -4779,10 +4821,10 @@ function renderLoginWall() {
   }
   let html = '';
   profiles.forEach(p => {
-    const av = p.avatar ? '<img src="' + p.avatar + '" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">' : p.initials;
-    html += '<div class="login-wall-profile" onclick="requestProfileSwitch(\'' + p.id + '\')">';
+    const av = p.avatar ? '<img src="' + safeAvatar(p.avatar) + '" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">' : escapeHtml(p.initials);
+    html += '<div class="login-wall-profile" onclick="requestProfileSwitch(\'' + safeId(p.id) + '\')">';
     html += '<div class="profile-item-avatar">' + av + '</div>';
-    html += '<div class="login-wall-profile-name">' + p.name + '</div>';
+    html += '<div class="login-wall-profile-name">' + escapeHtml(p.name) + '</div>';
     html += '</div>';
   });
   el.innerHTML = html;
@@ -4807,13 +4849,13 @@ function renderProfilesList() {
   let html = '';
   profiles.forEach(p => {
     const isActive = p.id === active;
-    const av = p.avatar ? '<img src="' + p.avatar + '" style="width:28px;height:28px;border-radius:50%;">' : p.initials;
+    const av = p.avatar ? '<img src="' + safeAvatar(p.avatar) + '" alt="" style="width:28px;height:28px;border-radius:50%;">' : escapeHtml(p.initials);
     html += '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);">';
     html += '<div class="profile-item-avatar">' + av + '</div>';
-    html += '<div style="flex:1;"><strong>' + p.name + '</strong>' + (isActive ? ' <span class="badge badge-info">actief</span>' : '') + '</div>';
+    html += '<div style="flex:1;"><strong>' + escapeHtml(p.name) + '</strong>' + (isActive ? ' <span class="badge badge-info">actief</span>' : '') + '</div>';
     // Only show delete button for your own (active) profile
     if (isActive) {
-      html += '<button class="btn btn-sm btn-danger" onclick="deleteProfile(\'' + p.id + '\')" title="Verwijder mijn profiel" aria-label="Verwijder profiel"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>';
+      html += '<button class="btn btn-sm btn-danger" onclick="deleteProfile(\'' + safeId(p.id) + '\')" title="Verwijder mijn profiel" aria-label="Verwijder profiel"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>';
     }
     html += '</div>';
   });
@@ -4843,10 +4885,10 @@ function showProfileSwitcher() {
   let html = '';
 
   profiles.forEach(p => {
-    const av = p.avatar ? '<img src="' + p.avatar + '">' : p.initials;
-    html += '<div class="profile-item' + (active === p.id ? ' active' : '') + '" onclick="requestProfileSwitch(\'' + p.id + '\')">';
+    const av = p.avatar ? '<img src="' + safeAvatar(p.avatar) + '" alt="">' : escapeHtml(p.initials);
+    html += '<div class="profile-item' + (active === p.id ? ' active' : '') + '" onclick="requestProfileSwitch(\'' + safeId(p.id) + '\')">';
     html += '<div class="profile-item-avatar">' + av + '</div>';
-    html += '<div>' + p.name + '</div></div>';
+    html += '<div>' + escapeHtml(p.name) + '</div></div>';
   });
 
   html += '<div class="profile-actions" style="display:flex;gap:6px;">';
@@ -5018,16 +5060,16 @@ function renderSavings() {
     const compoundReturn = s.balance * Math.pow(1 + (s.rate / 100) / n, n) - s.balance;
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><strong>${s.bank}</strong></td>
-      <td>${s.name}</td>
+      <td><strong>${escapeHtml(s.bank)}</strong></td>
+      <td>${escapeHtml(s.name)}</td>
       <td>€${s.balance.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
       <td>${s.rate.toLocaleString('nl-NL', {minimumFractionDigits: 2})}%</td>
-      <td>${payoutLabels[s.payout] || s.payout}</td>
+      <td>${escapeHtml(payoutLabels[s.payout] || s.payout)}</td>
       <td class="positive">+€${annualReturn.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
       <td class="positive">+€${compoundReturn.toLocaleString('nl-NL', {minimumFractionDigits: 2})}</td>
       <td>
-        <button class="btn-edit" onclick="editSavings(${s.id})" title="Bewerken" style="background:transparent;border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;font-size:14px;margin-right:4px;">✏️</button>
-        <button class="btn-delete" onclick="removeSavingsAccount(${s.id})" title="Verwijderen" aria-label="Verwijderen"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
+        <button class="btn-edit" onclick="editSavings(${Number(s.id)})" title="Bewerken" style="background:transparent;border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;font-size:14px;margin-right:4px;">✏️</button>
+        <button class="btn-delete" onclick="removeSavingsAccount(${Number(s.id)})" title="Verwijderen" aria-label="Verwijderen"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
       </td>`;
     tbody.appendChild(tr);
   });
@@ -5133,11 +5175,16 @@ function renderWealthChart() {
   const canvas = document.getElementById('wealth-chart');
   if (!canvas || typeof Chart === 'undefined') return;
   const snaps = loadSnapshots();
+  const emptyMsg = document.getElementById('wealth-chart-empty');
+  if (wealthChartInstance) { wealthChartInstance.destroy(); wealthChartInstance = null; }
+  // Keep the canvas in the DOM so the chart can render after login/profile switch
   if (snaps.length < 2) {
-    canvas.parentElement.innerHTML = '<p style="color:var(--text-tertiary);text-align:center;padding:48px 0;font-size:13px;">Minimaal 2 datapunten nodig. De grafiek wordt automatisch opgebouwd naarmate u de app gebruikt.</p>';
+    canvas.style.display = 'none';
+    if (emptyMsg) emptyMsg.style.display = 'block';
     return;
   }
-  if (wealthChartInstance) wealthChartInstance.destroy();
+  canvas.style.display = '';
+  if (emptyMsg) emptyMsg.style.display = 'none';
 
   // Read live design tokens from the DOM so chart follows the theme
   const css = getComputedStyle(document.documentElement);
