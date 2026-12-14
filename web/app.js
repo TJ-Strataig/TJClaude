@@ -3,6 +3,8 @@ import { ALL_AROMAS, AROMA_GROUPS, TASTING, WINE_COLORS } from "./tasting.js";
 
 // Leeg = zelfde adres als de app (productie op Cloudflare Pages); anders een apart API-adres (lokaal ontwikkelen).
 const API = String(window.WIJN_CONFIG?.apiUrl || "").replace(/\/+$/, "");
+const COPYRIGHT = "© 2026 Tije Rotman. Alle rechten voorbehouden.";
+const copyrightLine = () => `<p class="small muted copyright">${esc(COPYRIGHT)}</p>`;
 
 // De oorspronkelijke accounts hebben vaste kleuren; alle namen komen van de server (iedereen met wie je een omgeving deelt).
 const LEGACY_NAMES = { angela: "Angela", dorien: "Dorien", tije: "Tije" };
@@ -409,6 +411,7 @@ async function renderPinLogin() {
         <span></span><button type="button" data-d="0">0</button><button type="button" class="ghost" data-del aria-label="Wis">⌫</button></div>
     </div>
     <a class="small" href="#/">Inloggen met e-mail en wachtwoord</a>
+    ${copyrightLine()}
   </div>`);
   const dots = () => $$("#dots span").forEach((s, i) => s.classList.toggle("on", i < pin.length));
   const submit = async () => {
@@ -2083,7 +2086,8 @@ async function renderProfile() {
         <button class="btn danger block" type="submit">Mijn account definitief verwijderen</button>
       </form>
     </div>`}
-    <p class="small muted" style="margin-top:20px">Tip: zet de app op je beginscherm. iPhone: Safari → Deel-knop → “Zet op beginscherm”. Android: Chrome-menu → “Toevoegen aan startscherm”.</p>`,
+    <p class="small muted" style="margin-top:20px">Tip: zet de app op je beginscherm. iPhone: Safari → Deel-knop → “Zet op beginscherm”. Android: Chrome-menu → “Toevoegen aan startscherm”.</p>
+    ${copyrightLine()}`,
   }));
   if ($("#pinform")) bindPinForm($("#pinform"), () => toast("Pincode gewijzigd"));
   $("#delopen")?.addEventListener("click", () => { $("#delform").classList.remove("hidden"); $("#delopen").classList.add("hidden"); $("#delform input").focus(); });
@@ -2238,6 +2242,7 @@ function authShell(inner) {
     <img class="logo" src="icons/icon-192.png" alt="">
     <h1>Wijnproefnotities</h1>
     <div class="auth-card card">${inner}</div>
+    ${copyrightLine()}
   </div>`;
 }
 const authError = () => '<p id="autherr" class="small" role="alert" style="color:var(--danger);margin:0;min-height:1.2em"></p>';
