@@ -328,3 +328,8 @@ cd pages && rm -rf public && cp -r ../web public && echo 'window.WIJN_CONFIG = {
 ```
 
 Lokaal log je in met de pincodes uit `INITIAL_PINS` en kun je overstappen; e-maillinks en codes (overstap, registratie) staan in het logboek van `wrangler dev`. Beheer kan pas als Tije lokaal is overgestapt.
+
+## Licentie
+Copyright © 2026 Tije Rotman. Alle rechten voorbehouden.
+
+Privéproject voor eigen gebruik. Dat de repository openbaar is, geeft geen recht om de code te gebruiken, te kopiëren of te verspreiden; zie [LICENSE](LICENSE). Onderdelen van derden (zoals `@anthropic-ai/sdk`) vallen onder hun eigen licentie.

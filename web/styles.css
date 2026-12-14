@@ -353,6 +353,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 
 /* Accounts */
 .login.auth { justify-content: flex-start; padding-top: 48px; }
+.copyright { text-align: center; margin: 24px 0 8px; }
 .auth-card { width: 100%; max-width: 420px; text-align: left; }
 .auth-card h2 { margin-bottom: 12px; }
 .steps-list { padding-left: 20px; margin: 8px 0 14px; }
