@@ -25,6 +25,10 @@ CELLAR_USERS = "angela,tije"
 CELLAR_API_URL = "https://wijnkelder-api.rotman-tije.workers.dev"
 CELLAR_APP_URL = "https://tj-strataig.github.io/wijnkelder/"
 
+# Elke nacht om 03:17 UTC: proefnotities bij kelderwijnen nog eens naar de wijnkelder (zie src/cellar.ts).
+[triggers]
+crons = ["17 3 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "wijnapp"

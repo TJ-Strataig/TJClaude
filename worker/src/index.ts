@@ -1,6 +1,6 @@
 import { recognizeWine } from "./ai";
 import { notifyAccountBlocked } from "./alerts";
-import { cellarBottles, cellarStatus, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, unlink } from "./cellar";
+import { cellarBottles, cellarStatus, cellarWineOf, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, syncAllCellarNotes, syncCellarNotes, unlink } from "./cellar";
 import { BlockInfo, authenticate, changePin, clientKey, failedLoginsToday, login, logoutAll, releaseDailySlot, takeDailySlot, validPin } from "./auth";
 import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
@@ -207,7 +207,9 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     }
     if (method === "PUT") return json(await updateWine(env, user, id, await readJson(req)));
     if (method === "DELETE") {
+      const cellarWine = await cellarWineOf(env, id);
       await deleteWine(env, user, id);
+      if (cellarWine) ctx.waitUntil(syncAllCellarNotes(env)); // notities bij deze fles ook uit de wijnkelder
       return json({ ok: true });
     }
   }
@@ -231,7 +233,11 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     if (method === "DELETE") return json(await unlink(env, user));
   }
   if (method === "GET" && path === "/api/cellar/wines") return json(await listCellarWines(env, user));
-  if (method === "POST" && path === "/api/cellar/import") return json(await importCellarTastings(env, user));
+  if (method === "POST" && path === "/api/cellar/import") {
+    const r = await importCellarTastings(env, user);
+    if (r.imported) ctx.waitUntil(syncCellarNotes(env, user.id).catch((e) => console.error("proefnotities naar de wijnkelder mislukt", e)));
+    return json(r);
+  }
   if ((m = path.match(/^\/api\/cellar\/wines\/([\w-]+)(?:\/(select|bottles|consume))?$/))) {
     const [, cellarId, action] = m;
     if (method === "GET" && !action) return json(await getCellarWine(env, user, cellarId));
@@ -240,9 +246,11 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     if (method === "POST" && action === "consume") return json(await consumeCellarBottles(env, user, cellarId, await readJson(req)));
   }
 
-  if ((m = path.match(/^\/api\/wines\/([\w-]+)\/note$/))) {
-    if (method === "PUT") return json(await upsertNote(env, user, m[1], await readJson(req)));
-    if (method === "DELETE") return json(await deleteNote(env, user, m[1]));
+  if ((m = path.match(/^\/api\/wines\/([\w-]+)\/note$/)) && (method === "PUT" || method === "DELETE")) {
+    const res = method === "PUT" ? await upsertNote(env, user, m[1], await readJson(req)) : await deleteNote(env, user, m[1]);
+    // Fles uit de wijnkelder? Dan gaat de notitie (op de achtergrond) ook naar de wijnkelder, voor elke proever.
+    if (await cellarWineOf(env, m[1])) ctx.waitUntil(syncAllCellarNotes(env));
+    return json(res);
   }
 
   throw new HttpError(404, "Niet gevonden");
@@ -271,5 +279,10 @@ export default {
       headers.set("cache-control", "no-store");
     }
     return new Response(res.body, { status: res.status, headers });
+  },
+
+  // Elke nacht: alle proefnotities bij kelderwijnen nog eens naar de wijnkelder (vangt gemiste doorgiftes op).
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(syncAllCellarNotes(env));
   },
 } satisfies ExportedHandler<Env>;

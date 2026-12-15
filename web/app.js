@@ -1350,7 +1350,8 @@ function drawDetail(w) {
     cellarStatus().then((st) => {
       const box = $("#cellarbox");
       if (!box || !st.linked) return;
-      box.innerHTML = `<button class="btn block" type="button" id="cconsume">🗄️ Fles uit de wijnkelder naar de historie</button>`;
+      box.innerHTML = `<button class="btn block" type="button" id="cconsume">🗄️ Fles uit de wijnkelder naar de historie</button>
+        <p class="small muted" style="margin:6px 0 0">Je proefnotitie bij deze fles komt vanzelf ook in de wijnkelder (historie en smaakprofiel), behalve als hij privé is.</p>`;
       $("#cconsume").addEventListener("click", () => openConsumeSheet(w, { cellarId: w.cellar_wine_id }));
     });
   }
@@ -1931,6 +1932,7 @@ async function drawCellarProfile() {
   box.innerHTML = `<div class="section-title">Wijnkelder</div>
     <div class="card stack">
       <p style="margin:0">Gekoppeld met de wijnkelder als <b>${esc(st.cellar_user_name)}</b>.</p>
+      <p class="small muted" style="margin:0">Proefnotities bij flessen uit de wijnkelder gaan automatisch naar de wijnkelder: in de historie bij de gedronken fles en in het smaakprofiel. Wijzigen of verwijderen hier gaat daar mee. Privé-notities blijven alleen hier.</p>
       <button class="btn primary" type="button" id="cimport">${st.imported_at ? "Opnieuw controleren op proefnotities uit de wijnkelder" : "Proefnotities uit de wijnkelder overzetten"}</button>
       <p class="small muted" style="margin:0" id="cimportinfo">${importMsg ? esc(importMsg) : st.imported_at ? `Overgezet op ${esc(fmtDate(st.imported_at))}. Al overgezette notities worden overgeslagen.` : "Je eigen proefnotities uit de wijnkelder komen hier, met de etiketfoto. Scores worden omgerekend naar sterren (bijv. 90 punten = 4,5 sterren). De notities zijn zichtbaar voor alle gebruikers."}</p>
       <button class="btn danger" type="button" id="cunlink">Ontkoppelen</button>
