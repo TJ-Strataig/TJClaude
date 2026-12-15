@@ -437,3 +437,85 @@ export async function importCellarTastings(env: Env, user: SessionUser) {
   if (remaining <= 0) await env.DB.prepare("UPDATE cellar_links SET imported_at = ? WHERE user_id = ?").bind(Date.now(), user.id).run();
   return { imported, remaining: Math.max(0, remaining), total: tastings.length, photos_skipped: photosSkipped, done: remaining <= 0 };
 }
+
+// ---------- proefnotities doorgeven aan de wijnkelder ----------
+
+// Velden van de notitie die de wijnkelder overneemt (alles behalve privacy en de id's van mede-proevers).
+const SYNC_TEXT_FIELDS = [
+  "tasted_on", "clarity", "color_intensity", "color_hue", "color_note", "nose_condition", "nose_intensity", "oak", "development", "nose_note",
+  "sweetness_level", "acidity_level", "alcohol_level", "tannin_level", "mouthfeel", "body_level", "flavor_intensity", "finish_level", "palate_note",
+  "quality", "conclusion_note", "food_pairing", "occasion", "text",
+] as const;
+
+type NoteRow = Record<string, unknown> & {
+  id: string; user_id: string; co_tasters: string | null; guests: string | null; nose_aromas: string | null; palate_aromas: string | null;
+  rating: number | null; buy_again: number | null; created_at: number; updated_at: number; cellar_wine_id: string; cellar_tasting_id: string | null;
+};
+
+function jsonList(v: unknown): string[] {
+  try {
+    const x = JSON.parse(String(v ?? "[]"));
+    return Array.isArray(x) ? x.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Notitie zoals de wijnkelder hem krijgt, vanuit het oogpunt van `viewer` (maker of mede-proever). */
+export function noteForCellar(n: NoteRow, viewer: string, names: Map<string, string>) {
+  const members = [n.user_id, ...jsonList(n.co_tasters)];
+  const together = [...members.filter((id) => id !== viewer).map((id) => names.get(id)).filter((x): x is string => !!x), ...jsonList(n.guests)];
+  const out: Record<string, unknown> = {
+    id: n.id, cellar_wine_id: n.cellar_wine_id, created_at: n.created_at, updated_at: n.updated_at, rating: n.rating,
+    nose_aromas: jsonList(n.nose_aromas), palate_aromas: jsonList(n.palate_aromas), together,
+    buy_again: n.buy_again === null || n.buy_again === undefined ? null : n.buy_again === 1,
+  };
+  for (const k of SYNC_TEXT_FIELDS) out[k] = n[k] ?? null;
+  // Een overgezette oude wijnkeldernotitie: de wijnkelder neemt die rij over in plaats van een tweede te maken.
+  if (n.user_id === viewer && n.cellar_tasting_id) out.cellar_tasting_id = n.cellar_tasting_id;
+  return out;
+}
+
+/**
+ * Alle niet-privé notities van deze gebruiker (als maker of mede-proever) bij flessen uit de wijnkelder naar de
+ * wijnkelder sturen, met de eigen koppelsleutel. De wijnkelder werkt zijn kopie bij: nieuw, gewijzigd, verwijderd.
+ * Privé-notities gaan niet mee (en verdwijnen daar als je een notitie privé maakt).
+ */
+export async function syncCellarNotes(env: Env, userId: string) {
+  if (!cellarAllowed(env, userId)) return null;
+  if (!(await getLink(env, userId))) return null;
+  const rows = (
+    await env.DB.prepare(
+      `SELECT n.*, w.cellar_wine_id FROM notes n JOIN wines w ON w.id = n.wine_id
+       WHERE w.cellar_wine_id IS NOT NULL AND n.is_private = 0 AND ${NOTE_MEMBER("n")} ORDER BY n.created_at`,
+    )
+      .bind(userId)
+      .all<NoteRow>()
+  ).results;
+  const names = new Map(
+    (await env.DB.prepare("SELECT id, name FROM users").all<{ id: string; name: string }>()).results.map((u) => [u.id, u.name]),
+  );
+  return cellarCall<{ received: number; added: number; updated: number; removed: number }>(env, userId, "/api/link/tastings/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ tastings: rows.map((n) => noteForCellar(n, userId, names)) }),
+  });
+}
+
+/** Voor alle gekoppelde gebruikers (na een wijziging die meerdere proevers kan raken, en elke nacht). */
+export async function syncAllCellarNotes(env: Env) {
+  const users = (await env.DB.prepare("SELECT user_id FROM cellar_links").all<{ user_id: string }>()).results;
+  for (const { user_id } of users) {
+    try {
+      await syncCellarNotes(env, user_id);
+    } catch (e) {
+      console.error("proefnotities naar de wijnkelder mislukt", user_id, e instanceof Error ? e.message : e);
+    }
+  }
+}
+
+/** Hoort deze fles bij een kelderwijn? Dan de notities op de achtergrond doorgeven. */
+export async function cellarWineOf(env: Env, wineId: string): Promise<string | null> {
+  const row = await env.DB.prepare("SELECT cellar_wine_id FROM wines WHERE id = ?").bind(wineId).first<{ cellar_wine_id: string | null }>();
+  return row?.cellar_wine_id ?? null;
+}
