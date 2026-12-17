@@ -8,6 +8,7 @@ import { createWine, deleteNote, deleteWine, entryUsage, getWine, listWines, mov
 import {
   accountState, adminAction, adminListUsers, adminSetLimits, changePassword, deleteOwnAccount, enableEmailForSession, enableEmailWithChallenge, enableTotpForSession, enableTotpWithChallenge, resendLoginCode, forgotPassword, loginPassword,
   register, resendVerification, resetPassword, setupTotpForSession, setupTotpWithChallenge, startUpgrade, verifyEmail, verifySecondFactor,
+  adminUpgradeLink, upgradeWithLink,
 } from "./accounts";
 import { mailReady } from "./mail";
 import { createGroup, deleteGroup, inviteToGroup, leaveGroup, mySpaces, removeMember, renameGroup, respondToInvite } from "./spaces";
@@ -78,6 +79,7 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
       case "/api/auth/2fa/resend": return json(await resendLoginCode(env, body));
       case "/api/auth/forgot": return json(await forgotPassword(env, body, ip));
       case "/api/auth/reset": return json(await resetPassword(env, body));
+      case "/api/auth/upgrade-link": return json(await upgradeWithLink(env, body, ip));
     }
   }
 
@@ -149,6 +151,9 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     if (method === "GET" && path === "/api/admin/users") return json(await adminListUsers(env));
     if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/(approve|reject|disable|enable|reset_2fa|delete)$/))) {
       return json(await adminAction(env, user, m[1], m[2]));
+    }
+    if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/upgrade_link$/))) {
+      return json(await adminUpgradeLink(env, user, m[1]));
     }
     if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/limits$/))) {
       return json(await adminSetLimits(env, m[1], await readJson<Record<string, unknown>>(req)));

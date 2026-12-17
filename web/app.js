@@ -355,6 +355,7 @@ function route() {
   // Links uit e-mails werken ook zonder ingelogd te zijn.
   if (p0[0] === "bevestig" && p0[1]) return renderVerifyEmail(p0[1]);
   if (p0[0] === "herstel" && p0[1]) return renderResetPassword(p0[1]);
+  if (p0[0] === "overstap" && p0[1]) return renderUpgradeLink(p0[1]);
   if (p0[0] === "privacy") return renderPrivacy();
   if (!state.token) {
     if (p0[0] === "registreren") return renderRegister();
@@ -367,8 +368,9 @@ function route() {
     loadMe().then(() => route()).catch(() => {});
     return;
   }
-  if (state.user.must_change_pin) return renderForcePin();
+  // Moet je toch overstappen, dan eerst dat: een nieuwe pincode kiezen is dan zinloos (die vervalt bij de overstap).
   if (state.user.account?.needs_upgrade && state.user.mail_ready) return renderUpgrade();
+  if (state.user.must_change_pin) return renderForcePin();
   const hash = location.hash.replace(/^#\/?/, "");
   const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "nieuw") return renderAdd();
@@ -2515,6 +2517,38 @@ function renderResetPassword(token) {
   });
 }
 
+/** Overstaplink van de beheerder (pincode kwijt): direct e-mailadres en wachtwoord instellen, zonder pincode. */
+function renderUpgradeLink(token) {
+  const other = state.token && state.user?.name ? `<div class="notice warn">Je bent op dit apparaat ingelogd als ${esc(state.user.name)}. Ga je verder, dan word je hier uitgelogd.</div>` : "";
+  render(authShell(`
+    <h2>Overstappen op inloggen met wachtwoord</h2>
+    ${other}
+    <p class="small" style="margin:0 0 12px">Kies je e-mailadres en een wachtwoord. Daarna bevestig je je e-mailadres en stel je de extra inlogcode (2FA) in. Je pincode heb je niet meer nodig.</p>
+    <form id="ulform" class="stack" autocomplete="on">
+      ${field("E-mailadres", '<input type="email" name="email" autocomplete="username" required>')}
+      ${field("Nieuw wachtwoord", '<input type="password" name="password" minlength="12" autocomplete="new-password" required>', "Minimaal 12 tekens; een zin van een paar woorden werkt goed. Gebruik een wachtwoord dat je nergens anders gebruikt.")}
+      ${field("Herhaal wachtwoord", '<input type="password" name="again" autocomplete="new-password" required>')}
+      ${authError()}
+      <button class="btn primary block" type="submit">Opslaan en bevestigingsmail sturen</button>
+    </form>`));
+  const form = $("#ulform");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(form));
+    if (d.password !== d.again) return showAuthError("De wachtwoorden zijn niet gelijk.");
+    const btn = form.querySelector("button[type=submit]");
+    busyButton(btn, true);
+    try {
+      const res = await api("/api/auth/upgrade-link", { method: "POST", body: { token, email: d.email, password: d.password } });
+      logout({ quiet: true }); // een andere sessie op dit apparaat (en wat daarbij in het geheugen staat) opruimen
+      state.loginPin = null;
+      setSession(res.token, res.user);
+      location.hash = "#/";
+      route();
+    } catch (err) { showAuthError(err.message); busyButton(btn, false); }
+  });
+}
+
 /** Angela, Dorien, Tije: verplicht overstappen van pincode naar e-mail + wachtwoord + 2FA. */
 function renderUpgrade(forceForm = false) {
   const a = state.user.account || {};
@@ -2686,12 +2720,15 @@ async function renderAdmin() {
     else if (u.status === "disabled") btns.push(["enable", "Deblokkeren", ""]);
     if (u.mfa_method && u.status !== "pending_approval") btns.push(["reset_2fa", "2FA opnieuw laten instellen", ""]);
     if ((u.status === "active" || u.status === "disabled") && u.role !== "admin") btns.push(["delete", "Account verwijderen", "danger"]);
+    const upgradeBtn = u.needs_upgrade && u.status === "active" && u.id !== state.user.id
+      ? `<button class="btn" data-uplink="${esc(u.id)}" data-name="${esc(u.name)}">Overstaplink maken</button>` : "";
     return `<div class="card">
       <div style="display:flex;gap:10px;align-items:center">${avatarNamed(u.id, u.name)}<div style="flex:1;min-width:0"><b>${esc([u.name, u.last_name].filter(Boolean).join(" "))}</b>${u.legacy ? ' <span class="lock-badge">oorspronkelijk</span>' : ""}${u.role === "admin" ? ' <span class="lock-badge">beheerder</span>' : ""}
         <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA: ${MFA_NL[u.mfa_method] || "uit"}</div>
         <div class="small muted">Aangemeld ${u.created_at ? esc(fmtDate(u.created_at)) : "—"}</div></div></div>
       ${limitsBlock(u)}
-      ${btns.length ? `<div class="btn-row" style="margin-top:10px">${btns.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}" data-id="${esc(u.id)}" data-name="${esc(u.name)}">${l}</button>`).join("")}</div>` : ""}
+      ${btns.length || upgradeBtn ? `<div class="btn-row" style="margin-top:10px">${upgradeBtn}${btns.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}" data-id="${esc(u.id)}" data-name="${esc(u.name)}">${l}</button>`).join("")}</div>` : ""}
+      <div data-uplinkbox="${esc(u.id)}"></div>
     </div>`;
   };
   const limTxt = (v, def) => (v == null ? `${def} (standaard)` : v < 0 ? "onbeperkt" : String(v));
@@ -2748,6 +2785,24 @@ async function renderAdmin() {
       } catch (err) { toast(err.message); }
     });
   });
+  $$("[data-uplink]").forEach((b) => b.addEventListener("click", async () => {
+    const n = b.dataset.name;
+    if (!confirm(`Overstaplink maken voor ${n}? Met deze link stelt ${n} zonder pincode een e-mailadres en wachtwoord in. Wie de link heeft, kan dat ook: stuur hem alleen aan ${n} zelf. De link is 2 dagen geldig en werkt één keer; een eerdere link vervalt.`)) return;
+    try {
+      const r = await api(`/api/admin/users/${encodeURIComponent(b.dataset.uplink)}/upgrade_link`, { method: "POST", body: {} });
+      const box = $(`[data-uplinkbox="${CSS.escape(b.dataset.uplink)}"]`);
+      box.innerHTML = `<div class="notice stack" style="margin-top:10px">
+        <div class="small">Overstaplink voor ${esc(n)}, geldig tot ${esc(new Date(r.expires_at).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" }))}:</div>
+        <input type="text" readonly value="${esc(r.link)}" aria-label="Overstaplink">
+        <div class="btn-row"><button class="btn primary" type="button" data-copy>Kopiëren</button>${navigator.share ? '<button class="btn" type="button" data-share>Delen</button>' : ""}</div>
+      </div>`;
+      box.querySelector("input").addEventListener("focus", (ev) => ev.target.select());
+      box.querySelector("[data-copy]").addEventListener("click", async () => toast((await copyText(r.link)) ? "Link gekopieerd" : "Kopiëren lukte niet; selecteer de link en kopieer hem zelf."));
+      box.querySelector("[data-share]")?.addEventListener("click", () => navigator.share({ title: "Wijnproefnotities", text: `Hoi ${n}, met deze link stap je over op inloggen met e-mail en wachtwoord:`, url: r.link }).catch(() => {}));
+    } catch (err) {
+      if (err.code === "reauth_required" && current()) renderAdminReauth(err.message); else toast(err.message);
+    }
+  }));
   $$("[data-act]").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm(confirmText[b.dataset.act](b.dataset.name))) return;
     try {

@@ -242,7 +242,9 @@ Eén domein (hier `wijnproefnotities.app`) kan voor allebei: de app op het domei
 - **Pincode wijzigen:** kan altijd onder **Profiel**. Daarbij word je op je andere apparaten uitgelogd.
 - **Vandaag 5× fout en geblokkeerd?** Log in op een apparaat waar je al bent ingelogd, of wacht tot de volgende dag (01:00 of 02:00 Nederlandse tijd). Vrijgeven kan ook in het Cloudflare-dashboard (D1 → `wijnapp` → Console): `DELETE FROM daily_counters WHERE kind = 'login' AND user_id = 'tije';`
 - **Telefoon kwijt?** Gebruik **Profiel → Uitloggen op alle apparaten**, of wijzig je pincode.
-- **Pincode vergeten?** Voer in het Cloudflare-dashboard (D1 → `wijnapp` → Console) uit:
+- **Pincode vergeten en nog niet overgestapt?** Maak als beheerder in **Profiel → Beheer** bij die persoon een **overstaplink** en stuur die (bijvoorbeeld via WhatsApp) alleen aan die persoon zelf. Met de link stelt hij of zij zonder pincode een e-mailadres en wachtwoord in, en gaat daarna verder met e-mail bevestigen en 2FA. De link werkt één keer en is 2 dagen geldig; een nieuwe link maakt de vorige ongeldig. Wie al is overgestapt, gebruikt **Wachtwoord vergeten?** op het inlogscherm.
+- **Inloggen met de startpincode** terwijl e-mail al werkt: de app gaat dan meteen naar de overstap; een nieuwe pincode kiezen is niet meer nodig.
+- **Pincode vergeten, zonder overstaplink** (bijvoorbeeld zolang e-mail nog niet werkt)? Voer in het Cloudflare-dashboard (D1 → `wijnapp` → Console) uit:
   ```sql
   UPDATE users SET pin_hash = NULL, pin_salt = NULL, pin_is_initial = 1 WHERE id = 'dorien';
   DELETE FROM login_attempts WHERE user_id = 'dorien';
