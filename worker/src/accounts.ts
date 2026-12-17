@@ -23,6 +23,7 @@ import { Env, HttpError, randomId, utcDay } from "./util";
 
 const VERIFY_TTL = 24 * 3600_000;
 const RESET_TTL = 3600_000;
+const UPGRADE_LINK_TTL = 48 * 3600_000; // overstaplink van de beheerder: 2 dagen geldig
 const CHALLENGE_TTL = 10 * 60_000;
 const NET_FAILED_LIMIT = 10; // foute wachtwoorden per account per netwerk per dag
 const ACCOUNT_FAILED_LIMIT = 50; // foute wachtwoorden per account per dag, alle netwerken samen (vangnet)
@@ -117,7 +118,7 @@ export async function checkPassword(password: unknown, ctx: { email?: string; na
 
 // ---------- e-maillinks ----------
 
-async function issueLink(env: Env, userId: string, kind: "verify_email" | "reset_password", ttl: number): Promise<string> {
+async function issueLink(env: Env, userId: string, kind: "verify_email" | "reset_password" | "upgrade", ttl: number): Promise<string> {
   const token = randomToken();
   const now = Date.now();
   await env.DB.batch([
@@ -548,25 +549,75 @@ export async function accountState(env: Env, userId: string) {
     mfa_method: u.mfa_method,
     email_mfa_allowed: emailMfaAllowed(env, u),
     recovery_codes_left: JSON.parse(u.recovery_codes || "[]").length,
-    needs_upgrade: u.legacy === 1 && !(u.password_hash && u.mfa_method),
+    needs_upgrade: needsUpgrade(u),
   };
 }
 
 /** Overstap voor de pincode-accounts: e-mailadres en wachtwoord instellen; daarna e-mail bevestigen en 2FA instellen. */
 export async function startUpgrade(env: Env, userId: string, body: Record<string, unknown>) {
   const u = (await loadById(env, userId))!;
-  if (u.legacy !== 1 || (u.password_hash && u.mfa_method)) throw new HttpError(400, "Dit account is al overgestapt.");
+  const prepared = await prepareUpgrade(env, u, body);
+  await saveUpgrade(env, u, prepared);
+  return accountState(env, u.id);
+}
+
+const needsUpgrade = (u: AccountRow) => u.legacy === 1 && !(u.password_hash && u.mfa_method);
+
+/** Invoer voor de overstap controleren, zonder iets op te slaan. */
+async function prepareUpgrade(env: Env, u: AccountRow, body: Record<string, unknown>) {
+  if (!needsUpgrade(u)) throw new HttpError(400, "Dit account is al overgestapt.");
   if (!mailReady(env)) throw new HttpError(503, "Overstappen kan nog niet: e-mail is nog niet ingesteld.");
   const email = normEmail(body.email);
   const other = await loadByEmail(env, email);
   if (other && other.id !== u.id) throw new HttpError(409, "Dit e-mailadres is al in gebruik.");
   const pw = await checkPassword(body.password, { email, name: u.name, lastName: u.last_name });
+  return { email, passwordHash: await hashPassword(env, pw) };
+}
+
+/** E-mailadres en wachtwoord opslaan; bij een nieuw adres gaat er een bevestigingsmail uit. */
+async function saveUpgrade(env: Env, u: AccountRow, { email, passwordHash }: { email: string; passwordHash: string }) {
   await env.DB.prepare("UPDATE users SET email = ?, email_verified = CASE WHEN email = ? THEN email_verified ELSE 0 END, password_hash = ? WHERE id = ?")
-    .bind(email, email, await hashPassword(env, pw), u.id)
+    .bind(email, email, passwordHash, u.id)
     .run();
   const fresh = (await loadById(env, u.id))!;
   if (!fresh.email_verified) await sendVerifyMail(env, { id: u.id, name: u.name, email });
-  return accountState(env, u.id);
+}
+
+/**
+ * Overstaplink (beheerder): voor wie de pincode kwijt is. De beheerder maakt de link en geeft hem zelf aan de
+ * gebruiker; die stelt er e-mailadres en wachtwoord mee in en gaat daarna verder met e-mail bevestigen en 2FA.
+ * Eenmalig, 2 dagen geldig; een nieuwe link maakt de vorige ongeldig.
+ */
+export async function adminUpgradeLink(env: Env, admin: { id: string }, targetId: string) {
+  const u = await loadById(env, targetId);
+  if (!u) throw new HttpError(404, "Gebruiker niet gevonden");
+  if (u.id === admin.id) throw new HttpError(400, "Dit kun je niet bij je eigen account doen.");
+  if (!needsUpgrade(u)) throw new HttpError(409, `${u.name} is al overgestapt; gebruik 'Wachtwoord vergeten?' op het inlogscherm.`);
+  if (u.status !== "active") throw new HttpError(409, "Dit account is niet actief.");
+  if (!mailReady(env)) throw new HttpError(503, "Overstappen kan nog niet: e-mail is nog niet ingesteld.");
+  const token = await issueLink(env, u.id, "upgrade", UPGRADE_LINK_TTL);
+  return { link: appLink(env, `overstap/${token}`), expires_at: Date.now() + UPGRADE_LINK_TTL };
+}
+
+/** Overstaplink inwisselen: e-mailadres en wachtwoord instellen en een sessie krijgen om de overstap af te maken. */
+export async function upgradeWithLink(env: Env, body: Record<string, unknown>, ip: string) {
+  await limitIp(env, "ip_upgrade", ip, IP_MAIL_LIMIT);
+  const invalid = "Deze overstaplink is ongeldig, al gebruikt of verlopen. Vraag de beheerder om een nieuwe.";
+  const row = await env.DB.prepare("SELECT user_id, expires_at FROM auth_tokens WHERE token_hash = ? AND kind = 'upgrade'")
+    .bind(await tokenHash(env, String(body.token ?? "")))
+    .first<{ user_id: string; expires_at: number }>();
+  if (!row || row.expires_at < Date.now()) throw new HttpError(400, invalid);
+  const u = await loadById(env, row.user_id);
+  if (!u || u.status !== "active") throw new HttpError(400, invalid);
+  // Eerst alles controleren; de link pas inwisselen als de invoer klopt (een te zwak wachtwoord kost de link dus niet).
+  const prepared = await prepareUpgrade(env, u, body);
+  if ((await useLink(env, body.token, "upgrade").catch(() => null)) !== u.id) throw new HttpError(400, invalid);
+  await saveUpgrade(env, u, prepared);
+  const fresh = (await loadById(env, u.id))!;
+  return {
+    token: await createToken(env, fresh),
+    user: { id: u.id, name: u.name, must_change_pin: false, role: u.role, legacy: true, mfa: false },
+  };
 }
 
 export async function setupTotpForSession(env: Env, userId: string) {
@@ -628,7 +679,8 @@ export async function deleteOwnAccount(env: Env, userId: string, body: Record<st
 
 export async function adminListUsers(env: Env) {
   const rows = await env.DB.prepare(
-    `SELECT id, name, last_name, email, email_verified, mfa_method, status, role, legacy, created_at, approved_at, entry_day_limit, entry_week_limit
+    `SELECT id, name, last_name, email, email_verified, mfa_method, status, role, legacy, created_at, approved_at, entry_day_limit, entry_week_limit,
+       (legacy = 1 AND NOT (password_hash IS NOT NULL AND mfa_method IS NOT NULL)) AS needs_upgrade
      FROM users ORDER BY created_at DESC`,
   ).all<Record<string, unknown> & { id: string }>();
   // Gebruik van de afgelopen 7 dagen, om limieten te kunnen kiezen.
