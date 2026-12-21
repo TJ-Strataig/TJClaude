@@ -1,7 +1,7 @@
 import { recognizeWine } from "./ai";
 import { notifyAccountBlocked } from "./alerts";
 import { cellarBottles, cellarStatus, cellarWineOf, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, syncAllCellarNotes, syncCellarNotes, unlink } from "./cellar";
-import { BlockInfo, authenticate, changePin, clientKey, failedLoginsToday, login, logoutAll, releaseDailySlot, takeDailySlot, validPin } from "./auth";
+import { BlockInfo, authenticate, clientKey, failedLoginsToday, logoutAll, releaseDailySlot, takeDailySlot } from "./auth";
 import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
 import { createWine, deleteNote, deleteWine, entryUsage, getWine, listWines, moveWine, replacePhoto, setPublicShare, updateWine, upsertNote } from "./wines";
@@ -15,6 +15,7 @@ import { createGroup, deleteGroup, inviteToGroup, leaveGroup, mySpaces, removeMe
 
 /** Beheeracties alleen tot 24 uur na de laatste aanmelding met wachtwoord + 2FA. */
 const ADMIN_FRESH_MS = 24 * 3600_000;
+const PIN_GONE = "Inloggen met een pincode kan niet meer. Vraag de beheerder om een overstaplink, of log in met je e-mailadres en wachtwoord.";
 
 async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
@@ -56,13 +57,6 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
 
   if (method === "GET" && (m = path.match(/^\/s\/([\w-]+)$/))) return sharePage(env, url, m[1]);
 
-  if (method === "GET" && path === "/api/users") {
-    const rows = await env.DB.prepare(
-      "SELECT id, name FROM users WHERE legacy = 1 AND status = 'active' AND NOT (password_hash IS NOT NULL AND email_verified = 1) ORDER BY name",
-    ).all();
-    return json(rows.results);
-  }
-
   // ---- Accounts (openbaar): registreren, e-mail bevestigen, inloggen met wachtwoord + 2FA, wachtwoord vergeten ----
   if (method === "GET" && path === "/api/auth/config") return json({ registration: mailReady(env), contact_email: env.CONTACT_EMAIL || null });
   if (method === "POST" && path.startsWith("/api/auth/")) {
@@ -83,10 +77,10 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     }
   }
 
-  if (method === "POST" && path === "/api/login") {
-    const body = await readJson<{ user?: string; pin?: string }>(req);
-    if (!body.user || !validPin(body.pin)) throw new HttpError(400, "Kies een gebruiker en vul 4 cijfers in");
-    return json(await login(env, String(body.user).toLowerCase(), body.pin, ip, onBlocked));
+  // Inloggen met een pincode kan niet meer: 4 cijfers zijn te makkelijk te raden. Wie nog niet is overgestapt,
+  // krijgt van de beheerder een overstaplink (zie adminUpgradeLink). Oude apps krijgen zo een duidelijke melding.
+  if (method === "POST" && (path === "/api/login" || path === "/api/pin")) {
+    throw new HttpError(410, PIN_GONE);
   }
 
   // Terugkomst uit de wijnkelder na toestemming; de eenmalige, geheime state bepaalt de gebruiker (zie cellar.ts).
@@ -121,20 +115,9 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     }
   }
 
-  if (method === "POST" && path === "/api/pin") {
-    const body = await readJson<{ current?: string; next?: string }>(req);
-    if (!validPin(body.current) || !validPin(body.next)) throw new HttpError(400, "Pincodes moeten uit 4 cijfers bestaan");
-    return json({ token: await changePin(env, user.id, body.current, body.next, ip, onBlocked) });
-  }
-
   if (method === "POST" && path === "/api/logout-all") {
     await logoutAll(env, user.id);
     return json({ ok: true });
-  }
-
-  // Met een startpincode mag je pas verder nadat je die hebt gewijzigd.
-  if (user.must_change_pin) {
-    return json({ error: "Wijzig eerst je startpincode", code: "pin_change_required" }, 403);
   }
 
   // Angela, Dorien, Tije: verplicht overstappen op e-mail + wachtwoord + 2FA (pas zodra e-mail werkt, anders kan het niet).
