@@ -1,8 +1,11 @@
 /**
- * Koppeling met de wijnkelder-app van Angela en Tije.
+ * Koppeling met de wijnkelder-app.
  *
- * - Alleen gebruikers in CELLAR_USERS (angela, tije) kunnen koppelen. Daarnaast moet het wijnkelderaccount
+ * - Gebruikers in CELLAR_USERS (angela, tije) koppelen met het gedeelde huishouden; het wijnkelderaccount moet
  *   dezelfde voornaam hebben, zodat niemand de wijnkelder van een ander aan zijn eigen account koppelt.
+ * - Andere gebruikers krijgen alleen toegang als de beheerder dat geeft (cellar_grants, zie grantCellar): dan
+ *   krijgen ze een uitnodiging voor een volledig eigen wijnkelder, en die kan alleen aan precies dit account worden
+ *   gekoppeld (de wijnkelder geeft bij het koppelen het account terug waarvoor de uitnodiging was: external_ref).
  * - Koppelen gaat via de wijnkelder zelf: daar log je in met je eigen passkey en geef je toestemming
  *   (authorization code + PKCE). De Wijnproefnotities-server wisselt de eenmalige code in voor een toegangssleutel,
  *   die versleuteld (AES-GCM) in D1 staat en nooit naar de browser gaat.
@@ -11,6 +14,7 @@
  */
 import { SessionUser } from "./auth";
 import { Env, HttpError, b64urlDecode, b64urlEncode, randomId } from "./util";
+import { mailReady, sendMail } from "./mail";
 import { NOTE_FIELDS, NOTE_MEMBER, WINE_FIELDS, clean, getWine, insertSql, isIsoDate, storePhotoBytes } from "./wines";
 
 const CLIENT = "wijnnotities";
@@ -71,12 +75,21 @@ interface LinkRow {
 
 // ---------- instellingen en toegang ----------
 
-export function cellarAllowed(env: Env, userId: string): boolean {
+/** Angela en Tije: het oorspronkelijke, gedeelde huishouden van de wijnkelder. */
+export function isCellarHousehold(env: Env, userId: string): boolean {
   return (env.CELLAR_USERS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).includes(userId);
 }
 
-function requireAllowed(env: Env, userId: string) {
-  if (!cellarAllowed(env, userId)) throw new HttpError(403, "Je hebt geen toegang tot de wijnkelder.");
+async function hasGrant(env: Env, userId: string): Promise<boolean> {
+  return !!(await env.DB.prepare("SELECT 1 FROM cellar_grants WHERE user_id = ?").bind(userId).first());
+}
+
+export async function cellarAllowed(env: Env, userId: string): Promise<boolean> {
+  return isCellarHousehold(env, userId) || (await hasGrant(env, userId));
+}
+
+async function requireAllowed(env: Env, userId: string) {
+  if (!(await cellarAllowed(env, userId))) throw new HttpError(403, "Je hebt geen toegang tot de wijnkelder.");
 }
 
 function config(env: Env) {
@@ -156,7 +169,7 @@ async function getLink(env: Env, userId: string): Promise<LinkRow | null> {
 
 /** Aanroep namens een gekoppelde gebruiker. Bij een ingetrokken of verlopen koppeling wordt die hier opgeruimd. */
 async function cellarCall<T>(env: Env, userId: string, path: string, init: RequestInit = {}): Promise<T> {
-  requireAllowed(env, userId);
+  await requireAllowed(env, userId);
   const link = await getLink(env, userId);
   if (!link) throw new HttpError(409, "Je bent nog niet gekoppeld met de wijnkelder. Koppel eerst via Profiel.");
   const res = await cellarFetch(env, path, { ...init, token: await decryptToken(env, link.token_enc) });
@@ -179,13 +192,13 @@ async function revokeRemote(env: Env, token: string) {
 // ---------- koppelen ----------
 
 export async function cellarStatus(env: Env, user: SessionUser) {
-  if (!cellarAllowed(env, user.id)) return { allowed: false, linked: false };
+  if (!(await cellarAllowed(env, user.id))) return { allowed: false, linked: false };
   const link = await getLink(env, user.id);
   return { allowed: true, linked: !!link, cellar_user_name: link?.cellar_user_name ?? null, imported_at: link?.imported_at ?? null };
 }
 
 export async function startLink(env: Env, user: SessionUser) {
-  requireAllowed(env, user.id);
+  await requireAllowed(env, user.id);
   const { app, redirect } = config(env);
   const state = randomId(24);
   const verifier = randomId(32);
@@ -212,7 +225,7 @@ export async function finishLink(env: Env, body: { code?: unknown; state?: unkno
     .bind(state)
     .first<{ user_id: string; verifier: string; expires_at: number }>();
   if (!req || req.expires_at < Date.now()) throw new HttpError(400, "Deze koppelaanvraag is verlopen of al gebruikt. Start opnieuw via Profiel.");
-  requireAllowed(env, req.user_id);
+  await requireAllowed(env, req.user_id);
   const { redirect } = config(env);
   const res = await cellarFetch(env, "/api/links/token", {
     method: "POST",
@@ -220,13 +233,18 @@ export async function finishLink(env: Env, body: { code?: unknown; state?: unkno
     body: JSON.stringify({ client: CLIENT, code, code_verifier: req.verifier, redirect_uri: redirect }),
   });
   if (!res.ok) throw new HttpError(400, "De wijnkelder heeft de koppeling geweigerd. Start opnieuw via Profiel.");
-  const data = (await res.json()) as { access_token?: string; user?: { id?: string; name?: string } };
+  const data = (await res.json()) as { access_token?: string; user?: { id?: string; name?: string; external_ref?: string | null } };
   const token = data.access_token;
   const cellarUser = data.user;
   if (!token || !cellarUser?.id || !cellarUser.name) throw new HttpError(502, "Onverwacht antwoord van de wijnkelder.");
 
   const me = await env.DB.prepare("SELECT id, name FROM users WHERE id = ?").bind(req.user_id).first<{ id: string; name: string }>();
-  if (!me || !sameFirstName(me.name, cellarUser.name)) {
+  // Gedeeld huishouden (Angela, Tije): voornaam moet kloppen en het mag geen eigen wijnkelder van een ander zijn.
+  // Eigen wijnkelder: alleen het account waarvoor de uitnodiging was.
+  const household = !!me && isCellarHousehold(env, me.id);
+  const ref = cellarUser.external_ref ?? null;
+  const matches = !!me && (household ? !ref && sameFirstName(me.name, cellarUser.name) : ref === me.id);
+  if (!me || !matches) {
     await revokeRemote(env, token);
     throw new HttpError(403, `Je bent in de wijnkelder ingelogd als ${cellarUser.name}; dat hoort niet bij het Wijnproefnotities-account van ${me?.name ?? "deze gebruiker"}. Log in de wijnkelder in met je eigen passkey en probeer opnieuw.`);
   }
@@ -255,6 +273,85 @@ export async function unlink(env: Env, user: SessionUser) {
     await env.DB.prepare("DELETE FROM cellar_links WHERE user_id = ?").bind(user.id).run();
     await revokeRemote(env, await decryptToken(env, link.token_enc).catch(() => ""));
   }
+  return { ok: true };
+}
+
+// ---------- beheer: iemand een eigen wijnkelder geven (alleen de beheerder) ----------
+// De beheerder kiest een gebruiker; de server vraagt met de wijnkelder-koppeling van de beheerder een uitnodiging
+// voor een volledig eigen wijnkelder aan, gebonden aan dit account. De gebruiker krijgt de link per e-mail (en de
+// beheerder ziet hem ook, om zelf door te sturen). Na registratie in de wijnkelder koppelt de gebruiker via Profiel.
+
+type CellarAccountStatus = { status: "invited" | "active" | "disabled"; expires_at?: string };
+
+export async function adminCellarOverview(env: Env, admin: SessionUser) {
+  const grants = (await env.DB.prepare("SELECT user_id, created_at FROM cellar_grants").all<{ user_id: string; created_at: number }>()).results;
+  const links = (await env.DB.prepare("SELECT user_id FROM cellar_links").all<{ user_id: string }>()).results;
+  let accounts: Record<string, CellarAccountStatus> = {};
+  let error: string | null = null;
+  try {
+    accounts = (await cellarCall<{ accounts: Record<string, CellarAccountStatus> }>(env, admin.id, "/api/link/admin/invites")).accounts || {};
+  } catch (e) {
+    error = e instanceof HttpError ? e.message : "De wijnkelder is nu niet bereikbaar.";
+  }
+  const linked = new Set(links.map((l) => l.user_id));
+  const users: Record<string, { household: boolean; granted: boolean; linked: boolean; cellar: CellarAccountStatus["status"] | null }> = {};
+  for (const g of grants) users[g.user_id] = { household: false, granted: true, linked: linked.has(g.user_id), cellar: accounts[g.user_id]?.status ?? null };
+  for (const id of (env.CELLAR_USERS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)) {
+    users[id] = { household: true, granted: true, linked: linked.has(id), cellar: "active" };
+  }
+  return { users, error };
+}
+
+export async function grantCellar(env: Env, admin: SessionUser, targetId: string) {
+  const u = await env.DB.prepare("SELECT id, name, email, status FROM users WHERE id = ?").bind(targetId)
+    .first<{ id: string; name: string; email: string | null; status: string }>();
+  if (!u) throw new HttpError(404, "Gebruiker niet gevonden");
+  if (isCellarHousehold(env, u.id)) throw new HttpError(409, `${u.name} hoort al bij jullie wijnkelder.`);
+  if (u.status !== "active") throw new HttpError(409, "Dit account is niet actief.");
+  if (!(await getLink(env, admin.id))) throw new HttpError(409, "Koppel eerst je eigen account met de wijnkelder (Profiel → Koppel met wijnkelder).");
+  const { app } = config(env);
+  const inv = await cellarCall<{ token: string; expires_in_hours: number }>(env, admin.id, "/api/link/admin/invites", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: u.name, ref: u.id }),
+  });
+  if (!inv?.token || !/^[\w-]{20,100}$/.test(inv.token)) throw new HttpError(502, "Onverwacht antwoord van de wijnkelder.");
+  await env.DB.prepare("INSERT INTO cellar_grants (user_id, granted_by, created_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO NOTHING")
+    .bind(u.id, admin.id, Date.now()).run();
+  const inviteUrl = `${app}#/registreren?invite=${encodeURIComponent(inv.token)}`;
+  let emailed = false;
+  if (u.email && mailReady(env)) {
+    try {
+      await sendMail(env, u.email, "Je eigen wijnkelder", [
+        `Hallo ${u.name},`,
+        "",
+        `${admin.name} heeft een eigen wijnkelder voor je klaargezet: een volledig eigen omgeving om je wijnvoorraad bij te houden, gekoppeld aan je Wijnproefnotities-account.`,
+        "",
+        `1. Open deze link (${inv.expires_in_hours} uur geldig, één keer te gebruiken) en maak een passkey aan (Face ID, Touch ID, Windows Hello of pincode):`,
+        inviteUrl,
+        "2. Ga daarna in Wijnproefnotities naar Profiel → Koppel met wijnkelder. Daarna synchroniseren je wijnen en proefnotities tussen beide apps.",
+        "",
+        "Deel deze link met niemand: wie hem gebruikt, krijgt jouw wijnkelder.",
+      ].join("\n"));
+      emailed = true;
+    } catch (e) {
+      console.error("Wijnkelder-uitnodiging mailen mislukt", e);
+    }
+  }
+  return { ok: true, invite_url: inviteUrl, emailed, expires_in_hours: inv.expires_in_hours };
+}
+
+/** Toegang intrekken: koppeling verbreken en geen nieuwe meer toestaan. De wijnkelder zelf blijft bestaan
+ *  (uitschakelen of verwijderen kan in de wijnkelder onder Beheer → Eigen wijnkelders). */
+export async function revokeCellar(env: Env, targetId: string) {
+  if (isCellarHousehold(env, targetId)) throw new HttpError(400, "De toegang van Angela en Tije staat vast in de instellingen (CELLAR_USERS).");
+  const link = await getLink(env, targetId);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM cellar_grants WHERE user_id = ?").bind(targetId),
+    env.DB.prepare("DELETE FROM cellar_links WHERE user_id = ?").bind(targetId),
+    env.DB.prepare("DELETE FROM cellar_link_requests WHERE user_id = ?").bind(targetId),
+  ]);
+  if (link) await revokeRemote(env, await decryptToken(env, link.token_enc).catch(() => ""));
   return { ok: true };
 }
 
@@ -293,7 +390,7 @@ export async function getCellarWine(env: Env, user: SessionUser, cellarId: strin
 /** Etiketfoto (voor- of achterkant) uit de wijnkelder kopiëren. HEIC en andere formaten slaan we over (de app toont alleen JPEG/PNG/WebP). */
 async function copyPhoto(env: Env, userId: string, cellar: CellarWine, wineId: string, side: "front" | "back" = "front"): Promise<string | null> {
   if (side === "front" ? !cellar.photo : !cellar.back_photo) return null;
-  requireAllowed(env, userId);
+  await requireAllowed(env, userId);
   const link = await getLink(env, userId);
   if (!link) return null;
   const path = side === "front" ? "photo" : "back-photo";
@@ -482,7 +579,7 @@ export function noteForCellar(n: NoteRow, viewer: string, names: Map<string, str
  * Privé-notities gaan niet mee (en verdwijnen daar als je een notitie privé maakt).
  */
 export async function syncCellarNotes(env: Env, userId: string) {
-  if (!cellarAllowed(env, userId)) return null;
+  if (!(await cellarAllowed(env, userId))) return null;
   if (!(await getLink(env, userId))) return null;
   const rows = (
     await env.DB.prepare(

@@ -2568,12 +2568,34 @@ async function renderAdmin() {
   render(shell({ title: "Beheer", back: "#/profiel", active: "profile", body: '<div class="loading"><div class="spinner dark"></div></div>' }));
   const current = routeGuard();
   let users;
-  try { users = await api("/api/admin/users"); } catch (e) {
+  let cellar = { users: {}, error: null };
+  try {
+    [users, cellar] = await Promise.all([
+      api("/api/admin/users"),
+      api("/api/admin/cellar").catch((e) => ({ users: {}, error: e.message })), // wijnkelder onbereikbaar: rest van Beheer werkt
+    ]);
+  } catch (e) {
     if (!current()) return; // inmiddels een ander scherm: niets tonen
     if (e.code === "reauth_required") return renderAdminReauth(e.message);
     return toast(e.message);
   }
   if (!current()) return;
+  const CELLAR_NL = { invited: "uitgenodigd, nog niet geregistreerd", active: "eigen wijnkelder actief", disabled: "wijnkelder uitgeschakeld" };
+  const cellarBlock = (u) => {
+    if (u.status !== "active") return "";
+    const c = cellar.users?.[u.id];
+    if (c?.household) return `<div class="small muted" style="margin-top:8px">Wijnkelder: gedeelde kelder${c.linked ? " · gekoppeld" : " · nog niet gekoppeld"}</div>`;
+    if (u.id === state.user.id) return "";
+    if (!c?.granted) {
+      return `<div class="small" style="margin-top:8px">Wijnkelder: geen toegang
+        <button type="button" class="linkbtn small" data-cellargrant="${esc(u.id)}" data-name="${esc(u.name)}">eigen wijnkelder geven</button></div>`;
+    }
+    const st = c.cellar ? CELLAR_NL[c.cellar] || c.cellar : (cellar.error ? "status onbekend" : "uitnodiging verlopen");
+    const again = c.cellar !== "active" && c.cellar !== "disabled"
+      ? ` <button type="button" class="linkbtn small" data-cellargrant="${esc(u.id)}" data-name="${esc(u.name)}">nieuwe uitnodiging</button>` : "";
+    return `<div class="small" style="margin-top:8px">Wijnkelder: ${esc(st)}${c.linked ? " · gekoppeld" : ""}${again}
+      <button type="button" class="linkbtn small" data-cellarrevoke="${esc(u.id)}" data-name="${esc(u.name)}">toegang intrekken</button></div>`;
+  };
   const card = (u) => {
     const btns = [];
     if (u.status === "pending_approval") btns.push(["approve", "Goedkeuren", "primary"], ["reject", "Afwijzen", "danger"]);
@@ -2589,6 +2611,7 @@ async function renderAdmin() {
         <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA: ${MFA_NL[u.mfa_method] || "uit"}</div>
         <div class="small muted">Aangemeld ${u.created_at ? esc(fmtDate(u.created_at)) : "—"}</div></div></div>
       ${limitsBlock(u)}
+      ${cellarBlock(u)}
       ${btns.length || upgradeBtn ? `<div class="btn-row" style="margin-top:10px">${upgradeBtn}${btns.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}" data-id="${esc(u.id)}" data-name="${esc(u.name)}">${l}</button>`).join("")}</div>` : ""}
       <div data-uplinkbox="${esc(u.id)}"></div>
     </div>`;
@@ -2619,7 +2642,8 @@ async function renderAdmin() {
   ];
   render(shell({
     title: "Beheer", back: "#/profiel", active: "profile",
-    body: sections.map(([t, list]) => `<div class="section-title">${t} (${list.length})</div>${list.length ? `<div class="stack">${list.map(card).join("")}</div>` : '<p class="muted small">Geen.</p>'}`).join(""),
+    body: (cellar.error ? `<div class="notice small">Wijnkelder: ${esc(cellar.error)}</div>` : "")
+      + sections.map(([t, list]) => `<div class="section-title">${t} (${list.length})</div>${list.length ? `<div class="stack">${list.map(card).join("")}</div>` : '<p class="muted small">Geen.</p>'}`).join(""),
   }));
   const confirmText = {
     approve: (n) => `${n} goedkeuren? ${n} krijgt dan een eigen privé-omgeving en een mail.`,
@@ -2661,6 +2685,34 @@ async function renderAdmin() {
       box.querySelector("input").addEventListener("focus", (ev) => ev.target.select());
       box.querySelector("[data-copy]").addEventListener("click", async () => toast((await copyText(r.link)) ? "Link gekopieerd" : "Kopiëren lukte niet; selecteer de link en kopieer hem zelf."));
       box.querySelector("[data-share]")?.addEventListener("click", () => navigator.share({ title: "Wijnproefnotities", text: `Hoi ${n}, met deze link stap je over op inloggen met e-mail en wachtwoord:`, url: r.link }).catch(() => {}));
+    } catch (err) {
+      if (err.code === "reauth_required" && current()) renderAdminReauth(err.message); else toast(err.message);
+    }
+  }));
+  $$("[data-cellargrant]").forEach((b) => b.addEventListener("click", async () => {
+    const n = b.dataset.name;
+    if (!confirm(`${n} een eigen wijnkelder geven? ${n} krijgt een uitnodiging per e-mail (48 uur geldig) voor een volledig eigen, lege wijnkelder: dezelfde functies als jij, maar niets gedeeld met jullie kelder. Na registratie koppelt ${n} hem via Profiel; alleen dit account kan dat. Een eerdere, ongebruikte uitnodiging vervalt.`)) return;
+    try {
+      const r = await api(`/api/admin/users/${encodeURIComponent(b.dataset.cellargrant)}/cellar`, { method: "POST", body: {} });
+      const box = $(`[data-uplinkbox="${CSS.escape(b.dataset.cellargrant)}"]`);
+      box.innerHTML = `<div class="notice stack" style="margin-top:10px">
+        <div class="small">${r.emailed ? `Uitnodiging gemaild naar ${esc(n)}.` : `De e-mail is niet verstuurd; stuur deze link zelf alleen aan ${esc(n)}.`} Geldig ${esc(String(r.expires_in_hours))} uur, één keer te gebruiken:</div>
+        <input type="text" readonly value="${esc(r.invite_url)}" aria-label="Uitnodiging wijnkelder">
+        <div class="btn-row"><button class="btn primary" type="button" data-copy>Kopiëren</button></div>
+      </div>`;
+      box.querySelector("input").addEventListener("focus", (ev) => ev.target.select());
+      box.querySelector("[data-copy]").addEventListener("click", async () => toast((await copyText(r.invite_url)) ? "Link gekopieerd" : "Kopiëren lukte niet; selecteer de link en kopieer hem zelf."));
+    } catch (err) {
+      if (err.code === "reauth_required" && current()) renderAdminReauth(err.message); else toast(err.message);
+    }
+  }));
+  $$("[data-cellarrevoke]").forEach((b) => b.addEventListener("click", async () => {
+    const n = b.dataset.name;
+    if (!confirm(`De wijnkelder-toegang van ${n} intrekken? De koppeling wordt verbroken en ${n} kan niet opnieuw koppelen. De wijnkelder zelf blijft bestaan; uitschakelen doe je in de wijnkelder onder Beheer → Eigen wijnkelders.`)) return;
+    try {
+      await api(`/api/admin/users/${encodeURIComponent(b.dataset.cellarrevoke)}/cellar`, { method: "DELETE" });
+      toast("Toegang ingetrokken");
+      if (current()) renderAdmin();
     } catch (err) {
       if (err.code === "reauth_required" && current()) renderAdminReauth(err.message); else toast(err.message);
     }

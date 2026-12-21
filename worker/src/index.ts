@@ -1,6 +1,6 @@
 import { recognizeWine } from "./ai";
 import { notifyAccountBlocked } from "./alerts";
-import { cellarBottles, cellarStatus, cellarWineOf, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, syncAllCellarNotes, syncCellarNotes, unlink } from "./cellar";
+import { adminCellarOverview, grantCellar, revokeCellar, cellarBottles, cellarStatus, cellarWineOf, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, syncAllCellarNotes, syncCellarNotes, unlink } from "./cellar";
 import { BlockInfo, authenticate, clientKey, failedLoginsToday, logoutAll, releaseDailySlot, takeDailySlot } from "./auth";
 import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
@@ -138,6 +138,11 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/upgrade_link$/))) {
       return json(await adminUpgradeLink(env, user, m[1]));
     }
+    if (method === "GET" && path === "/api/admin/cellar") return json(await adminCellarOverview(env, user));
+    if ((m = path.match(/^\/api\/admin\/users\/([\w-]+)\/cellar$/))) {
+      if (method === "POST") return json(await grantCellar(env, user, m[1]));
+      if (method === "DELETE") return json(await revokeCellar(env, m[1]));
+    }
     if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/limits$/))) {
       return json(await adminSetLimits(env, m[1], await readJson<Record<string, unknown>>(req)));
     }
@@ -214,7 +219,7 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     return json(await moveWine(env, user, m[1], String(body.space_id ?? "")));
   }
 
-  // ---- Wijnkelder (alleen voor gebruikers in CELLAR_USERS) ----
+  // ---- Wijnkelder (gebruikers in CELLAR_USERS en wie van de beheerder toegang kreeg, zie cellar.ts) ----
   if (method === "GET" && path === "/api/cellar") return json(await cellarStatus(env, user));
   if (path === "/api/cellar/link") {
     if (method === "POST") return json(await startLink(env, user));

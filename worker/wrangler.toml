@@ -19,8 +19,8 @@ AI_EFFORT = "low"
 AI_DAILY_LIMIT = "50"
 # Zelfde, voor nieuwe (geregistreerde) gebruikers.
 NEW_USER_AI_DAILY_LIMIT = "5"
-# Koppeling met de wijnkelder-app (zie src/cellar.ts). Alleen deze gebruikers kunnen koppelen;
-# het wijnkelderaccount moet dezelfde voornaam hebben als het Wijnnotities-account.
+# Koppeling met de wijnkelder-app (zie src/cellar.ts). Deze gebruikers koppelen met de gedeelde wijnkelder;
+# het wijnkelderaccount moet dezelfde voornaam hebben. Anderen alleen met een eigen wijnkelder van de beheerder (cellar_grants).
 CELLAR_USERS = "angela,tije"
 CELLAR_API_URL = "https://wijnkelder-api.rotman-tije.workers.dev"
 CELLAR_APP_URL = "https://tj-strataig.github.io/wijnkelder/"
