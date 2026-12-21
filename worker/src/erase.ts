@@ -83,6 +83,7 @@ export async function eraseAccount(env: Env, userId: string): Promise<void> {
     env.DB.prepare("DELETE FROM space_members WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM cellar_links WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM cellar_link_requests WHERE user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM cellar_grants WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM auth_tokens WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM login_attempts WHERE user_id = ?").bind(userId),
