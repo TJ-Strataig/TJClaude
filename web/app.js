@@ -161,14 +161,9 @@ async function api(path, { method = "GET", body, form } = {}) {
   }
   let data = null;
   try { data = await res.json(); } catch { /* geen JSON */ }
-  if (res.status === 401 && !["/api/login", "/api/pin", "/api/account/password"].includes(path) && !path.startsWith("/api/auth/")) {
+  if (res.status === 401 && !["/api/account/password"].includes(path) && !path.startsWith("/api/auth/")) {
     logout();
     throw new Error(data?.error || "Log opnieuw in");
-  }
-  if (res.status === 403 && data?.code === "pin_change_required" && state.user) {
-    state.user.must_change_pin = true;
-    store.set("wijn_user", JSON.stringify(state.user));
-    route();
   }
   if (res.status === 403 && data?.code === "upgrade_required" && state.user) {
     state.user.account = { ...(state.user.account || {}), needs_upgrade: true };
@@ -360,7 +355,6 @@ function route() {
   if (!state.token) {
     if (p0[0] === "registreren") return renderRegister();
     if (p0[0] === "vergeten") return renderForgot();
-    if (p0[0] === "pincode") return renderPinLogin();
     return renderLogin();
   }
   if (!state.meLoaded) {
@@ -368,9 +362,8 @@ function route() {
     loadMe().then(() => route()).catch(() => {});
     return;
   }
-  // Moet je toch overstappen, dan eerst dat: een nieuwe pincode kiezen is dan zinloos (die vervalt bij de overstap).
+  // Nog niet overgestapt (sessie van vóór het afschaffen van de pincode): eerst overstappen.
   if (state.user.account?.needs_upgrade && state.user.mail_ready) return renderUpgrade();
-  if (state.user.must_change_pin) return renderForcePin();
   const hash = location.hash.replace(/^#\/?/, "");
   const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "nieuw") return renderAdd();
@@ -391,74 +384,6 @@ window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);
   route();
 });
-
-// ---------- login ----------
-async function renderPinLogin() {
-  let users = [];
-  try { users = await api("/api/users"); } catch { /* geen verbinding */ }
-  if (!users.length) { location.hash = "#/"; renderLogin(); return; }
-  let selected = store.get("wijn_last_user");
-  if (!users.some((u) => u.id === selected)) selected = null;
-  let pin = "";
-  let busy = false;
-  render(`<div class="login">
-    <img class="logo" src="icons/icon-192.png" alt="">
-    <div><h1>Wijnproefnotities</h1><p class="muted" style="margin:6px 0 0">Wie ben je?</p></div>
-    <div class="user-pick">${users.map((u) => `<button type="button" data-u="${esc(u.id)}" aria-pressed="${u.id === selected}">${avatar(u.id, "lg")}${esc(u.name)}</button>`).join("")}</div>
-    <div id="pinarea" class="${selected ? "" : "hidden"}" style="display:grid;gap:18px">
-      <p class="muted" style="margin:0">Voer je pincode in</p>
-      <div class="pin-dots" id="dots">${"<span></span>".repeat(4)}</div>
-      <p id="loginerr" class="small" style="color:var(--danger);margin:0;min-height:1.2em"></p>
-      <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => `<button type="button" data-d="${d}">${d}</button>`).join("")}
-        <span></span><button type="button" data-d="0">0</button><button type="button" class="ghost" data-del aria-label="Wis">⌫</button></div>
-    </div>
-    <a class="small" href="#/">Inloggen met e-mail en wachtwoord</a>
-    ${copyrightLine()}
-  </div>`);
-  const dots = () => $$("#dots span").forEach((s, i) => s.classList.toggle("on", i < pin.length));
-  const submit = async () => {
-    busy = true;
-    try {
-      const res = await api("/api/login", { method: "POST", body: { user: selected, pin } });
-      store.set("wijn_last_user", selected);
-      state.loginPin = res.user.must_change_pin ? pin : null;
-      setSession(res.token, res.user);
-      route();
-    } catch (e) {
-      $("#loginerr").textContent = e.message;
-      $("#dots").classList.add("shake");
-      setTimeout(() => $("#dots")?.classList.remove("shake"), 400);
-      pin = "";
-      dots();
-    } finally {
-      busy = false;
-    }
-  };
-  const press = (d) => {
-    if (busy || !selected) return;
-    if (d === "del") pin = pin.slice(0, -1);
-    else if (pin.length < 4) pin += d;
-    $("#loginerr").textContent = "";
-    dots();
-    if (pin.length === 4) submit();
-  };
-  $$(".user-pick button").forEach((b) =>
-    b.addEventListener("click", () => {
-      selected = b.dataset.u;
-      pin = "";
-      dots();
-      $$(".user-pick button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-      $("#pinarea").classList.remove("hidden");
-    }),
-  );
-  $$(".keypad [data-d]").forEach((b) => b.addEventListener("click", () => press(b.dataset.d)));
-  $(".keypad [data-del]").addEventListener("click", () => press("del"));
-  document.onkeydown = (e) => {
-    if (state.token) return;
-    if (/^\d$/.test(e.key)) press(e.key);
-    else if (e.key === "Backspace") press("del");
-  };
-}
 
 // ---------- overzicht ----------
 function saveFilters() {
@@ -2041,7 +1966,7 @@ async function renderProfile() {
   render(shell({
     title: "Profiel", active: "profile",
     body: `<div class="card" style="display:flex;align-items:center;gap:14px">${avatar(me.id, "lg")}<div><h2>${esc(me.name)}</h2><div class="muted small">Ingelogd op dit apparaat</div></div></div>
-    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. ${pinUser ? "Was jij dat niet? Kies hieronder een nieuwe pincode." : "Zonder je 2FA-code komt niemand binnen, maar was jij dat niet? Kies dan voor de zekerheid hieronder een nieuw wachtwoord."}</div>` : ""}
+    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. ${pinUser ? "Inloggen met een pincode kan niet meer; vraag de beheerder om een overstaplink." : "Zonder je 2FA-code komt niemand binnen, maar was jij dat niet? Kies dan voor de zekerheid hieronder een nieuw wachtwoord."}</div>` : ""}
     ${state.user.invites?.length ? `<a class="notice" style="display:block;margin-top:12px;text-decoration:none;color:inherit" href="#/groepen">📩 Je hebt ${state.user.invites.length === 1 ? "een uitnodiging" : `${state.user.invites.length} uitnodigingen`} voor een groep. Bekijken →</a>` : ""}
     <div class="stack" style="margin-top:12px">
       <a class="btn block" href="#/groepen">👥 Groepen${mySpaceList().filter((s2) => s2.kind === "group").length ? ` (${mySpaceList().filter((s2) => s2.kind === "group").length})` : ""}</a>
@@ -2051,12 +1976,8 @@ async function renderProfile() {
     <div class="section-title">Statistieken</div>
     <div class="card"><dl class="facts">${knownPeople().map((u) => { const s = statsFor(u.id); return `<dt>${avatar(u.id)} ${esc(u.name)}</dt><dd>${s.added} toegevoegd · ${s.notes} notities${s.avg != null ? ` · gem. ${fmtRating(s.avg)} ★` : ""}</dd>`; }).join("")}</dl></div>
     <div id="cellarsection"></div>
-    ${pinUser ? `<div class="section-title">Pincode wijzigen</div>
-    <form class="card stack" id="pinform">${pinFormFields(true)}
-      <button class="btn primary" type="submit">Pincode wijzigen</button>
-      <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.</p>
-      ${state.user.mail_ready ? "" : '<p class="small muted" style="margin:0">Binnenkort stap je over op inloggen met e-mail, wachtwoord en 2FA.</p>'}
-    </form>` : `<div class="section-title">Account</div>
+    ${pinUser ? `<div class="section-title">Account</div>
+    <div class="notice">Inloggen met een pincode kan niet meer. Vraag de beheerder om een overstaplink: daarmee stel je je e-mailadres, wachtwoord en 2FA in.</div>` : `<div class="section-title">Account</div>
     <div class="card small">${esc(acc.email || "")}<br>Tweestapsverificatie: ${MFA_NL[acc.mfa_method] || "uit"}${acc.mfa_method === "totp" ? ` · herstelcodes over: ${acc.recovery_codes_left ?? 0}` : ""}
       ${acc.mfa_method === "email" ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="totp">Overstappen op authenticator-app</button></div>' : ""}
       ${acc.mfa_method === "totp" && acc.email_mfa_allowed ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="email">Overstappen op code per e-mail</button></div>' : ""}
@@ -2093,7 +2014,6 @@ async function renderProfile() {
     <p class="small muted" style="margin-top:20px">Tip: zet de app op je beginscherm. iPhone: Safari → Deel-knop → “Zet op beginscherm”. Android: Chrome-menu → “Toevoegen aan startscherm”.</p>
     ${copyrightLine()}`,
   }));
-  if ($("#pinform")) bindPinForm($("#pinform"), () => toast("Pincode gewijzigd"));
   $("#delopen")?.addEventListener("click", () => { $("#delform").classList.remove("hidden"); $("#delopen").classList.add("hidden"); $("#delform input").focus(); });
   $("#delform")?.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2164,62 +2084,6 @@ async function renderProfile() {
   });
 }
 
-// ---------- pincode ----------
-/** Zelfde regels als de server: geen 1111, 1234, 4321 of 1212. */
-function weakPin(pin) {
-  return /^(\d)\1{3}$/.test(pin) || "0123456789".includes(pin) || "9876543210".includes(pin) || pin.slice(0, 2) === pin.slice(2);
-}
-function pinFormFields(withCurrent) {
-  const input = (name, auto) => `<input type="password" name="${name}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="${auto}" required class="pininput">`;
-  return `${withCurrent ? field("Huidige pincode", input("current", "current-password")) : ""}
-    ${field("Nieuwe pincode", input("next", "new-password"), "4 cijfers. Niet toegestaan: 4× hetzelfde cijfer, een reeks (1234, 4321) of een herhaald paar (1212).")}
-    ${field("Herhaal nieuwe pincode", input("again", "new-password"))}`;
-}
-function bindPinForm(form, onDone, currentPin = null) {
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const data = Object.fromEntries(new FormData(form));
-    const current = currentPin ?? data.current;
-    const { next, again } = data;
-    if (!/^\d{4}$/.test(next)) return toast("De nieuwe pincode moet uit 4 cijfers bestaan");
-    if (weakPin(next)) return toast("Deze pincode is te makkelijk te raden. Kies een andere.");
-    if (next !== again) return toast("De nieuwe pincodes zijn niet gelijk");
-    if (next === current) return toast("Kies een andere pincode dan je huidige");
-    const btn = form.querySelector('button[type="submit"]');
-    btn.disabled = true;
-    try {
-      const res = await api("/api/pin", { method: "POST", body: { current, next } });
-      state.user.must_change_pin = false;
-      setSession(res.token, state.user);
-      form.reset();
-      onDone();
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-}
-
-function renderForcePin() {
-  const known = state.loginPin;
-  render(shell({
-    title: "Kies je eigen pincode", nav: false,
-    body: `<div class="notice" style="margin-bottom:14px">Je bent ingelogd met je <b>startpincode</b>. Kies voor je veiligheid nu een eigen pincode die alleen jij kent.</div>
-    <form class="card stack" id="forcepin">${pinFormFields(!known)}
-      <button class="btn primary block" type="submit">Pincode opslaan</button>
-    </form>
-    <button class="linkbtn" id="forcelogout" style="margin-top:16px">Uitloggen</button>`,
-  }));
-  bindPinForm($("#forcepin"), () => {
-    state.loginPin = null;
-    toast("Pincode opgeslagen");
-    location.hash = "#/";
-    route();
-  }, known);
-  $("#forcelogout").addEventListener("click", () => { state.loginPin = null; logout(); });
-}
-
 // ---------- accounts: inloggen, registreren, 2FA, overstappen ----------
 async function loadMe() {
   const me = await api("/api/me");
@@ -2280,9 +2144,8 @@ function renderLogin() {
     </form>
     <p class="small" style="margin:14px 0 0;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
       <a href="#/vergeten">Wachtwoord vergeten?</a><a href="#/registreren">Account aanmaken</a></p>
-    <p class="small muted hidden" id="pinlink" style="margin:14px 0 0">Angela, Dorien of Tije en nog niet overgestapt? <a href="#/pincode">Inloggen met pincode</a></p>
+    <p class="small muted" style="margin:14px 0 0">Logde je vroeger in met een pincode? Dat kan niet meer. Vraag de beheerder om een overstaplink.</p>
     <p class="small muted" style="margin:14px 0 0"><a href="#/privacy">Privacy: wat we met je gegevens doen</a></p>`));
-  api("/api/users").then((list) => { if (list?.length) $("#pinlink")?.classList.remove("hidden"); }).catch(() => {});
   const form = $("#loginform");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2541,7 +2404,6 @@ function renderUpgradeLink(token) {
     try {
       const res = await api("/api/auth/upgrade-link", { method: "POST", body: { token, email: d.email, password: d.password } });
       logout({ quiet: true }); // een andere sessie op dit apparaat (en wat daarbij in het geheugen staat) opruimen
-      state.loginPin = null;
       setSession(res.token, res.user);
       location.hash = "#/";
       route();

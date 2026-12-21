@@ -616,7 +616,7 @@ export async function upgradeWithLink(env: Env, body: Record<string, unknown>, i
   const fresh = (await loadById(env, u.id))!;
   return {
     token: await createToken(env, fresh),
-    user: { id: u.id, name: u.name, must_change_pin: false, role: u.role, legacy: true, mfa: false },
+    user: { id: u.id, name: u.name, role: u.role, legacy: true, mfa: false },
   };
 }
 

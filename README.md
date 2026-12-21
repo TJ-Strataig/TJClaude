@@ -4,7 +4,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 
 **Wat kan de app?**
 
-- **Inloggen:** met e-mailadres, een sterk wachtwoord en 2FA: naar keuze een code per e-mail of een code uit een authenticator-app. Angela, Dorien en Tije beginnen nog met hun pincode en stappen eenmalig over; zie *Accounts, omgevingen en groepen*.
+- **Inloggen:** met e-mailadres, een sterk wachtwoord en 2FA: naar keuze een code per e-mail of een code uit een authenticator-app. Inloggen met een pincode kan niet meer; wie nog niet is overgestapt, krijgt van de beheerder een overstaplink (zie *Overstaplink*).
 - **Wijn toevoegen in drie stappen:**
   1. Foto van de voorkant maken of kiezen, en optioneel ook van het achteretiket.
   2. De AI (Claude) herkent de wijn op basis van één of beide foto's, en jij controleert het resultaat en keurt het goed.
@@ -59,7 +59,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 
 ### Overstappen (Angela, Dorien en Tije)
 
-Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en de e-mail*), vraagt de app na het inloggen met pincode om eenmalig over te stappen: e-mailadres + wachtwoord kiezen, e-mail bevestigen en 2FA kiezen (code per e-mail of authenticator-app). Daarna werkt de pincode niet meer en log je overal opnieuw in met e-mail, wachtwoord en 2FA. Alle bestaande flessen en notities blijven gewoon in de groep **Angela, Dorien & Tije**. Geen goedkeuring nodig. Na elke afgeronde overstap krijgt de beheerder een mail (naam en e-mailadres); was jij of die persoon het niet, blokkeer het account dan direct in **Beheer**.
+Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en de e-mail*), vroeg de app na het inloggen met pincode om eenmalig over te stappen (de pincode-login is inmiddels afgeschaft; zie *Overstaplink*): e-mailadres + wachtwoord kiezen, e-mail bevestigen en 2FA kiezen (code per e-mail of authenticator-app). Daarna werkt de pincode niet meer en log je overal opnieuw in met e-mail, wachtwoord en 2FA. Alle bestaande flessen en notities blijven gewoon in de groep **Angela, Dorien & Tije**. Geen goedkeuring nodig. Na elke afgeronde overstap krijgt de beheerder een mail (naam en e-mailadres); was jij of die persoon het niet, blokkeer het account dan direct in **Beheer**.
 
 **Tije eerst:** beheer (goedkeuren van nieuwe gebruikers) kan alleen na inloggen met e-mail, wachtwoord en 2FA. Als beheerder gebruik je altijd de authenticator-app, geen e-mailcode: wie het beheerdersaccount overneemt, kan gebruikers goedkeuren, verwijderen en hun 2FA uitzetten.
 
@@ -191,7 +191,6 @@ Maak op **https://platform.claude.com/settings/keys** een API-sleutel aan (begin
 | `CLOUDFLARE_API_TOKEN` | het Cloudflare API-token (begint met `cfut_`) |
 | `CLOUDFLARE_ACCOUNT_ID` | je Cloudflare Account ID |
 | `ANTHROPIC_API_KEY` | de Claude API-sleutel (begint met `sk-ant-`) |
-| `INITIAL_PINS` | startpincodes, bv. `angela:4821,dorien:1937,tije:6054`; nodig tot iedereen is overgestapt |
 | `RESEND_API_KEY` | API-sleutel van [Resend](https://resend.com) voor alle e-mail (begint met `re_`) |
 | `ALERT_EMAIL` | ontvanger van meldingen aan de beheerder (nieuwe aanmelding, geblokkeerd account); zonder eigen domein bij Resend moet dit het e-mailadres van je Resend-account zijn |
 
@@ -219,7 +218,7 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 
 ### 5. Eigen domein voor de app en de e-mail
 
-Registreren, e-mail bevestigen, wachtwoord vergeten, codes per e-mail en het overstappen naar e-mail + 2FA werken pas als de app e-mail kan sturen naar willekeurige adressen. Resend doet dat alleen vanaf een domein dat je bezit en bij Resend hebt geverifieerd. Zolang dat niet is ingesteld, blijft alles werken zoals voorheen (pincodes, geen registratie).
+Registreren, e-mail bevestigen, wachtwoord vergeten, codes per e-mail en het overstappen naar e-mail + 2FA werken pas als de app e-mail kan sturen naar willekeurige adressen. Resend doet dat alleen vanaf een domein dat je bezit en bij Resend hebt geverifieerd. Zolang dat niet is ingesteld, kan niemand registreren of overstappen.
 
 Eén domein (hier `wijnproefnotities.app`) kan voor allebei: de app op het domein zelf en de e-mail vanaf een subdomein (bijv. `mail.wijnproefnotities.app`, zoals Resend aanraadt).
 
@@ -235,28 +234,21 @@ Eén domein (hier `wijnproefnotities.app`) kan voor allebei: de app op het domei
 
 **Het oude adres** `wijnnotities.pages.dev` blijft werken, net als bestaande deellinks. Inloggen geldt per adres: op het nieuwe adres log je één keer opnieuw in, en zet je de app opnieuw op je beginscherm.
 
-## Pincodes (tot de overstap)
+## Overstaplink (voor wie nog niet is overgestapt)
 
-- **Eerste keer inloggen:** iedereen logt in met de startpincode uit `INITIAL_PINS` en moet daarna direct een eigen pincode kiezen. Daarvoor werkt de app niet.
-- **Zwakke pincodes:** 4× hetzelfde cijfer (1111), een reeks (1234, 4321) en een herhaald paar (1212) worden geweigerd.
-- **Pincode wijzigen:** kan altijd onder **Profiel**. Daarbij word je op je andere apparaten uitgelogd.
-- **Vandaag 5× fout en geblokkeerd?** Log in op een apparaat waar je al bent ingelogd, of wacht tot de volgende dag (01:00 of 02:00 Nederlandse tijd). Vrijgeven kan ook in het Cloudflare-dashboard (D1 → `wijnapp` → Console): `DELETE FROM daily_counters WHERE kind = 'login' AND user_id = 'tije';`
-- **Telefoon kwijt?** Gebruik **Profiel → Uitloggen op alle apparaten**, of wijzig je pincode.
-- **Pincode vergeten en nog niet overgestapt?** Maak als beheerder in **Profiel → Beheer** bij die persoon een **overstaplink** en stuur die (bijvoorbeeld via WhatsApp) alleen aan die persoon zelf. Met de link stelt hij of zij zonder pincode een e-mailadres en wachtwoord in, en gaat daarna verder met e-mail bevestigen en 2FA. De link werkt één keer en is 2 dagen geldig; een nieuwe link maakt de vorige ongeldig. Wie al is overgestapt, gebruikt **Wachtwoord vergeten?** op het inlogscherm.
-- **Inloggen met de startpincode** terwijl e-mail al werkt: de app gaat dan meteen naar de overstap; een nieuwe pincode kiezen is niet meer nodig.
-- **Pincode vergeten, zonder overstaplink** (bijvoorbeeld zolang e-mail nog niet werkt)? Voer in het Cloudflare-dashboard (D1 → `wijnapp` → Console) uit:
-  ```sql
-  UPDATE users SET pin_hash = NULL, pin_salt = NULL, pin_is_initial = 1 WHERE id = 'dorien';
-  DELETE FROM login_attempts WHERE user_id = 'dorien';
-  DELETE FROM daily_counters WHERE kind = 'login' AND user_id = 'dorien';
-  ```
-  Daarna geldt weer de startpincode uit `INITIAL_PINS`, en die moet dan opnieuw worden gewijzigd.
+Inloggen met een pincode van 4 cijfers kan niet meer: met 5 pogingen per dag is zo'n pincode op den duur te raden, en met een geraden pincode kon iemand het account overnemen. De routes `/api/login`, `/api/pin` en de openbare lijst `/api/users` zijn daarom weg (`/api/login` en `/api/pin` geven 410 met uitleg).
+
+- **Nog niet overgestapt?** Maak als beheerder in **Profiel → Beheer** bij die persoon een **overstaplink** en stuur die (bijvoorbeeld via WhatsApp) alleen aan die persoon zelf. Met de link stelt hij of zij een e-mailadres en wachtwoord in, en gaat daarna verder met e-mail bevestigen en 2FA. De link werkt één keer en is 2 dagen geldig; een nieuwe link maakt de vorige ongeldig.
+- **Halverwege gestopt?** Wie al een e-mailadres en wachtwoord heeft ingesteld, logt in met e-mail en wachtwoord en maakt daar de overstap af (e-mail bevestigen, 2FA instellen).
+- **Al overgestapt?** Gebruik **Wachtwoord vergeten?** op het inlogscherm.
+- Wie nog op een apparaat is ingelogd met een oude pincode-sessie, ziet alleen het overstapscherm.
+- Het secret `INITIAL_PINS` wordt niet meer gebruikt; je kunt het uit GitHub en Cloudflare verwijderen (`npx wrangler secret delete INITIAL_PINS`).
 
 ## Privacy en beveiliging
 
 - **Inloggen:**
   - Het overzicht, de notities en het toevoegen of wijzigen werken alleen na inloggen.
-  - Wachtwoorden en pincodes worden gehasht opgeslagen (PBKDF2-SHA256, 100.000 rondes, unieke salt per gebruiker); wachtwoorden daarnaast met een geheime "pepper" afgeleid van `SESSION_SECRET`, zodat een gelekte database alleen niet genoeg is om ze te kraken.
+  - Wachtwoorden worden gehasht opgeslagen (PBKDF2-SHA256, 100.000 rondes, unieke salt per gebruiker); wachtwoorden daarnaast met een geheime "pepper" afgeleid van `SESSION_SECRET`, zodat een gelekte database alleen niet genoeg is om ze te kraken.
   - 2FA met een authenticator-app volgens TOTP (RFC 6238, 30 seconden, 6 cijfers). Een code werkt maar één keer. De 2FA-sleutel staat versleuteld (AES-GCM) in de database; herstelcodes alleen als hash. Na elke inlog met de app komt er een melding per mail.
   - 2FA per e-mail: de code wordt pas verstuurd na het juiste wachtwoord, is 10 minuten geldig, werkt één keer, staat alleen als hash in de database en vervalt na 5 foute pogingen. Max. 10 codes per account per dag. Let op: wie je mailbox overneemt, kan via *Wachtwoord vergeten* ook je wachtwoord vervangen; met een code per e-mail is je mailbox dus in feite de sleutel. Daarom is de app de veiligste keuze en gebruikt de beheerder altijd de app.
   - Wisselen van 2FA-methode, je wachtwoord wijzigen en je account verwijderen kan alleen met je huidige wachtwoord (max. 10 foute pogingen per dag, ook als iemand je sessie heeft).
@@ -270,7 +262,7 @@ Eén domein (hier `wijnproefnotities.app`) kan voor allebei: de app op het domei
 - **Bescherming tegen raden:**
   - Elke poging wordt vóór de controle in één databasestap geteld; een geslaagde poging telt achteraf niet mee. Ook veel pogingen tegelijk komen zo niet langs de blokkade.
   - De blokkade voor foute wachtwoorden geldt **per account en per netwerk** (IP-adres, IPv6 per /64): wie vanaf één netwerk je wachtwoord probeert te raden, blokkeert alleen dat netwerk, niet jou. Pas na 50 foute pogingen op één dag (vanaf minstens 5 netwerken) gaat het hele account dicht. Een dag is een UTC-dag (tot 01:00 of 02:00 Nederlandse tijd).
-  - Pincodes (tot de overstap): per account max. **5 foute pogingen per dag**, over alle netwerken en apparaten samen. Na elke foute poging zie je hoeveel pogingen je nog hebt; na de 5e is het account tot de volgende dag geblokkeerd voor inloggen met pincode, ook voor de juiste pincode. Na de overstap werkt de pincode niet meer.
+  - Inloggen met een pincode kan niet meer (zie *Overstaplink*).
   - Wie al ingelogd is, merkt niets van een blokkade.
   - Vrijgeven kan in het Cloudflare-dashboard (D1 → `wijnapp` → Console); de query staat in de e-mail bij een blokkade.
   - Onder **Profiel** zie je hoeveel mislukte inlogpogingen er vandaag op jouw account zijn gedaan.
@@ -318,7 +310,6 @@ cd worker
 npm install
 cat > .dev.vars <<'EOF'
 SESSION_SECRET="lokaal-geheim-0123456789abcdef"
-INITIAL_PINS="angela:1111,dorien:2222,tije:3333"
 MAIL_DEV_LOG="1"   # mails (links, codes) in het logboek in plaats van versturen; nooit in productie
 # ANTHROPIC_API_KEY="sk-ant-..."   # optioneel, voor echte herkenning
 EOF
@@ -330,7 +321,7 @@ cd pages && rm -rf public && cp -r ../web public && echo 'window.WIJN_CONFIG = {
 ../worker/node_modules/.bin/wrangler pages dev --port 8788
 ```
 
-Lokaal log je in met de pincodes uit `INITIAL_PINS` en kun je overstappen; e-maillinks en codes (overstap, registratie) staan in het logboek van `wrangler dev`. Beheer kan pas als Tije lokaal is overgestapt.
+Lokaal maak je een account aan via *Account aanmaken*; e-maillinks en codes (registratie, overstap) staan in het logboek van `wrangler dev`. Beheerder word je lokaal met `npx wrangler d1 execute wijnapp --local --command "UPDATE users SET role = 'admin', status = 'active' WHERE email = 'jij@example.com'"`; daarna kun je overstaplinks maken voor de oude pincode-accounts.
 
 ## Licentie
 Copyright © 2026 Tije Rotman. Alle rechten voorbehouden.
