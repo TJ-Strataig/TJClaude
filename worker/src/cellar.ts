@@ -15,12 +15,16 @@
 import { SessionUser } from "./auth";
 import { Env, HttpError, b64urlDecode, b64urlEncode, randomId } from "./util";
 import { mailReady, sendMail } from "./mail";
-import { NOTE_FIELDS, NOTE_MEMBER, WINE_FIELDS, clean, getWine, insertSql, isIsoDate, storePhotoBytes } from "./wines";
+import { activeSpace, personalSpaceId } from "./spaces";
+import { NOTE_FIELDS, NOTE_MEMBER, WINE_FIELDS, WINE_VISIBLE, clean, getWine, insertSql, isIsoDate, storePhotoBytes } from "./wines";
 
 const CLIENT = "wijnnotities";
 const REQUEST_TTL_MS = 10 * 60 * 1000;
 const PHOTO_BUDGET = 20; // foto's per importverzoek (subrequest-limiet van Workers)
 const NOTE_BUDGET = 60; // proefnotities per importverzoek
+const SYNC_WRITES = 30; // toegevoegde of bijgewerkte wijnen per synchronisatieverzoek (querylimiet van D1)
+const PHOTO_PARALLEL = 5; // gelijktijdige foto-ophaalacties (Workers: hooguit 6 open verbindingen)
+const SHARED_SPACE = "adt"; // groep van Angela, Dorien en Tije (migratie 0008)
 const enc = new TextEncoder();
 
 // Wijnkelder-typen → Wijnproefnotities-typen.
@@ -194,7 +198,7 @@ async function revokeRemote(env: Env, token: string) {
 export async function cellarStatus(env: Env, user: SessionUser) {
   if (!(await cellarAllowed(env, user.id))) return { allowed: false, linked: false };
   const link = await getLink(env, user.id);
-  return { allowed: true, linked: !!link, cellar_user_name: link?.cellar_user_name ?? null, imported_at: link?.imported_at ?? null };
+  return { allowed: true, linked: !!link, cellar_user_name: link?.cellar_user_name ?? null, imported_at: link?.imported_at ?? null, default_space: await defaultSpace(env, user.id) };
 }
 
 export async function startLink(env: Env, user: SessionUser) {
@@ -362,7 +366,7 @@ async function annotate(env: Env, user: SessionUser, wines: CellarWine[]) {
   const rows = (
     await env.DB.prepare(
       `SELECT w.id, w.cellar_wine_id, EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND ${NOTE_MEMBER("n")}) AS mine
-       FROM wines w WHERE w.cellar_wine_id IS NOT NULL AND (w.is_private = 0 OR w.created_by = ?1)`,
+       FROM wines w WHERE w.cellar_wine_id IS NOT NULL AND ${WINE_VISIBLE}`,
     )
       .bind(user.id)
       .all<{ id: string; cellar_wine_id: string; mine: number }>()
@@ -393,8 +397,12 @@ async function copyPhoto(env: Env, userId: string, cellar: CellarWine, wineId: s
   await requireAllowed(env, userId);
   const link = await getLink(env, userId);
   if (!link) return null;
+  return fetchPhoto(env, await decryptToken(env, link.token_enc), cellar.id, wineId, side);
+}
+
+async function fetchPhoto(env: Env, token: string, cellarId: string, wineId: string, side: "front" | "back"): Promise<string | null> {
   const path = side === "front" ? "photo" : "back-photo";
-  const res = await cellarFetch(env, `/api/link/wines/${encodeURIComponent(cellar.id)}/${path}`, { token: await decryptToken(env, link.token_enc) });
+  const res = await cellarFetch(env, `/api/link/wines/${encodeURIComponent(cellarId)}/${path}`, { token });
   if (!res.ok) return null;
   return storePhotoBytes(env, new Uint8Array(await res.arrayBuffer()), "photos", wineId);
 }
@@ -410,13 +418,19 @@ function wineFromCellar(c: CellarWine) {
   );
 }
 
+/** Omgeving voor kelderwijnen zonder eigen keuze: Angela en Tije hun gedeelde groep, ieder ander de eigen privé-omgeving. */
+async function defaultSpace(env: Env, userId: string): Promise<string> {
+  if (isCellarHousehold(env, userId) && (await activeSpace(env, userId, SHARED_SPACE))) return SHARED_SPACE;
+  return personalSpaceId(userId);
+}
+
 async function createFromCellar(env: Env, user: SessionUser, c: CellarWine, createdAt: number) {
   const id = crypto.randomUUID();
   const photoKey = await copyPhoto(env, user.id, c, id, "front");
   const backKey = await copyPhoto(env, user.id, c, id, "back");
   const w = insertSql("wines", {
     ...wineFromCellar(c), id, created_by: user.id, created_at: createdAt, updated_at: Date.now(), is_private: 0,
-    photo_key: photoKey, thumb_key: null, back_photo_key: backKey, cellar_wine_id: c.id,
+    photo_key: photoKey, thumb_key: null, back_photo_key: backKey, cellar_wine_id: c.id, space_id: await defaultSpace(env, user.id),
   });
   await env.DB.prepare(w.sql).bind(...w.values).run();
   return { id, photo: !!photoKey, photoSkipped: (!!c.photo && !photoKey) || (!!c.back_photo && !backKey) };
@@ -429,7 +443,7 @@ async function createFromCellar(env: Env, user: SessionUser, c: CellarWine, crea
 export async function selectCellarWine(env: Env, user: SessionUser, cellarId: string) {
   const c = await cellarWine(env, user, cellarId);
   const existing = await env.DB.prepare(
-    `SELECT w.id FROM wines w WHERE w.cellar_wine_id = ?2 AND (w.is_private = 0 OR w.created_by = ?1)
+    `SELECT w.id FROM wines w WHERE w.cellar_wine_id = ?2 AND ${WINE_VISIBLE}
        AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND ${NOTE_MEMBER("n")})
      ORDER BY w.created_at DESC LIMIT 1`,
   )
@@ -449,11 +463,150 @@ export async function consumeCellarBottles(env: Env, user: SessionUser, cellarId
   if (!ids.length) throw new HttpError(400, "Kies minstens één fles");
   const date = typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : undefined;
   const note = typeof body.note === "string" ? body.note.slice(0, 1000) : undefined;
-  return cellarCall(env, user.id, `/api/link/wines/${encodeURIComponent(cellarId)}/consume`, {
+  const res = await cellarCall<{ moved: number; bottles_in_cellar: number }>(env, user.id, `/api/link/wines/${encodeURIComponent(cellarId)}/consume`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ bottle_ids: ids, reason: "consumed", date, note }),
   });
+  // Voorraad van een gesynchroniseerde wijn meteen gelijk houden.
+  await env.DB.prepare(
+    `UPDATE wines AS w SET stock = ?4 WHERE w.cellar_wine_id = ?2 AND w.stock IS NOT NULL AND w.created_by IN (SELECT value FROM json_each(?3)) AND ${WINE_VISIBLE}`,
+  )
+    .bind(user.id, cellarId, JSON.stringify(cellarOwners(env, user.id)), res.bottles_in_cellar)
+    .run();
+  return res;
+}
+
+// ---------- wijnen synchroniseren ----------
+
+/** Wie dezelfde wijnkelder deelt: Angela en Tije samen, anders alleen de gebruiker zelf. */
+function cellarOwners(env: Env, userId: string): string[] {
+  if (!isCellarHousehold(env, userId)) return [userId];
+  return (env.CELLAR_USERS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+
+const isEmpty = (v: unknown) => v === null || v === undefined || v === "" || v === "[]";
+
+/**
+ * Alle wijnen die nu in de wijnkelder liggen hierheen halen, in delen: de app roept dit herhaald aan met `after` (de
+ * laatst verwerkte kelderwijn) tot `done`.
+ * - Nog niet hier: toevoegen aan de gekozen omgeving, met etiketfoto's. Per kelderwijn komt er één wijn bij.
+ * - Al hier: voorraad gelijkzetten. Zonder proefnotities neemt hij ook de gewijzigde gegevens van de wijnkelder over;
+ *   met proefnotities worden alleen lege velden en ontbrekende foto's aangevuld.
+ * - Niet meer in de kelder: voorraad 0. Er wordt nooit iets verwijderd.
+ * Alleen wijnen die de gebruiker mag zien en die uit deze wijnkelder komen (zie cellarOwners) worden aangepast.
+ */
+export async function syncCellarWines(env: Env, user: SessionUser, body: Record<string, unknown>) {
+  const { wines } = await cellarCall<{ wines: CellarWine[] }>(env, user.id, "/api/link/wines");
+  const space = await activeSpace(env, user.id, typeof body.space_id === "string" && body.space_id ? body.space_id : await defaultSpace(env, user.id));
+  if (!space) throw new HttpError(403, "Je bent geen lid van die omgeving.");
+  const link = await getLink(env, user.id);
+  if (!link) throw new HttpError(409, "Je bent nog niet gekoppeld met de wijnkelder. Koppel eerst via Profiel.");
+  const token = await decryptToken(env, link.token_enc);
+  const owners = JSON.stringify(cellarOwners(env, user.id));
+  const rows = (
+    await env.DB.prepare(
+      `SELECT w.*, EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id) AS noted FROM wines w
+       WHERE w.cellar_wine_id IS NOT NULL AND w.created_by IN (SELECT value FROM json_each(?2)) AND ${WINE_VISIBLE}`,
+    )
+      .bind(user.id, owners)
+      .all<Record<string, unknown> & { id: string; cellar_wine_id: string; noted: number }>()
+  ).results;
+  const byCellar = new Map<string, typeof rows>();
+  for (const r of rows) byCellar.set(r.cellar_wine_id, [...(byCellar.get(r.cellar_wine_id) ?? []), r]);
+
+  const after = typeof body.after === "string" ? body.after : "";
+  const sorted = [...wines].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  type Side = "front" | "back";
+  type Job = { cellar: CellarWine; id: string; isNew: boolean; data: Record<string, unknown>; photos: Side[] };
+  const jobs: Job[] = [];
+  let photoCount = 0;
+  let next = after;
+  let done = true;
+  for (const c of sorted) {
+    if (c.id <= after) continue;
+    const facts = wineFromCellar(c);
+    const own = byCellar.get(c.id);
+    const todo: Job[] = [];
+    if (!own) {
+      const photos: Side[] = [...(c.photo ? ["front" as const] : []), ...(c.back_photo ? ["back" as const] : [])];
+      todo.push({ cellar: c, id: crypto.randomUUID(), isNew: true, data: { ...facts, stock: c.bottles_in_cellar }, photos });
+    } else {
+      own.forEach((row) => {
+        const data: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(facts)) {
+          if (!isEmpty(v) && v !== row[k] && (!row.noted || isEmpty(row[k]))) data[k] = v;
+        }
+        if (row.stock !== c.bottles_in_cellar) data.stock = c.bottles_in_cellar;
+        const photos: Side[] = [
+          ...(c.photo && !row.photo_key ? ["front" as const] : []),
+          ...(c.back_photo && !row.back_photo_key ? ["back" as const] : []),
+        ];
+        if (Object.keys(data).length || photos.length) todo.push({ cellar: c, id: row.id, isNew: false, data, photos });
+      });
+    }
+    const needed = todo.reduce((n, j) => n + j.photos.length, 0);
+    // Past deze wijn niet meer in dit verzoek, dan gaat de volgende ronde hier verder (één wijn past altijd).
+    if (jobs.length && (jobs.length + todo.length > SYNC_WRITES || photoCount + needed > PHOTO_BUDGET)) { done = false; break; }
+    jobs.push(...todo);
+    photoCount += needed;
+    next = c.id;
+  }
+
+  // Foto's: mislukt er een, dan komt de wijn zonder foto mee en probeert de volgende synchronisatie het opnieuw.
+  let photosSkipped = 0;
+  const stored = new Map<Job, string[]>();
+  const queue = jobs.flatMap((job) => job.photos.map((side) => ({ job, side })));
+  await Promise.all(Array.from({ length: PHOTO_PARALLEL }, async () => {
+    for (let item = queue.shift(); item; item = queue.shift()) {
+      const { job, side } = item;
+      const key = await fetchPhoto(env, token, job.cellar.id, job.id, side).catch(() => null);
+      if (!key) { photosSkipped++; continue; }
+      job.data[side === "front" ? "photo_key" : "back_photo_key"] = key;
+      stored.set(job, [...(stored.get(job) ?? []), key]);
+    }
+  }));
+
+  const now = Date.now();
+  const writes = jobs.filter((j) => j.isNew || Object.keys(j.data).length);
+  let added = 0;
+  let updated = 0;
+  if (writes.length) {
+    const results = await env.DB.batch(writes.map((j) => {
+      if (!j.isNew) {
+        const cols = Object.keys(j.data);
+        return env.DB.prepare(`UPDATE wines SET ${cols.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).bind(...Object.values(j.data), now, j.id);
+      }
+      const w: Record<string, unknown> = {
+        ...j.data, id: j.id, created_by: user.id, created_at: now, updated_at: now, is_private: 0, public_share: 0, cellar_wine_id: j.cellar.id, space_id: space.id,
+      };
+      const cols = Object.keys(w);
+      // Drukken twee mensen tegelijk op de knop, dan komt de wijn er toch maar één keer bij.
+      return env.DB.prepare(
+        `INSERT INTO wines (${cols.join(", ")}) SELECT ${cols.map(() => "?").join(", ")} WHERE NOT EXISTS (
+           SELECT 1 FROM wines x WHERE x.cellar_wine_id = ? AND x.space_id = ? AND (x.is_private = 0 OR x.created_by = ?)
+             AND x.created_by IN (SELECT value FROM json_each(?)))`,
+      ).bind(...Object.values(w), j.cellar.id, space.id, user.id, owners);
+    }));
+    const orphans: string[] = [];
+    results.forEach((r, i) => {
+      if (!r.meta.changes) orphans.push(...(stored.get(writes[i]) ?? []));
+      else if (writes[i].isNew) added++;
+      else updated++;
+    });
+    if (orphans.length) await env.PHOTOS.delete(orphans);
+  }
+
+  let gone = 0;
+  if (done) {
+    const present = new Set(wines.map((w) => w.id));
+    const ids = rows.filter((r) => !present.has(r.cellar_wine_id) && r.stock !== 0).map((r) => r.id);
+    if (ids.length) {
+      await env.DB.prepare("UPDATE wines SET stock = 0, updated_at = ? WHERE id IN (SELECT value FROM json_each(?))").bind(now, JSON.stringify(ids)).run();
+      gone = ids.length;
+    }
+  }
+  return { added, updated, gone, photos_skipped: photosSkipped, processed: sorted.filter((c) => c.id <= next).length, total: wines.length, next, done };
 }
 
 // ---------- oude proefnotities overzetten ----------
@@ -508,11 +661,11 @@ export async function importCellarTastings(env: Env, user: SessionUser) {
     const tastedOn = t.tasted_at && isIsoDate(t.tasted_at.slice(0, 10)) ? t.tasted_at.slice(0, 10) : null;
     // Liefst de fles waar de ander dezelfde dag een notitie bij schreef; anders een fles zonder notitie van jou.
     const target = await env.DB.prepare(
-      `SELECT w.id FROM wines w WHERE w.cellar_wine_id = ?1 AND (w.is_private = 0 OR w.created_by = ?2)
-         AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND ${NOTE_MEMBER("n", "?2")})
+      `SELECT w.id FROM wines w WHERE w.cellar_wine_id = ?2 AND ${WINE_VISIBLE}
+         AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND ${NOTE_MEMBER("n")})
        ORDER BY EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = w.id AND n.tasted_on = ?3) DESC, w.created_at ASC LIMIT 1`,
     )
-      .bind(c.id, user.id, tastedOn)
+      .bind(user.id, c.id, tastedOn)
       .first<{ id: string }>();
     let wineId = target?.id;
     if (!wineId) {

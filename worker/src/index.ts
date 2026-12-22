@@ -1,6 +1,6 @@
 import { recognizeWine } from "./ai";
 import { notifyAccountBlocked } from "./alerts";
-import { adminCellarOverview, grantCellar, revokeCellar, cellarBottles, cellarStatus, cellarWineOf, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, syncAllCellarNotes, syncCellarNotes, unlink } from "./cellar";
+import { adminCellarOverview, grantCellar, revokeCellar, cellarBottles, cellarStatus, cellarWineOf, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, syncCellarWines, syncAllCellarNotes, syncCellarNotes, unlink } from "./cellar";
 import { BlockInfo, authenticate, clientKey, failedLoginsToday, logoutAll, releaseDailySlot, takeDailySlot } from "./auth";
 import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
@@ -226,6 +226,7 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     if (method === "DELETE") return json(await unlink(env, user));
   }
   if (method === "GET" && path === "/api/cellar/wines") return json(await listCellarWines(env, user));
+  if (method === "POST" && path === "/api/cellar/sync") return json(await syncCellarWines(env, user, await readJson(req)));
   if (method === "POST" && path === "/api/cellar/import") {
     const r = await importCellarTastings(env, user);
     if (r.imported) ctx.waitUntil(syncCellarNotes(env, user.id).catch((e) => console.error("proefnotities naar de wijnkelder mislukt", e)));

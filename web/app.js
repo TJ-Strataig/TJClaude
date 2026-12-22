@@ -74,6 +74,7 @@ const state = {
   pendingConsume: null,
   cellarLinkResult: null,
   cellarImportMsg: null,
+  cellarSyncing: false,
 };
 
 // ---------- hulpfuncties ----------
@@ -119,6 +120,7 @@ const icons = {
   filter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  sync: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4L3 10M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.3 4l2.7-3M21 20v-6h-6"/></svg>',
   image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg>',
   bottle: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M10 2h4v5c2 1 3 3 3 5v9a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1v-9c0-2 1-4 3-5z"/><path d="M7 13h10v5H7z"/></svg>',
   whatsapp: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>',
@@ -425,8 +427,9 @@ function applyFilters(wines, f) {
   });
   const nullsLast = (a, b, dir) => (a == null && b == null ? 0 : a == null ? 1 : b == null ? -1 : dir * (a - b));
   const sorters = {
-    new: (a, b) => b.created_at - a.created_at,
-    old: (a, b) => a.created_at - b.created_at,
+    // Nog niet geproefde kelderwijnen achteraan, zodat een synchronisatie de geproefde wijnen niet wegdrukt.
+    new: (a, b) => isUntastedCellar(a) - isUntastedCellar(b) || addedAt(b) - addedAt(a),
+    old: (a, b) => isUntastedCellar(a) - isUntastedCellar(b) || addedAt(a) - addedAt(b),
     rating: (a, b) => nullsLast(avgRating(a), avgRating(b), -1) || b.created_at - a.created_at,
     vintage_desc: (a, b) => nullsLast(a.vintage, b.vintage, -1),
     vintage_asc: (a, b) => nullsLast(a.vintage, b.vintage, 1),
@@ -436,6 +439,11 @@ function applyFilters(wines, f) {
   };
   return list.sort(sorters[f.sort] || sorters.new);
 }
+/** Uit de wijnkelder gesynchroniseerd, maar nog door niemand geproefd. */
+const isUntastedCellar = (w) => !!w.cellar_wine_id && !w.notes.length;
+/** Moment voor "nieuwst toegevoegd": een kelderwijn telt vanaf de eerste proefnotitie, niet vanaf de synchronisatie. */
+const addedAt = (w) => (w.cellar_wine_id && w.notes.length ? Math.max(w.created_at, Math.min(...w.notes.map((n) => n.created_at))) : w.created_at);
+
 /** Unieke waarden (hoofdletterongevoelig), met de meest gebruikte schrijfwijze. */
 function distinct(values) {
   const map = new Map();
@@ -467,7 +475,7 @@ function wineCard(w) {
       ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
       ${w.grapes?.length ? `<div class="sub">${esc(w.grapes.join(", "))}</div>` : ""}
       <div class="bottom">
-        ${avg != null ? starsHtml(avg) : '<span class="muted small">Nog geen score</span>'}
+        ${avg != null ? starsHtml(avg) : `<span class="muted small">${isUntastedCellar(w) && w.stock > 0 ? `${w.stock} in de kelder` : "Nog geen score"}</span>`}
         <span class="people">${w.price != null ? `<span class="small muted">${fmtPrice(w.price)}</span>` : ""}<span class="avatars">${people.slice(0, 5).join("")}${people.length > 5 ? `<span class="avatar more" title="${people.length - 5} meer">+${people.length - 5}</span>` : ""}</span></span>
       </div>
     </div>
@@ -485,6 +493,7 @@ async function renderList() {
         <label class="search">${icons.search}<input id="q" type="search" placeholder="Zoek op naam, druif, aroma…" value="${esc(state.filters.q)}" autocomplete="off"></label>
         <button class="btn filter-btn" id="openfilters" aria-label="Filters">${icons.filter}<span class="count hidden" id="fcount"></span></button>
       </div>
+      <div id="cellarsync"></div>
       <div class="active-filters" id="chips"></div>
       <div class="listmeta"><span class="muted small" id="count"></span>
         <select id="sort" aria-label="Sorteren">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${state.filters.sort === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
@@ -501,6 +510,7 @@ async function renderList() {
     updateResults();
   });
   $("#openfilters").addEventListener("click", openFilterSheet);
+  drawSyncButton();
   $$("[data-space]").forEach((b) => b.addEventListener("click", () => {
     state.filters.space = b.dataset.space;
     saveFilters();
@@ -1851,6 +1861,86 @@ async function openConsumeSheet(w, { cellarId, date }) {
   });
 }
 
+/** Knop boven de wijnlijst; alleen voor wie ook een gekoppelde wijnkelder heeft (de server controleert dat ook). */
+async function drawSyncButton() {
+  const st = await cellarStatus();
+  const box = $("#cellarsync");
+  if (!box || !st.allowed || !st.linked) return;
+  box.innerHTML = `<button class="btn block" type="button" id="csync">${icons.sync} Synchroniseer met wijnkelder</button>`;
+  $("#csync").addEventListener("click", openSyncSheet);
+}
+
+/** Wijnen uit de wijnkelder hierheen halen: omgeving kiezen, voortgang en resultaat. */
+function openSyncSheet() {
+  if (state.cellarSyncing) return toast("De synchronisatie loopt nog");
+  const spaces = mySpaceList();
+  const saved = store.get("wijn_kelder_omgeving");
+  const current = [saved, state.cellar?.default_space].find((id) => id && spaceById(id)) || personalSpaceId();
+  closeSheet();
+  sheetEl = document.createElement("div");
+  sheetEl.innerHTML = `<div class="sheet-backdrop"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Synchroniseren met de wijnkelder"><div class="sheet-inner">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><h2>Synchroniseren</h2></div>
+    <p class="small" style="margin-top:0">Haalt alle wijnen op die nu in de wijnkelder liggen, met gegevens, etiketfoto en voorraad. Je proefnotities blijven zoals ze zijn en er wordt niets verwijderd.</p>
+    ${spaces.length > 1 ? `${spacePicker(current)}<p class="small muted" style="margin-top:-6px">Geldt voor wijnen die nieuw zijn. In een groep zien alle leden ze, ook leden zonder wijnkelder.</p>` : ""}
+    <p class="small" id="csyncinfo" role="status" style="margin:0 0 12px"></p>
+    <div class="stack"><button class="btn primary block" type="button" id="csyncgo">Synchroniseer</button>
+      <button class="btn block" type="button" id="csyncclose">Sluiten</button></div>
+  </div></div>`;
+  document.body.appendChild(sheetEl);
+  document.body.style.overflow = "hidden";
+  const el = sheetEl;
+  $(".sheet-backdrop", el).addEventListener("click", closeSheet);
+  $("#csyncclose", el).addEventListener("click", closeSheet);
+  $("#csyncgo", el).addEventListener("click", async () => {
+    const go = $("#csyncgo", el);
+    const info = $("#csyncinfo", el);
+    const pick = $("#spacepick", el);
+    const spaceId = pick?.value || current;
+    const user = state.user?.id;
+    if (pick) { store.set("wijn_kelder_omgeving", spaceId); pick.disabled = true; }
+    go.disabled = true;
+    state.cellarSyncing = true;
+    info.textContent = "Wijnen ophalen uit de wijnkelder…";
+    const sum = { added: 0, updated: 0, gone: 0, photos: 0 };
+    let after = "";
+    let failed = null;
+    try {
+      for (;;) {
+        const r = await api("/api/cellar/sync", { method: "POST", body: { space_id: spaceId, after } });
+        sum.added += r.added;
+        sum.updated += r.updated;
+        sum.gone += r.gone;
+        sum.photos += r.photos_skipped;
+        info.textContent = `${r.processed} van ${r.total} wijnen verwerkt…`;
+        if (r.done) break;
+        if (!(r.next > after)) throw new Error("De synchronisatie kwam niet verder");
+        after = r.next;
+      }
+    } catch (e) { failed = e; }
+    state.cellarSyncing = false;
+    if (!state.token || state.user?.id !== user) return; // intussen uitgelogd
+    const n = (x, one, many) => `${x} ${x === 1 ? one : many}`;
+    const changes = [
+      sum.added ? `${n(sum.added, "wijn", "wijnen")} toegevoegd` : "",
+      sum.updated ? `${n(sum.updated, "wijn", "wijnen")} bijgewerkt` : "",
+      sum.gone ? `${n(sum.gone, "wijn", "wijnen")} niet meer in de kelder (voorraad 0)` : "",
+    ].filter(Boolean).join(", ");
+    const photoText = sum.photos ? ` ${n(sum.photos, "etiketfoto kon", "etiketfoto's konden")} niet worden overgenomen.` : "";
+    info.textContent = failed
+      ? `${changes ? `${changes}. Daarna ging` : "Er ging"} iets mis: ${failed.message}. Probeer het opnieuw; wat al klaar is, blijft staan.`
+      : `${changes ? `Klaar: ${changes}.` : "Alles was al bijgewerkt."}${photoText}`;
+    if (failed) { go.disabled = false; if (pick) pick.disabled = false; } else go.remove();
+    if (!el.isConnected) toast(failed ? `Synchroniseren mislukt: ${failed.message}` : "Synchronisatie klaar");
+    try {
+      state.wines = await api("/api/wines");
+      if ($("#results")) updateResults();
+    } catch { /* de lijst laadt bij het volgende bezoek opnieuw */ }
+    if (failed && [403, 409].includes(failed.status)) state.cellar = null; // koppeling weg: status opnieuw ophalen
+  });
+}
+
 /** Profiel: koppeling beheren en oude proefnotities overzetten. */
 async function drawCellarProfile() {
   const box = $("#cellarsection");
@@ -1869,10 +1959,12 @@ async function drawCellarProfile() {
     <div class="card stack">
       <p style="margin:0">Gekoppeld met de wijnkelder als <b>${esc(st.cellar_user_name)}</b>.</p>
       <p class="small muted" style="margin:0">Proefnotities bij flessen uit de wijnkelder gaan automatisch naar de wijnkelder: in de historie bij de gedronken fles en in het smaakprofiel. Wijzigen of verwijderen hier gaat daar mee. Privé-notities blijven alleen hier.</p>
-      <button class="btn primary" type="button" id="cimport">${st.imported_at ? "Opnieuw controleren op proefnotities uit de wijnkelder" : "Proefnotities uit de wijnkelder overzetten"}</button>
+      <button class="btn primary" type="button" id="csyncprofile">${icons.sync} Synchroniseer met wijnkelder</button>
+      <button class="btn" type="button" id="cimport">${st.imported_at ? "Opnieuw controleren op proefnotities uit de wijnkelder" : "Proefnotities uit de wijnkelder overzetten"}</button>
       <p class="small muted" style="margin:0" id="cimportinfo">${importMsg ? esc(importMsg) : st.imported_at ? `Overgezet op ${esc(fmtDate(st.imported_at))}. Al overgezette notities worden overgeslagen.` : "Je eigen proefnotities uit de wijnkelder komen hier, met de etiketfoto. Scores worden omgerekend naar sterren (bijv. 90 punten = 4,5 sterren). De notities zijn zichtbaar voor alle gebruikers."}</p>
       <button class="btn danger" type="button" id="cunlink">Ontkoppelen</button>
     </div>`;
+  $("#csyncprofile").addEventListener("click", openSyncSheet);
   $("#cimport").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     const info = $("#cimportinfo");
@@ -1967,7 +2059,7 @@ async function renderProfile() {
     const notes = wines.flatMap((w) => w.notes.filter((n) => isMember(n, id)));
     const rated = notes.filter((n) => n.rating != null);
     return {
-      added: wines.filter((w) => w.created_by === id).length,
+      added: wines.filter((w) => w.created_by === id && !isUntastedCellar(w)).length,
       notes: notes.length,
       avg: rated.length ? Math.round((rated.reduce((s, n) => s + n.rating, 0) / rated.length) * 10) / 10 : null,
     };

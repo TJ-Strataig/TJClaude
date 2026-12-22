@@ -37,7 +37,7 @@ export const NOTE_MEMBER = (n: string, param = "?1") =>
   `(${n}.user_id = ${param} OR EXISTS (SELECT 1 FROM json_each(${n}.co_tasters) WHERE json_each.value = ${param}))`;
 const NOTE_VISIBLE = `(n.is_private = 0 OR ${NOTE_MEMBER("n")})`;
 const IN_MY_SPACES = `w.space_id IN (SELECT sm.space_id FROM space_members sm WHERE sm.user_id = ?1 AND sm.status = 'active')`;
-const WINE_VISIBLE = `(${IN_MY_SPACES} AND (w.is_private = 0 OR w.created_by = ?1 OR EXISTS (SELECT 1 FROM notes m WHERE m.wine_id = w.id AND ${NOTE_MEMBER("m")})))`;
+export const WINE_VISIBLE = `(${IN_MY_SPACES} AND (w.is_private = 0 OR w.created_by = ?1 OR EXISTS (SELECT 1 FROM notes m WHERE m.wine_id = w.id AND ${NOTE_MEMBER("m")})))`;
 
 const ACQUISITIONS = ["gekocht", "gekregen", "restaurant", "proeverij", "anders"];
 const PRICE_UNITS = ["fles", "glas"];
