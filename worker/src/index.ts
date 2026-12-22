@@ -1,6 +1,6 @@
 import { recognizeWine } from "./ai";
 import { notifyAccountBlocked } from "./alerts";
-import { adminCellarOverview, grantCellar, revokeCellar, cellarBottles, cellarStatus, cellarWineOf, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, startLink, syncCellarWines, syncAllCellarNotes, syncCellarNotes, unlink } from "./cellar";
+import { adminCellarOverview, grantCellar, revokeCellar, cellarBottles, cellarStatus, cellarWineOf, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, purgeRemovedPhotos, startLink, syncCellarWines, syncAllCellarNotes, syncCellarNotes, unlink } from "./cellar";
 import { BlockInfo, authenticate, clientKey, failedLoginsToday, logoutAll, releaseDailySlot, takeDailySlot } from "./auth";
 import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
@@ -278,5 +278,6 @@ export default {
   // Elke nacht: alle proefnotities bij kelderwijnen nog eens naar de wijnkelder (vangt gemiste doorgiftes op).
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(syncAllCellarNotes(env));
+    ctx.waitUntil(purgeRemovedPhotos(env).catch((e) => console.error("opgeruimde foto's verwijderen mislukt", e)));
   },
 } satisfies ExportedHandler<Env>;
