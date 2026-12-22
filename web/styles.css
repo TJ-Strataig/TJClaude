@@ -196,6 +196,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .winecard .sub { color: var(--muted); font-size: .85rem; }
 .winecard .bottom { margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; justify-content: space-between; }
 .winecard .people { display: flex; align-items: center; gap: 8px; }
+#cellarsync:not(:empty) { margin-top: 12px; }
 /* Kelderlijst: zonder foto's, dus compacte rijen */
 .winelist.rows { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .rows .winecard { display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
