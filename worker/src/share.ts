@@ -45,10 +45,16 @@ export async function sharePage(env: Env, url: URL, id: string): Promise<Respons
   const wine = await getWine(env, id, null); // openbaar: alleen gedeelde wijn en notities
   if (!wine) return new Response("Wijn niet gevonden", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   const w = wine as Record<string, any>;
-  const title = wineTitle(w);
   const notes = (w.notes as Record<string, any>[]) ?? [];
   const names = await firstNames(env, [w.created_by, ...notes.flatMap((n) => [n.user_id, ...((n.co_tasters as string[]) ?? [])])]);
-  const nameOf = (id: string) => names.get(id) ?? "Onbekend";
+  const appLink = env.APP_URL ? `${env.APP_URL.replace(/#.*$/, "")}#/wijn/${encodeURIComponent(id)}` : "";
+  return renderSharePage(w, (userId) => names.get(userId) ?? "Onbekend", url, appLink);
+}
+
+/** De pagina zelf; `w` bevat alleen wat openbaar mag zijn. Ook gebruikt door de demo (demo.ts). */
+export function renderSharePage(w: Record<string, any>, nameOf: (id: string) => string, url: URL, appLink: string): Response {
+  const title = wineTitle(w);
+  const notes = (w.notes as Record<string, any>[]) ?? [];
   const rated = notes.filter((n) => n.rating != null);
   const avg = rated.length ? Math.round((rated.reduce((s, n) => s + n.rating, 0) / rated.length) * 10) / 10 : null;
   const origin = [...new Set([w.appellation, w.region, w.country].filter(Boolean))].join(", ");
@@ -58,7 +64,6 @@ export async function sharePage(env: Env, url: URL, id: string): Promise<Respons
   const description = descParts.join(" · ").slice(0, 280);
   const img = w.thumb_url ? `${url.origin}${w.thumb_url}` : "";
   const bigImg = w.photo_url ? `${url.origin}${w.photo_url}` : img;
-  const appLink = env.APP_URL ? `${env.APP_URL.replace(/#.*$/, "")}#/wijn/${encodeURIComponent(id)}` : "";
 
   const wineFacts = factsHtml([
     ["Wijnhuis", w.producer],

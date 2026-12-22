@@ -2,6 +2,7 @@ import { recognizeWine } from "./ai";
 import { notifyAccountBlocked } from "./alerts";
 import { adminCellarOverview, grantCellar, revokeCellar, cellarBottles, cellarStatus, cellarWineOf, consumeCellarBottles, finishLink, getCellarWine, importCellarTastings, listCellarWines, selectCellarWine, purgeRemovedPhotos, startLink, syncCellarWines, syncAllCellarNotes, syncCellarNotes, unlink } from "./cellar";
 import { BlockInfo, authenticate, clientKey, failedLoginsToday, logoutAll, releaseDailySlot, takeDailySlot } from "./auth";
+import { adminDemo, closeDemo, demoLogin, demoPhoto, demoSharePage, demoStatus, handleDemo, isDemoRequest, openDemo } from "./demo";
 import { sharePage } from "./share";
 import { CSP_NONE, Env, HttpError, SECURITY_HEADERS, corsHeaders, json, readJson } from "./util";
 import { createWine, deleteNote, deleteWine, entryUsage, getWine, listWines, moveWine, replacePhoto, setPublicShare, updateWine, upsertNote } from "./wines";
@@ -55,6 +56,12 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     });
   }
 
+  // Demo (zie demo.ts): getekende etiketten, voorbeeld-deelpagina's (echte flessen hebben een UUID) en inloggen met de pincode.
+  if (method === "GET" && (m = path.match(/^\/photo\/demo\/([\w-]+)\.svg$/))) return demoPhoto(m[1]);
+  if (method === "GET" && (m = path.match(/^\/s\/(demo-[\w-]+)$/))) return demoSharePage(env, url, m[1]);
+  if (method === "GET" && path === "/api/demo/status") return json(await demoStatus(env));
+  if (method === "POST" && path === "/api/demo/login") return json(await demoLogin(env, await readJson(req)));
+
   if (method === "GET" && (m = path.match(/^\/s\/([\w-]+)$/))) return sharePage(env, url, m[1]);
 
   // ---- Accounts (openbaar): registreren, e-mail bevestigen, inloggen met wachtwoord + 2FA, wachtwoord vergeten ----
@@ -90,6 +97,8 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
 
   // ---- Ingelogd ----
   if (!path.startsWith("/api/")) throw new HttpError(404, "Niet gevonden");
+  // Een demobezoeker komt nooit voorbij dit punt: demo.ts kent alleen verzonnen gegevens en weigert elke wijziging.
+  if (isDemoRequest(req)) return handleDemo(env, req, method, path);
   const user = await authenticate(req, env);
 
   if (method === "GET" && path === "/api/me") {
@@ -137,6 +146,11 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     }
     if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/upgrade_link$/))) {
       return json(await adminUpgradeLink(env, user, m[1]));
+    }
+    if (path === "/api/admin/demo") {
+      if (method === "GET") return json(await adminDemo(env));
+      if (method === "POST") return json(await openDemo(env, await readJson(req)));
+      if (method === "DELETE") return json(await closeDemo(env));
     }
     if (method === "GET" && path === "/api/admin/cellar") return json(await adminCellarOverview(env, user));
     if ((m = path.match(/^\/api\/admin\/users\/([\w-]+)\/cellar$/))) {
@@ -259,7 +273,7 @@ export default {
       res = await handle(req, env, ctx);
     } catch (e) {
       if (e instanceof HttpError) {
-        res = json({ error: e.message }, e.status);
+        res = json({ error: e.message, ...(e.code ? { code: e.code } : {}) }, e.status);
       } else {
         console.error(e);
         res = json({ error: "Er ging iets mis op de server" }, 500);
