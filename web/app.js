@@ -362,7 +362,7 @@ function route() {
   if (p0[0] === "overstap" && p0[1]) return renderUpgradeLink(p0[1]);
   if (p0[0] === "privacy") return renderPrivacy();
   if (!state.token) {
-    if (p0[0] === "registreren") return renderRegister();
+    if (p0[0] === "registreren") return renderRegister(p0[1]);
     if (p0[0] === "vergeten") return renderForgot();
     return renderLogin();
   }
@@ -375,6 +375,9 @@ function route() {
   if (state.user.account?.needs_upgrade && state.user.mail_ready) return renderUpgrade();
   const hash = location.hash.replace(/^#\/?/, "");
   const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === "registreren" && parts[1]) {
+    return messageScreen("Je hebt al een account", `Je bent ingelogd als ${state.user.name}. Een aanvraag vanuit de wijnkelder is alleen voor een nieuw account.`, "#/", "Naar mijn proefnotities");
+  }
   if (parts[0] === "nieuw") return renderAdd();
   if (parts[0] === "toevoegen") return renderAddChoice();
   if (parts[0] === "kies-fles") return renderPickWine();
@@ -2388,13 +2391,15 @@ function showRecoveryCodes(codes, message, onContinue) {
   $("#cont").addEventListener("click", onContinue);
 }
 
-async function renderRegister() {
+/** cellarCode: eenmalige code als de aanvraag uit een eigen wijnkelder komt (#/registreren/<code>). */
+async function renderRegister(cellarCode = null) {
   let cfg = { registration: false };
   try { cfg = await api("/api/auth/config"); } catch { /* geen verbinding */ }
   if (!cfg.registration) return messageScreen("Registreren kan nog niet", "Registreren is nog niet mogelijk. Probeer het later opnieuw.");
   render(authShell(`
     <h2>Account aanmaken</h2>
     <p class="small muted" style="margin-top:0">Na het aanmaken bevestig je je e-mailadres, stel je tweestapsverificatie (2FA) in en wacht je op goedkeuring door de beheerder.</p>
+    ${cellarCode ? '<div class="notice small" style="margin-bottom:12px">Je vraagt een eigen proefnotitieomgeving aan vanuit je wijnkelder. Na goedkeuring kun je die twee koppelen. Heb je hier al een account? Neem dan contact op met de beheerder.</div>' : ""}
     <form id="regform" class="stack" autocomplete="on">
       ${field("Voornaam", '<input type="text" name="first_name" maxlength="40" autocomplete="given-name" required>', "In de app zien anderen alleen je voornaam.")}
       ${field("Achternaam", '<input type="text" name="last_name" maxlength="60" autocomplete="family-name" required>', "Alleen zichtbaar voor de beheerder, om je aanmelding te kunnen goedkeuren.")}
@@ -2415,7 +2420,7 @@ async function renderRegister() {
     const btn = form.querySelector("button[type=submit]");
     busyButton(btn, true);
     try {
-      const res = await api("/api/auth/register", { method: "POST", body: { first_name: d.first_name, last_name: d.last_name, email: d.email, password: d.password } });
+      const res = await api("/api/auth/register", { method: "POST", body: { first_name: d.first_name, last_name: d.last_name, email: d.email, password: d.password, ...(cellarCode ? { cellar_code: cellarCode } : {}) } });
       messageScreen("Kijk in je mail", `${res.message} Open de link in die mail om verder te gaan.`);
     } catch (err) {
       showAuthError(err.message);
@@ -2706,9 +2711,10 @@ async function renderAdmin() {
       <div style="display:flex;gap:10px;align-items:center">${avatarNamed(u.id, u.name)}<div style="flex:1;min-width:0"><b>${esc([u.name, u.last_name].filter(Boolean).join(" "))}</b>${u.legacy ? ' <span class="lock-badge">oorspronkelijk</span>' : ""}${u.role === "admin" ? ' <span class="lock-badge">beheerder</span>' : ""}
         <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA: ${MFA_NL[u.mfa_method] || "uit"}</div>
         <div class="small muted">Aangemeld ${u.created_at ? esc(fmtDate(u.created_at)) : "—"}</div></div></div>
+      ${u.cellar_request ? `<div class="notice small" style="margin-top:8px">Aangevraagd vanuit de eigen wijnkelder van <b>${esc(u.cellar_request)}</b></div>` : ""}
       ${limitsBlock(u)}
       ${cellarBlock(u)}
-      ${btns.length || upgradeBtn ? `<div class="btn-row" style="margin-top:10px">${upgradeBtn}${btns.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}" data-id="${esc(u.id)}" data-name="${esc(u.name)}">${l}</button>`).join("")}</div>` : ""}
+      ${btns.length || upgradeBtn ? `<div class="btn-row" style="margin-top:10px">${upgradeBtn}${btns.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}" data-id="${esc(u.id)}" data-name="${esc(u.name)}" data-cellar="${esc(u.cellar_request || "")}">${l}</button>`).join("")}</div>` : ""}
       <div data-uplinkbox="${esc(u.id)}"></div>
     </div>`;
   };
@@ -2742,7 +2748,7 @@ async function renderAdmin() {
       + sections.map(([t, list]) => `<div class="section-title">${t} (${list.length})</div>${list.length ? `<div class="stack">${list.map(card).join("")}</div>` : '<p class="muted small">Geen.</p>'}`).join(""),
   }));
   const confirmText = {
-    approve: (n) => `${n} goedkeuren? ${n} krijgt dan een eigen privé-omgeving en een mail.`,
+    approve: (n, cellar) => `${n} goedkeuren? ${n} krijgt dan een eigen privé-omgeving en een mail.${cellar ? ` ${n} mag dit account daarna koppelen met de eigen wijnkelder van ${cellar}.` : ""}`,
     reject: (n) => `De aanmelding van ${n} verwijderen?`,
     disable: (n) => `${n} blokkeren? ${n} wordt overal uitgelogd en kan niet meer inloggen.`,
     enable: (n) => `${n} deblokkeren?`,
@@ -2814,7 +2820,7 @@ async function renderAdmin() {
     }
   }));
   $$("[data-act]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm(confirmText[b.dataset.act](b.dataset.name))) return;
+    if (!confirm(confirmText[b.dataset.act](b.dataset.name, b.dataset.cellar))) return;
     try {
       await api(`/api/admin/users/${encodeURIComponent(b.dataset.id)}/${b.dataset.act}`, { method: "POST", body: {} });
       toast("Gedaan");

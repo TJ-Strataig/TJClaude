@@ -6,6 +6,8 @@
  * - Andere gebruikers krijgen alleen toegang als de beheerder dat geeft (cellar_grants, zie grantCellar): dan
  *   krijgen ze een uitnodiging voor een volledig eigen wijnkelder, en die kan alleen aan precies dit account worden
  *   gekoppeld (de wijnkelder geeft bij het koppelen het account terug waarvoor de uitnodiging was: external_ref).
+ * - Omgekeerd kan iemand met een eigen wijnkelder daar een account in deze app aanvragen (cellar_requests). Keurt de
+ *   beheerder de aanmelding goed, dan legt de wijnkelder dit account vast als external_ref en mag het koppelen.
  * - Koppelen gaat via de wijnkelder zelf: daar log je in met je eigen passkey en geef je toestemming
  *   (authorization code + PKCE). De Wijnproefnotities-server wisselt de eenmalige code in voor een toegangssleutel,
  *   die versleuteld (AES-GCM) in D1 staat en nooit naar de browser gaat.
@@ -357,6 +359,39 @@ export async function revokeCellar(env: Env, targetId: string) {
   ]);
   if (link) await revokeRemote(env, await decryptToken(env, link.token_enc).catch(() => ""));
   return { ok: true };
+}
+
+// ---------- aanmelding aangevraagd vanuit een eigen wijnkelder ----------
+// De wijnkelder stuurt een lid zonder account naar #/registreren/<code>. Bij het registreren wisselt de server die
+// eenmalige code in en onthoudt bij welke wijnkelder de aanmelding hoort. De code geeft geen toegang tot die wijnkelder.
+
+export interface CellarRequest { cellar_user_id: string; cellar_user_name: string }
+
+export async function claimCellarRequest(env: Env, code: unknown): Promise<CellarRequest> {
+  const invalid = "Deze aanvraag uit de wijnkelder is verlopen of al gebruikt. Vraag hem opnieuw aan in de wijnkelder (Instellingen → Gekoppelde apps).";
+  if (typeof code !== "string" || !/^[\w-]{43}$/.test(code)) throw new HttpError(400, invalid);
+  const res = await cellarFetch(env, "/api/links/notes-request/claim", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  if (res.status === 400) throw new HttpError(400, invalid);
+  if (!res.ok) throw new HttpError(502, "De wijnkelder is nu niet bereikbaar. Probeer het later opnieuw.");
+  const { user } = (await res.json()) as { user?: { id?: string; name?: string } };
+  if (!user?.id || !user.name) throw new HttpError(502, "Onverwacht antwoord van de wijnkelder.");
+  return { cellar_user_id: user.id, cellar_user_name: user.name };
+}
+
+export const getCellarRequest = (env: Env, userId: string) =>
+  env.DB.prepare("SELECT cellar_user_id, cellar_user_name FROM cellar_requests WHERE user_id = ?").bind(userId).first<CellarRequest>();
+
+/** Besluit van de beheerder doorgeven, met diens eigen wijnkelder-koppeling. */
+export async function decideCellarRequest(env: Env, adminId: string, r: CellarRequest, ref: string, approve: boolean) {
+  await cellarCall(env, adminId, "/api/link/admin/notes-requests", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ user_id: r.cellar_user_id, ref, approve }),
+  });
 }
 
 // ---------- kelderwijnen ----------
