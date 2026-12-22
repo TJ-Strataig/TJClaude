@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 1340 1090">
+  <!-- Zelfde familie als het logo van de wijnkelder: het glas, met een score en notitieregels in plaats van flessen -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="60" y1="60" x2="600" y2="1090"><stop stop-color="#fff0c4"/><stop offset="1" stop-color="#f0bf7c"/></linearGradient>
+    <linearGradient id="f" gradientUnits="userSpaceOnUse" x1="680" y1="0" x2="1330" y2="0"><stop stop-color="#fff0c4"/><stop offset=".6" stop-color="#f0bf7c"/><stop offset="1" stop-color="#f0bf7c" stop-opacity=".25"/></linearGradient>
+    <linearGradient id="w" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff5a62"/><stop offset="1" stop-color="#d3182f"/></linearGradient>
+  </defs>
+  <path fill="url(#w)" d="M100 358H566C570 505 470 612 333 612S92 505 100 358Z"/>
+  <path fill="none" stroke="url(#g)" stroke-width="36" stroke-linejoin="round" d="M142 54H518C560 185 588 285 588 385C588 530 480 645 330 645S70 530 70 385C70 285 98 185 142 54Z"/>
+  <path fill="url(#g)" d="M240 640H420C365 680 351 725 351 800V930C351 1010 385 1040 470 1060C520 1072 556 1080 556 1100H104C104 1080 140 1072 190 1060C275 1040 309 1010 309 930V800C309 725 295 680 240 640Z"/>
+  <path fill="url(#f)" stroke="url(#f)" stroke-width="20" stroke-linejoin="round" d="M815 110L848 189L934 196L868 252L888 336L815 291L742 336L762 252L696 196L782 189Z"/>
+  <path fill="none" stroke="url(#f)" stroke-width="46" stroke-linecap="round" d="M725 490H1290M725 690H1180M725 890H1290"/>
+</svg>

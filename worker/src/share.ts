@@ -102,26 +102,26 @@ ${img ? `<meta property="og:image" content="${escapeHtml(img)}">\n<meta property
 <meta name="twitter:card" content="summary_large_image">
 <meta name="robots" content="noindex">
 <style>
-:root{--bg:#faf7f5;--fg:#2a1f22;--muted:#7a6a6e;--card:#fff;--accent:#7b1e3a;--line:#eadfe2}
-@media (prefers-color-scheme:dark){:root{--bg:#171214;--fg:#f3ecee;--muted:#b3a4a8;--card:#221a1d;--accent:#e07a98;--line:#3a2d31}}
+:root{--bg:#fbf6ef;--fg:#2b1a1e;--muted:#705a5f;--soft:#efe5d8;--accent:#96202f;--star:#a25c1f;--line:#ebdfd1;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#180b0d;--fg:#f1e6dc;--muted:#bfa79f;--soft:#3a2224;--accent:#eab98c;--star:#e6b684;--line:#46292c}}
 *{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
-main{max-width:560px;margin:0 auto;padding:16px}
-img.hero{width:100%;max-height:70vh;object-fit:contain;border-radius:14px;background:var(--card)}
-h1{font-size:1.4rem;margin:16px 0 4px}.muted{color:var(--muted)}.stars{color:#c9932b;white-space:nowrap}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
-.note+.note{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.who{font-weight:600}
-.house{margin-top:16px;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:700}
-h1{margin-top:2px}
-h2{font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:22px 0 8px}
+.top{background:#4a0612;color:#fffdfb;padding:14px 16px;font:600 1.1rem/1.3 var(--serif)}.top div{max-width:648px;margin:0 auto}
+main{max-width:680px;margin:0 auto;padding:16px 16px 40px}
+img.hero{display:block;width:100%;max-height:70vh;object-fit:contain;border-radius:16px;background:var(--soft)}
+h1{font:600 1.9rem/1.1 var(--serif);margin:2px 0 6px}.muted{color:var(--muted)}.stars{color:var(--star);white-space:nowrap}
+.card{padding:0}
+.note+.note{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}.who{font-weight:600}
+.house{margin-top:18px;color:var(--accent);font-weight:600}
+h2{font:600 1.4rem/1.2 var(--serif);border-top:1px solid var(--line);margin:26px 0 12px;padding-top:22px}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}.facts dt{color:var(--muted)}.facts dd{margin:0}
 .desc{margin:12px 0 0;font-size:.92rem;color:var(--muted)}
 .when{font-weight:400;color:var(--muted);font-size:.85rem}
 .sec{margin:8px 0 0}.sec b{color:var(--accent)}
-.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tags span{background:var(--line);border-radius:99px;padding:2px 10px;font-size:.85rem}
-p{margin:6px 0}a.btn{display:inline-block;margin-top:16px;background:var(--accent);color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none}
+p{margin:6px 0}a.btn{display:inline-block;margin-top:24px;background:#6a0d1d;color:#fff;font-weight:600;padding:12px 18px;border-radius:10px;text-decoration:none}
+@media (prefers-color-scheme:dark){a.btn{background:#8e2636}}
 </style>
 </head>
-<body><main>
+<body><header class="top"><div>Wijnproefnotities</div></header><main>
 ${bigImg ? `<img class="hero" src="${escapeHtml(bigImg)}" alt="Foto van de fles">` : ""}
 ${w.back_photo_url ? `<img class="hero" style="margin-top:10px" src="${escapeHtml(url.origin + w.back_photo_url)}" alt="Achteretiket">` : ""}
 ${w.producer ? `<div class="house">${escapeHtml(w.producer)}</div>` : ""}
