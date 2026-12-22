@@ -138,7 +138,7 @@ function starsHtml(r, { showVal = true, size = 16 } = {}) {
   return `<span class="stars" role="img" aria-label="${fmtRating(r)} van 5 sterren">${stars}${showVal ? `<span class="val">${fmtRating(r)}</span>` : ""}</span>`;
 }
 const guestAvatar = (name) => `<span class="avatar guest" title="${esc(name)} (gast)">${esc(String(name).trim()[0]?.toUpperCase() || "?")}</span>`;
-const colorFor = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 42% 42%)`; };
+const colorFor = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 42% 34%)`; };
 /** Avatar als de naam al bekend is (beheer, uitgenodigde leden). */
 const avatarNamed = (id, name, cls = "") => `<span class="avatar u-${esc(id)} ${cls}"${LEGACY_NAMES[id] ? "" : ` style="--c:${colorFor(id)}"`} title="${esc(name)}">${esc(String(name || "?")[0].toUpperCase())}</span>`;
 const avatar = (id, cls = "") => `<span class="avatar u-${esc(id)} ${cls}"${LEGACY_NAMES[id] ? "" : ` style="--c:${colorFor(id)}"`} title="${esc(userName(id))}">${esc(userName(id)[0] || "?")}</span>`;
@@ -319,18 +319,23 @@ function bindShare(root, w) {
 }
 
 // ---------- layout ----------
-function shell({ title, back, actions = "", body, nav = true, active = "" }) {
-  return `
-  <header class="topbar"><div class="topbar-inner">
-    ${back ? `<a class="icon-btn" href="${esc(back)}" aria-label="Terug">${icons.back}</a>` : ""}
-    <h1>${esc(title)}</h1>${actions}
-  </div></header>
-  <main class="page">${body}</main>
-  ${nav ? `<nav class="bottomnav" aria-label="Hoofdmenu"><div class="bottomnav-inner">
+/** Hoofdschermen (menu, geen terugknop) tonen het logo met daaronder de titel; `band` staat naast die titel. */
+function shell({ title, back, actions = "", body, nav = true, active = "", band = "", wide = false }) {
+  const main = nav && !back;
+  const cls = wide ? " wide" : "";
+  const links = `
     <a href="#/" class="${active === "list" ? "active" : ""}">${icons.list}<span>Wijnen</span></a>
-    <a href="#/toevoegen" class="add" aria-label="Toevoegen">${icons.plus}</a>
-    <a href="#/profiel" class="${active === "profile" ? "active" : ""}">${icons.user}<span>Profiel</span></a>
-  </div></nav>` : ""}`;
+    <a href="#/toevoegen">${icons.plus}<span>Toevoegen</span></a>
+    <a href="#/profiel" class="${active === "profile" ? "active" : ""}">${icons.user}<span>Profiel</span></a>`;
+  return `
+  <header class="topbar${cls}"><div class="topbar-inner">
+    ${back ? `<a class="icon-btn" href="${esc(back)}" aria-label="Terug">${icons.back}</a>` : ""}
+    ${main ? '<a class="brand" href="#/"><i class="logo" aria-hidden="true"></i><span>Wijnproefnotities</span></a>' : `<h1>${esc(title)}</h1>`}
+    ${nav ? `<nav class="topnav" aria-label="Hoofdmenu">${links}</nav>` : ""}${actions}
+  </div></header>
+  ${main ? `<div class="band${cls}"><div class="band-inner"><h1>${esc(title)}</h1>${band}</div></div>` : ""}
+  <main class="page${cls}">${body}</main>
+  ${nav ? `<nav class="bottomnav" aria-label="Hoofdmenu"><div class="bottomnav-inner">${links}</div></nav>` : ""}`;
 }
 function render(html) {
   $("#app").innerHTML = html;
@@ -456,14 +461,14 @@ function wineCard(w) {
   const sub = [w.vintage, originLine(w)].filter(Boolean).join(" · ");
   const spaceTag = mySpaceList().length > 1 && !state.filters.space ? `<span class="space-tag">${esc(spaceLabel(spaceById(w.space_id)))}</span>` : "";
   return `<a class="card winecard" href="#/wijn/${esc(w.id)}">
-    ${w.thumb_url ? `<img class="thumb" loading="lazy" src="${esc(photoSrc(w.thumb_url))}" alt="">` : `<div class="thumb placeholder">${icons.bottle}</div>`}
+    ${w.thumb_url ? `<img class="thumb" loading="lazy" src="${esc(photoSrc(w.thumb_url))}" alt="">` : `<div class="thumb placeholder"><i class="fles t-${esc(w.wine_type || "none")}"></i></div>`}
     <div class="info">
       <div class="title"><span class="typedot t-${esc(w.wine_type || "none")}" title="${esc(w.wine_type || "")}"></span>${w.is_private === 1 ? '<span title="Privé" aria-label="Privé">🔒 </span>' : ""}${esc(wineTitle(w))}</div>${spaceTag}
       ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
       ${w.grapes?.length ? `<div class="sub">${esc(w.grapes.join(", "))}</div>` : ""}
       <div class="bottom">
         ${avg != null ? starsHtml(avg) : '<span class="muted small">Nog geen score</span>'}
-        <span style="display:flex;align-items:center;gap:8px">${w.price != null ? `<span class="small muted">${fmtPrice(w.price)}</span>` : ""}<span class="avatars">${people.slice(0, 5).join("")}${people.length > 5 ? `<span class="avatar more" title="${people.length - 5} meer">+${people.length - 5}</span>` : ""}</span></span>
+        <span class="people">${w.price != null ? `<span class="small muted">${fmtPrice(w.price)}</span>` : ""}<span class="avatars">${people.slice(0, 5).join("")}${people.length > 5 ? `<span class="avatar more" title="${people.length - 5} meer">+${people.length - 5}</span>` : ""}</span></span>
       </div>
     </div>
   </a>`;
@@ -474,7 +479,9 @@ async function renderList() {
     title: "Wijnen",
     active: "list",
     actions: `<a class="icon-btn" href="#/profiel" aria-label="Profiel">${avatar(state.user?.id || "")}</a>`,
-    body: `${spaceChips()}<div class="searchrow">
+    band: spaceChips(),
+    wide: true,
+    body: `<div class="searchrow">
         <label class="search">${icons.search}<input id="q" type="search" placeholder="Zoek op naam, druif, aroma…" value="${esc(state.filters.q)}" autocomplete="off"></label>
         <button class="btn filter-btn" id="openfilters" aria-label="Filters">${icons.filter}<span class="count hidden" id="fcount"></span></button>
       </div>
@@ -886,12 +893,12 @@ function tastersField(n, tasters) {
   const others = (tasters.candidates || []).filter((u) => u.id !== author);
   const chosen = n.co_tasters || [];
   if (!tasters.editable) {
-    return `<div class="tasters-box"><div class="label">👥 Geproefd door</div>
+    return `<div class="tasters-box"><div class="label">Geproefd door</div>
       <p style="margin:4px 0 0">${esc(namesText(n))}</p>
       <p class="small muted" style="margin:6px 0 0">Dit is een gezamenlijke notitie die ${esc(userName(author))} heeft aangemaakt. Je kunt de inhoud mee bewerken; alleen ${esc(userName(author))} past aan wie er bij horen.</p></div>`;
   }
   return `<div class="tasters-box">
-    <div class="label">👥 Geproefd door</div>
+    <div class="label">Geproefd door</div>
     <div class="chips" style="margin-top:6px">
       <span class="chip-btn" aria-pressed="true" aria-disabled="true">${avatar(author)} ${esc(author === state.user.id ? "Jij" : userName(author))}</span>
       ${others.map((u) => {
@@ -920,7 +927,7 @@ function bindTasters(root) {
 function noteFields(n = {}, wineType = "", privacy = "note", tasters = null) {
   const sectionHtml = (sec) => `
     <section class="tsec" id="sec-${sec.key}">
-      <h3 class="tsec-head"><span aria-hidden="true">${sec.icon}</span> ${sec.label}</h3>
+      <h3 class="tsec-head">${sec.label}</h3>
       ${sec.fields.map((f) => {
         const label = `<span class="label">${f.label}${f.sub ? ` <i class="muted">(${f.sub})</i>` : ""}</span>`;
         if (f.kind === "aromas") return `<div class="field">${label}${aromaField(f.key, n[f.key] || [], f.key === "palate_aromas")}</div>`;
@@ -932,13 +939,13 @@ function noteFields(n = {}, wineType = "", privacy = "note", tasters = null) {
       ${field(`Toelichting ${sec.label.toLowerCase()} <i class="muted">(vrije tekst)</i>`, `<textarea name="${sec.note}" rows="2">${esc(n[sec.note] ?? "")}</textarea>`)}
     </section>`;
   return `<div class="stack">
-    <nav class="tnav" aria-label="Onderdelen">${TASTING.map((s2) => `<button type="button" data-jump="sec-${s2.key}">${s2.icon} ${s2.label}</button>`).join("")}</nav>
+    <nav class="tnav" aria-label="Onderdelen">${TASTING.map((s2) => `<button type="button" data-jump="sec-${s2.key}">${s2.label}</button>`).join("")}</nav>
     ${tasters ? tastersField(n, tasters) : ""}
     ${privacy === "none" ? "" : privacyField(n, privacy)}
     ${field("Geproefd op", `<input type="date" name="tasted_on" value="${esc(n.tasted_on ?? today())}">`)}
     ${TASTING.map(sectionHtml).join("")}
     <section class="tsec">
-      <h3 class="tsec-head"><span aria-hidden="true">📝</span> Overig</h3>
+      <h3 class="tsec-head">Overig</h3>
       ${field("Past bij (eten)", textInput("food_pairing", n.food_pairing, 'placeholder="bv. lamsrack, oude kaas"'))}
       ${field("Gelegenheid / met wie", textInput("occasion", n.occasion, 'placeholder="bv. verjaardag Dorien"'))}
       ${field("Algemene indruk <i class=\"muted\">(vrije tekst)</i>", `<textarea name="text" rows="4" placeholder="Je proefnotitie in eigen woorden">${esc(n.text ?? "")}</textarea>`)}
@@ -1142,7 +1149,7 @@ function noteHtml(n) {
       }
     }
     if (n[sec.note]) rows.push(`<p class="tnote">${esc(n[sec.note])}</p>`);
-    return rows.length ? `<div class="tblock"><div class="tblock-head">${sec.icon} ${sec.label}</div>${rows.join("")}</div>` : "";
+    return rows.length ? `<div class="tblock"><div class="tblock-head">${sec.label}</div>${rows.join("")}</div>` : "";
   }).join("");
   const extra = [["Past bij", n.food_pairing], ["Gelegenheid", n.occasion]].filter(([, v]) => v);
   return `<div class="card note">
@@ -1203,14 +1210,16 @@ function drawDetail(w) {
   render(shell({
     title: wineTitle(w),
     back: "#/",
+    wide: true,
     actions: shareable ? `<button class="icon-btn" data-act="share" aria-label="Delen">${icons.share}</button>` : "",
-    body: `
+    body: `<div class="detail"><div class="detail-photo">
     ${w.photo_url
       ? `<div class="hero ${w.back_photo_url ? "gallery" : ""}">
           <img data-zoom src="${esc(photoSrc(w.photo_url))}" alt="Voorkant van de fles">
           ${w.back_photo_url ? `<img data-zoom src="${esc(photoSrc(w.back_photo_url))}" alt="Achteretiket">` : ""}
         </div>${w.back_photo_url ? '<div class="gallery-hint small muted">Voorkant · Achterkant — veeg opzij</div>' : ""}`
-      : `<div class="hero noimg">${icons.bottle}</div>`}
+      : `<div class="hero noimg"><i class="fles t-${esc(w.wine_type || "none")}"></i></div>`}
+    </div><div class="detail-body">
     ${isNew && shareable ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen!</b> Deel deze wijn meteen:</div>` : ""}
     ${isNew && !shareable && !privateWine ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen</b> in ${esc(spaceLabel(space))}.</div>` : ""}
     ${isNew && privateWine ? `<div class="notice" style="margin-top:14px"><b>Opgeslagen</b> als privé fles.</div>` : ""}
@@ -1245,7 +1254,7 @@ function drawDetail(w) {
         <div class="colorrow"><select id="movesel">${mySpaceList().map((s2) => `<option value="${esc(s2.id)}" ${s2.id === w.space_id ? "selected" : ""}>${esc(spaceLabel(s2))}</option>`).join("")}</select>
         <button class="btn" type="button" id="movebtn">Verplaats</button></div></div>` : ""}
       <button class="btn danger block" style="margin-top:10px" id="delwine">Wijn verwijderen</button>` : ""}
-    `,
+    </div></div>`,
   }));
   bindShare($("#app"), w);
   prefetchPhoto(w);
@@ -1348,19 +1357,19 @@ async function renderAddChoice() {
   render(shell({
     title: "Toevoegen", back: "#/", nav: false,
     body: `<div class="stack" style="margin-top:8px" id="addchoices">
-      <a class="card choice" href="#/nieuw"><span class="choice-icon">📷</span><span><b>Nieuwe fles</b><br><span class="small muted">Foto maken, de AI herkent de wijn, daarna je proefnotitie.</span></span></a>
-      <a class="card choice" href="#/kies-fles"><span class="choice-icon">🍷</span><span><b>Proefnotitie bij een fles uit de lijst</b><br><span class="small muted">Een fles die iemand al heeft toegevoegd; jij voegt je eigen notitie toe.</span></span></a>
+      <a class="card choice" href="#/nieuw"><span class="choice-icon">${icons.camera}</span><span><b>Nieuwe fles</b><br><span class="small muted">Foto maken, de AI herkent de wijn, daarna je proefnotitie.</span></span></a>
+      <a class="card choice" href="#/kies-fles"><span class="choice-icon">${icons.list}</span><span><b>Proefnotitie bij een fles uit de lijst</b><br><span class="small muted">Een fles die iemand al heeft toegevoegd; jij voegt je eigen notitie toe.</span></span></a>
     </div>`,
   }));
   const st = await cellarStatus();
   if (st.allowed && location.hash === "#/toevoegen") {
-    $("#addchoices")?.insertAdjacentHTML("beforeend", `<a class="card choice" href="#/wijnkelder"><span class="choice-icon">🗄️</span><span><b>Fles uit de wijnkelder</b><br><span class="small muted">Kies een wijn uit jullie kelder; gegevens en foto komen mee. Na je notitie kun je de fles naar de historie verplaatsen.</span></span></a>`);
+    $("#addchoices")?.insertAdjacentHTML("beforeend", `<a class="card choice" href="#/wijnkelder"><span class="choice-icon">${icons.bottle}</span><span><b>Fles uit de wijnkelder</b><br><span class="small muted">Kies een wijn uit jullie kelder; gegevens en foto komen mee. Na je notitie kun je de fles naar de historie verplaatsen.</span></span></a>`);
   }
 }
 
 async function renderPickWine() {
   render(shell({
-    title: "Kies een fles", back: "#/toevoegen", nav: false,
+    title: "Kies een fles", back: "#/toevoegen", nav: false, wide: true,
     body: `<label class="search" style="display:block;margin-bottom:12px">${icons.search}<input id="pickq" type="search" placeholder="Zoek op naam, producent, jaartal…" autocomplete="off"></label>
       <div id="picklist"><div class="loading"><div class="spinner dark"></div></div></div>`,
   }));
@@ -1745,8 +1754,8 @@ async function renderCellarList() {
     const list = wines.filter((c) => !q || q.split(/\s+/).every((part) => norm([c.producer, c.name, c.vintage, c.region, c.country, ...(c.grapes || [])].join(" ")).includes(part)));
     const el = $("#cellarlist");
     if (!el) return;
-    el.innerHTML = list.length ? `<div class="winelist">${list.map((c) => `<a class="card winecard" href="#/wijnkelder/${esc(c.id)}">
-      <div class="thumb placeholder">${icons.bottle}</div>
+    el.innerHTML = list.length ? `<div class="winelist rows">${list.map((c) => `<a class="card winecard" href="#/wijnkelder/${esc(c.id)}">
+      <div class="thumb placeholder"><i class="fles t-${esc(c.type === "rose" ? "rosé" : c.type || "none")}"></i></div>
       <div class="info">
         <div class="title"><span class="typedot t-${esc(c.type === "rose" ? "rosé" : c.type || "none")}"></span>${esc(cellarWineTitle(c))}</div>
         <div class="sub">${esc([c.type === "rose" ? "rosé" : c.type, [c.region, c.country].filter(Boolean).join(", ")].filter(Boolean).join(" · "))}</div>
@@ -2107,8 +2116,7 @@ const usedOf = (n, limit) => (limit == null ? `${n} (onbeperkt)` : `${n} van ${l
 
 function authShell(inner) {
   return `<div class="login auth">
-    <img class="logo" src="icons/icon-192.png" alt="">
-    <h1>Wijnproefnotities</h1>
+    <header class="auth-head"><i class="logo" aria-hidden="true"></i><h1>Wijnproefnotities</h1></header>
     <div class="auth-card card">${inner}</div>
     ${copyrightLine()}
   </div>`;
