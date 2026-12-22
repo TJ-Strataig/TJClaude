@@ -321,13 +321,13 @@ function bindShare(root, w) {
 }
 
 // ---------- layout ----------
-/** Hoofdschermen (menu, geen terugknop) tonen het logo met daaronder de titel; `band` staat naast die titel. */
-function shell({ title, back, actions = "", body, nav = true, active = "", band = "", wide = false }) {
-  const main = nav && !back;
+/** Hoofdschermen (menu, geen terugknop) tonen het logo met daaronder de titel; `band` staat naast die titel. `sub`: wel het menu, maar de gewone titelbalk. */
+function shell({ title, back, actions = "", body, nav = true, active = "", band = "", wide = false, sub = false }) {
+  const main = nav && !back && !sub;
   const cls = wide ? " wide" : "";
   const links = `
     <a href="#/" class="${active === "list" ? "active" : ""}">${icons.list}<span>Wijnen</span></a>
-    <a href="#/toevoegen">${icons.plus}<span>Toevoegen</span></a>
+    <a href="#/toevoegen" class="${active === "add" ? "active" : ""}">${icons.plus}<span>Toevoegen</span></a>
     <a href="#/profiel" class="${active === "profile" ? "active" : ""}">${icons.user}<span>Profiel</span></a>`;
   return `
   <header class="topbar${cls}"><div class="topbar-inner">
@@ -349,6 +349,8 @@ let routeSeq = 0;
 const routeGuard = () => { const mine = routeSeq; return () => mine === routeSeq; };
 function route() {
   routeSeq++;
+  // Weg uit "Wijn toevoegen" (bijv. via het menu): wat al is ingevuld blijft in het concept staan.
+  state.draft?.keep?.();
   closeSheet();
   closePicker();
   const rawHash = location.hash.replace(/^#\/?/, "");
@@ -1359,7 +1361,7 @@ function openLightbox(src) {
 // ---------- toevoegen: nieuwe fles of notitie bij bestaande fles ----------
 async function renderAddChoice() {
   render(shell({
-    title: "Toevoegen", back: "#/", nav: false,
+    title: "Toevoegen", back: "#/", active: "add",
     body: `<div class="stack" style="margin-top:8px" id="addchoices">
       <a class="card choice" href="#/nieuw"><span class="choice-icon">${icons.camera}</span><span><b>Nieuwe fles</b><br><span class="small muted">Foto maken, de AI herkent de wijn, daarna je proefnotitie.</span></span></a>
       <a class="card choice" href="#/kies-fles"><span class="choice-icon">${icons.list}</span><span><b>Proefnotitie bij een fles uit de lijst</b><br><span class="small muted">Een fles die iemand al heeft toegevoegd; jij voegt je eigen notitie toe.</span></span></a>
@@ -1372,13 +1374,15 @@ async function renderAddChoice() {
 }
 
 async function renderPickWine() {
+  const current = routeGuard();
   render(shell({
-    title: "Kies een fles", back: "#/toevoegen", nav: false, wide: true,
+    title: "Kies een fles", back: "#/toevoegen", active: "add", wide: true,
     body: `<label class="search" style="display:block;margin-bottom:12px">${icons.search}<input id="pickq" type="search" placeholder="Zoek op naam, producent, jaartal…" autocomplete="off"></label>
       <div id="picklist"><div class="loading"><div class="spinner dark"></div></div></div>`,
   }));
   if (!state.wines) {
     try { state.wines = await api("/api/wines"); } catch (e) { toast(e.message); return; }
+    if (!current()) return;
   }
   const me = state.user.id;
   const draw = () => {
@@ -1415,6 +1419,7 @@ function aiToWine(ai) {
 function renderAdd() {
   if (!state.draft) state.draft = { spaceId: spaceById(state.filters.space) ? state.filters.space : personalSpaceId(), step: 1, photo: null, thumb: null, preview: null, back: null, backPreview: null, ai: null, aiError: null, recognizing: false, wine: {}, note: {} };
   const d = state.draft;
+  d.keep = null;
   if (!state.wines) api("/api/wines").then((w) => { state.wines = w; }).catch(() => {});
   const steps = `<div class="steps">${[1, 2, 3].map((i) => `<i class="${i <= d.step ? "on" : ""}"></i>`).join("")}</div>`;
   const cancel = `<button class="icon-btn" id="cancel" aria-label="Annuleren">${icons.close}</button>`;
@@ -1446,7 +1451,7 @@ function renderAdd() {
         ${d.recognizing ? "" : `<button class="btn primary block" id="recognize" style="margin-top:16px">Herken wijn${d.back ? " (2 foto's)" : ""}</button>
           <button class="linkbtn" id="nophoto" style="margin-top:12px">Overslaan en zelf invullen</button>`}`;
     }
-    render(shell({ title: "Wijn toevoegen", nav: false, actions: cancel, body: `${steps}${body}` }));
+    render(shell({ title: "Wijn toevoegen", sub: true, active: "add", actions: cancel, body: `${steps}${body}` }));
     $$("[data-photo]").forEach((inp) => inp.addEventListener("change", () => onPhotoChosen(inp.files?.[0], inp.dataset.photo)));
     $("#nophoto")?.addEventListener("click", () => { d.step = 2; renderAdd(); });
     $("#recognize")?.addEventListener("click", () => recognizeDraft());
@@ -1466,7 +1471,7 @@ function renderAdd() {
       aiBox = `<div class="notice"><span class="ai-badge">AI</span> Herkend (${conf}). Controleer en corrigeer waar nodig.${ai.grapes_on_label === false && ai.grapes?.length ? "<br><span class=\"small\">Druiven staan niet op het etiket; afgeleid uit de herkomst.</span>" : ""}${ai.remarks ? `<br><span class="small">${esc(ai.remarks)}</span>` : ""}</div>`;
     }
     render(shell({
-      title: "Klopt dit?", nav: false, actions: cancel,
+      title: "Klopt dit?", sub: true, active: "add", actions: cancel,
       body: `${steps}
       ${d.preview ? `<div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:12px"><div style="display:flex;flex-direction:column;gap:6px">${[d.preview, d.backPreview].filter(Boolean).map((src) => `<img src="${esc(src)}" alt="" style="width:72px;height:96px;object-fit:cover;border-radius:10px">`).join("")}</div><div style="flex:1">${aiBox}</div></div>` : aiBox ? `<div style="margin-bottom:12px">${aiBox}</div>` : ""}
       <div id="dupbox"></div>
@@ -1479,6 +1484,7 @@ function renderAdd() {
     }));
     const form = $("#wineform");
     initWidgets(form);
+    d.keep = () => { d.wine = { ...d.wine, ...readForm(form) }; d.keep = null; };
     const showDup = () => {
       const cur = readForm(form);
       const dupNow = findDuplicate({ ...cur, vintage: cur.vintage ? Number(cur.vintage) : null });
@@ -1502,7 +1508,7 @@ function renderAdd() {
     });
   } else {
     render(shell({
-      title: "Proefnotitie", nav: false, actions: cancel,
+      title: "Proefnotitie", sub: true, active: "add", actions: cancel,
       body: `${steps}<p class="muted" style="margin-top:0">${esc(wineTitleFull(d.wine))}</p>
       <form id="noteform">
         ${spacePicker(d.spaceId)}
@@ -1526,6 +1532,7 @@ function renderAdd() {
       for (const [k, v] of Object.entries(all)) if (acqKeys.includes(k)) d.wine[k] = v; else if (k !== "space") note[k] = v;
       d.note = note;
     };
+    d.keep = () => { split(); d.keep = null; };
     $("#back2").addEventListener("click", () => { split(); d.step = 2; renderAdd(); });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1601,10 +1608,9 @@ async function recognizeDraft() {
     d.aiError = `Herkennen lukte niet: ${e.message}.`;
   }
   d.recognizing = false;
-  if (state.draft === d && location.hash === "#/nieuw") {
-    d.step = 2;
-    renderAdd();
-  }
+  if (state.draft !== d) return;
+  d.step = 2;
+  if (location.hash === "#/nieuw") renderAdd();
 }
 
 // ---------- bewerken ----------
@@ -1740,7 +1746,7 @@ function cellarWineTitle(c) {
 
 async function renderCellarList() {
   render(shell({
-    title: "Uit de wijnkelder", back: "#/toevoegen", nav: false,
+    title: "Uit de wijnkelder", back: "#/toevoegen", active: "add",
     body: `<div id="cellarbody"><div class="loading"><div class="spinner dark"></div></div></div>`,
   }));
   const st = await cellarStatus(true);
@@ -1774,19 +1780,23 @@ async function renderCellarList() {
 
 /** Kelderwijn kiezen → fles in Wijnproefnotities (bestaand of nieuw, met foto) → proefnotitie. */
 async function renderCellarSelect(cellarId) {
-  render(shell({ title: "Uit de wijnkelder", back: "#/wijnkelder", nav: false, body: '<div class="loading"><div class="spinner dark"></div></div><p class="center muted">Wijn en foto ophalen uit de wijnkelder…</p>' }));
+  const current = routeGuard();
+  render(shell({ title: "Uit de wijnkelder", back: "#/wijnkelder", active: "add", body: '<div class="loading"><div class="spinner dark"></div></div><p class="center muted">Wijn en foto ophalen uit de wijnkelder…</p>' }));
   const st = await cellarStatus(true);
-  const fail = (html) => render(shell({ title: "Uit de wijnkelder", back: "#/", nav: false, body: html }));
+  if (!current()) return;
+  const fail = (html) => render(shell({ title: "Uit de wijnkelder", back: "#/", active: "add", body: html }));
   if (!st.allowed) return fail('<div class="empty">Je hebt geen toegang tot de wijnkelder.</div>');
   if (!st.linked) { fail(cellarLinkPrompt("Koppel eerst Wijnproefnotities met de wijnkelder; daarna kun je deze wijn proeven.")); bindCellarLink($("#app")); return; }
   try {
     const r = await api(`/api/cellar/wines/${encodeURIComponent(cellarId)}/select`, { method: "POST" });
     if (state.wines && !state.wines.some((w) => w.id === r.wine.id)) state.wines.unshift(r.wine);
     else upsertLocal(r.wine);
+    if (!current()) return; // intussen via het menu weggegaan
     state.cellarFlow = { wineId: r.wine.id, cellarId, bottles: r.bottles_in_cellar };
     if (r.photo_skipped) toast("De etiketfoto kon niet worden overgenomen (onbekend formaat, bijv. HEIC).");
     location.replace(`#/wijn/${encodeURIComponent(r.wine.id)}/notitie`);
   } catch (e) {
+    if (!current()) return;
     fail(`<div class="empty">${esc(e.message)}</div><a class="btn block" href="#/wijnkelder">Terug naar de kelderlijst</a>`);
   }
 }
