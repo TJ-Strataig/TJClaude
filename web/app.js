@@ -53,9 +53,13 @@ const EMPTY_FILTERS = {
 };
 
 // ---------- opslag (per apparaat) ----------
+/** Demobezoek (zie Demo onderaan): geldt alleen in dit tabblad en laat de eigen login en filters op dit apparaat staan. */
+const DEMO = (() => { try { return sessionStorage.getItem("wijn_demo") === "1"; } catch { return false; } })();
+const DEMO_READ_ONLY = "Dit is een demo: je kunt alles bekijken, maar niets wijzigen.";
+const storage = () => (DEMO ? sessionStorage : localStorage);
 const store = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* privé-modus */ } },
+  get(k) { try { return storage().getItem(k); } catch { return null; } },
+  set(k, v) { try { v == null ? storage().removeItem(k) : storage().setItem(k, v); } catch { /* privé-modus */ } },
 };
 function loadJson(k, fallback) { try { return JSON.parse(store.get(k) || "null") ?? fallback; } catch { return fallback; } }
 
@@ -147,6 +151,8 @@ const avatar = (id, cls = "") => `<span class="avatar u-${esc(id)} ${cls}"${LEGA
 
 // ---------- API ----------
 async function api(path, { method = "GET", body, form } = {}) {
+  // De server weigert in de demo elke wijziging; foto's en wachtwoorden gaan er niet eens naartoe.
+  if (DEMO && (form || path.startsWith("/api/account/"))) throw new Error(DEMO_READ_ONLY);
   const headers = {};
   if (state.token) headers.authorization = `Bearer ${state.token}`;
   let payload;
@@ -183,6 +189,7 @@ function setSession(token, user) {
   store.set("wijn_user", JSON.stringify(state.user));
 }
 function logout({ quiet = false } = {}) {
+  if (DEMO) return leaveDemo();
   state.token = null;
   state.user = null;
   state.wines = null;
@@ -249,7 +256,7 @@ function blobToBase64(blob) {
 }
 const photoFileName = (w) => `${norm(wineTitleFull(w)).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "wijn"}.jpg`;
 async function prefetchPhoto(w) {
-  if (!w.photo_url || state.photoFiles.has(w.id)) return;
+  if (DEMO || !w.photo_url || state.photoFiles.has(w.id)) return;
   try {
     const urls = [[w.photo_url, ""], [w.back_photo_url, "-achterkant"]].filter(([u]) => u);
     const files = [];
@@ -335,6 +342,7 @@ function shell({ title, back, actions = "", body, nav = true, active = "", band 
     ${main ? '<a class="brand" href="#/"><i class="logo" aria-hidden="true"></i><span>Wijnproefnotities</span></a>' : `<h1>${esc(title)}</h1>`}
     ${nav ? `<nav class="topnav" aria-label="Hoofdmenu">${links}</nav>` : ""}${actions}
   </div></header>
+  ${DEMO ? `<div class="demo-banner" role="note"><span>Demo met verzonnen wijnen. Je kijkt mee als ${esc(state.user?.name || "bezoeker")}; wijzigen kan niet.</span><button type="button" data-demo-leave aria-label="Demo verlaten">Verlaten</button></div>` : ""}
   ${main ? `<div class="band${cls}"><div class="band-inner"><h1>${esc(title)}</h1>${band}</div></div>` : ""}
   <main class="page${cls}">${body}</main>
   ${nav ? `<nav class="bottomnav" aria-label="Hoofdmenu"><div class="bottomnav-inner">${links}</div></nav>` : ""}`;
@@ -354,8 +362,11 @@ function route() {
   closeSheet();
   closePicker();
   const rawHash = location.hash.replace(/^#\/?/, "");
+  // Een link voor een echt account, geopend in het tabblad van de demo: eerst de demo uit.
+  if (DEMO && /^(bevestig|herstel|overstap|registreren|vergeten|wijnkelder-koppeling)\b/.test(rawHash)) return leaveDemo(location.hash);
   if (rawHash.startsWith("wijnkelder-koppeling")) return renderCellarReturn(rawHash);
   const p0 = rawHash.split("/").filter(Boolean);
+  if (p0[0] === "demo") return DEMO ? location.replace("#/") : renderDemoLogin();
   // Links uit e-mails werken ook zonder ingelogd te zijn.
   if (p0[0] === "bevestig" && p0[1]) return renderVerifyEmail(p0[1]);
   if (p0[0] === "herstel" && p0[1]) return renderResetPassword(p0[1]);
@@ -1602,8 +1613,8 @@ async function recognizeDraft() {
   d.recognizing = true;
   renderAdd();
   try {
-    const images = [{ data: await blobToBase64(d.photo), media_type: "image/jpeg" }];
-    if (d.back) images.push({ data: await blobToBase64(d.back), media_type: "image/jpeg" });
+    const images = DEMO ? [] : [{ data: await blobToBase64(d.photo), media_type: "image/jpeg" }];
+    if (d.back && !DEMO) images.push({ data: await blobToBase64(d.back), media_type: "image/jpeg" });
     const ai = await api("/api/recognize", { method: "POST", body: { images } });
     d.ai = ai;
     d.wine = { ...aiToWine(ai) };
@@ -2065,12 +2076,12 @@ async function renderProfile() {
   };
   render(shell({
     title: "Profiel", active: "profile",
-    body: `<div class="card" style="display:flex;align-items:center;gap:14px">${avatar(me.id, "lg")}<div><h2>${esc(me.name)}</h2><div class="muted small">Ingelogd op dit apparaat</div></div></div>
+    body: `<div class="card" style="display:flex;align-items:center;gap:14px">${avatar(me.id, "lg")}<div><h2>${esc(me.name)}</h2><div class="muted small">${DEMO ? "Bezoeker van de demo, alleen kijken" : "Ingelogd op dit apparaat"}</div></div></div>
     ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. ${pinUser ? "Inloggen met een pincode kan niet meer; vraag de beheerder om een overstaplink." : "Zonder je 2FA-code komt niemand binnen, maar was jij dat niet? Kies dan voor de zekerheid hieronder een nieuw wachtwoord."}</div>` : ""}
     ${state.user.invites?.length ? `<a class="notice" style="display:block;margin-top:12px;text-decoration:none;color:inherit" href="#/groepen">📩 Je hebt ${state.user.invites.length === 1 ? "een uitnodiging" : `${state.user.invites.length} uitnodigingen`} voor een groep. Bekijken →</a>` : ""}
     <div class="stack" style="margin-top:12px">
       <a class="btn block" href="#/groepen">👥 Groepen${mySpaceList().filter((s2) => s2.kind === "group").length ? ` (${mySpaceList().filter((s2) => s2.kind === "group").length})` : ""}</a>
-      ${state.user.role === "admin" ? '<a class="btn block" href="#/beheer">🛡️ Beheer: gebruikers goedkeuren</a>' : ""}
+      ${state.user.role === "admin" ? '<a class="btn block" href="#/beheer">🛡️ Beheer: gebruikers en demo</a>' : ""}
     </div>
     ${usage ? `<div class="section-title">Gebruik</div><div class="card small">Proefnotities vandaag: ${usedOf(usage.today, usage.day_limit)} · afgelopen 7 dagen: ${usedOf(usage.week, usage.week_limit)}<br>Etiketherkenning met AI: maximaal ${state.user.ai_daily_limit} per dag</div>` : ""}
     <div class="section-title">Statistieken</div>
@@ -2097,7 +2108,7 @@ async function renderProfile() {
     <div class="section-title">Gegevens</div>
     <div class="stack">
       <button class="btn block" id="csv">Exporteer alles naar CSV (Excel)</button>
-      <button class="btn danger block" id="logout">Uitloggen</button>
+      <button class="btn danger block" id="logout">${DEMO ? "Demo verlaten" : "Uitloggen"}</button>
       <button class="btn danger block" id="logoutall">Uitloggen op alle apparaten</button>
       <p class="small muted" style="margin:0">Gebruik dit als je een telefoon kwijt bent: alle apparaten waarop je bent ingelogd, ook dit apparaat, worden uitgelogd.</p>
       <a class="btn block" href="#/privacy">Privacy: wat we met je gegevens doen</a>
@@ -2173,7 +2184,7 @@ async function renderProfile() {
   });
   drawCellarProfile();
   $("#csv").addEventListener("click", csvExport);
-  $("#logout").addEventListener("click", () => { if (confirm("Uitloggen op dit apparaat?")) logout(); });
+  $("#logout").addEventListener("click", () => { if (DEMO || confirm("Uitloggen op dit apparaat?")) logout(); });
   $("#logoutall").addEventListener("click", async () => {
     if (!confirm("Op alle apparaten uitloggen, ook op dit apparaat?")) return;
     try {
@@ -2745,8 +2756,10 @@ async function renderAdmin() {
   render(shell({
     title: "Beheer", back: "#/profiel", active: "profile",
     body: (cellar.error ? `<div class="notice small">Wijnkelder: ${esc(cellar.error)}</div>` : "")
-      + sections.map(([t, list]) => `<div class="section-title">${t} (${list.length})</div>${list.length ? `<div class="stack">${list.map(card).join("")}</div>` : '<p class="muted small">Geen.</p>'}`).join(""),
+      + sections.map(([t, list]) => `<div class="section-title">${t} (${list.length})</div>${list.length ? `<div class="stack">${list.map(card).join("")}</div>` : '<p class="muted small">Geen.</p>'}`).join("")
+      + '<div class="section-title">Demo</div><div class="card stack" id="demoadmin"><div class="loading"><div class="spinner dark"></div></div></div>',
   }));
+  drawDemoAdmin();
   const confirmText = {
     approve: (n, cellar) => `${n} goedkeuren? ${n} krijgt dan een eigen privé-omgeving en een mail.${cellar ? ` ${n} mag dit account daarna koppelen met de eigen wijnkelder van ${cellar}.` : ""}`,
     reject: (n) => `De aanmelding van ${n} verwijderen?`,
@@ -2829,6 +2842,113 @@ async function renderAdmin() {
       if (err.code === "reauth_required" && current()) renderAdminReauth(err.message); else toast(err.message);
     }
   }));
+}
+
+// ---------- demo ----------
+/** Naar een scherm met een volledig verse app, zodat gegevens van de demo en een eigen account nooit door elkaar lopen. */
+function restart(hash) {
+  history.replaceState(null, "", hash);
+  location.reload();
+}
+function leaveDemo(hash) {
+  let own = null;
+  try {
+    for (const k of Object.keys(sessionStorage)) if (k.startsWith("wijn_")) sessionStorage.removeItem(k);
+    own = localStorage.getItem("wijn_token");
+  } catch { /* privé-modus */ }
+  restart(hash || (own ? "#/" : "#/demo"));
+}
+document.addEventListener("click", (e) => { if (e.target.closest?.("[data-demo-leave]")) leaveDemo(); });
+
+/** Openbaar: rondkijken met de pincode die je van de beheerder kreeg (ook als je op dit apparaat al een eigen login hebt). */
+async function renderDemoLogin() {
+  const current = routeGuard();
+  const closed = (msg) => render(authShell(`<h2>Demo</h2><p role="alert">${esc(msg)}</p><a class="btn block" href="#/">Naar inloggen</a>`));
+  render(authShell('<div class="loading"><div class="spinner dark"></div></div>'));
+  let open;
+  try { ({ open } = await api("/api/demo/status")); } catch (e) { if (current()) closed(e.message); return; }
+  if (!current()) return;
+  if (!open) return closed("De demo is op dit moment gesloten. Vraag degene van wie je de link kreeg om hem open te zetten.");
+  render(authShell(`
+    <h2>Demo</h2>
+    <p style="margin-top:0">Kijk rond in verzonnen proefnotities. Vul de pincode in die je hebt gekregen.</p>
+    <form id="demoform" class="stack">
+      ${field("Pincode", '<input type="text" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required class="pininput">')}
+      ${authError()}
+      <button class="btn primary block" type="submit">Demo bekijken</button>
+    </form>`));
+  const form = $("#demoform");
+  form.pin.focus();
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector("button[type=submit]");
+    showAuthError("");
+    busyButton(btn, true);
+    try {
+      const { token } = await api("/api/demo/login", { method: "POST", body: { pin: form.pin.value } });
+      sessionStorage.setItem("wijn_token", token);
+      sessionStorage.setItem("wijn_demo", "1");
+      restart("#/");
+    } catch (err) {
+      if (!current()) return;
+      if (err.code === "demo_closed") return closed(err.message);
+      showAuthError(err.message);
+      busyButton(btn, false);
+      form.pin.value = "";
+      form.pin.focus();
+    }
+  });
+}
+
+const DEMO_STATE_NL = { never: "Nog niet geopend", open: "Open", closed: "Gesloten", expired: "Verlopen", blocked: "Geblokkeerd" };
+const fmtDateTime = (ts) => new Date(ts).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" });
+
+/** Beheer: de demo openzetten voor een aantal dagen met een pincode, de link delen en sluiten. */
+async function drawDemoAdmin(demo) {
+  const box = $("#demoadmin");
+  if (!box) return;
+  if (!demo) {
+    try { demo = await api("/api/admin/demo"); } catch (e) { box.innerHTML = `<p class="small muted">${esc(e.message)}</p>`; return; }
+  }
+  const run = async (btn, opts, done) => {
+    btn.disabled = true;
+    try {
+      const fresh = await api("/api/admin/demo", opts);
+      toast(done);
+      drawDemoAdmin(fresh);
+    } catch (err) {
+      btn.disabled = false;
+      if (err.code === "reauth_required" && box.isConnected) renderAdminReauth(err.message); else toast(err.message);
+    }
+  };
+  const isOpen = demo.state === "open";
+  const when = isOpen ? ` tot ${fmtDateTime(demo.expires_at)}` : demo.state === "expired" ? ` op ${fmtDateTime(demo.expires_at)}` : "";
+  box.innerHTML = `
+    <p class="small muted" style="margin:0">Laat anderen de app zien met verzonnen wijnen en notities. Bezoekers kunnen alles bekijken en niets wijzigen. Jullie eigen gegevens zijn er niet te zien en de demo gebruikt geen AI-tegoed.</p>
+    <p style="margin-bottom:0"><b>${DEMO_STATE_NL[demo.state]}</b>${esc(when)}</p>
+    ${demo.state === "blocked" ? `<div class="notice warn">Er is ${demo.max_attempts} keer achter elkaar een verkeerde pincode ingevoerd. Open de demo opnieuw met een nieuwe pincode.</div>` : ""}
+    ${isOpen ? `
+      <p class="small muted" style="margin-bottom:0">${demo.logins} keer ingelogd${demo.last_login_at ? `, laatst ${esc(fmtDateTime(demo.last_login_at))}` : ""} · ${demo.failed} van ${demo.max_attempts} foute pogingen</p>
+      ${field("Link", `<input type="text" readonly value="${esc(demo.url)}">`)}
+      <div class="btn-row"><button class="btn primary" type="button" data-copy>Kopiëren</button>${navigator.share ? '<button class="btn" type="button" data-share>Delen</button>' : ""}<button class="btn danger" type="button" data-close>Demo sluiten</button></div>` : `
+      <form class="stack">
+        <div class="limits-row">
+          ${field("Aantal dagen open", `<input type="number" name="days" min="1" max="${demo.max_days}" inputmode="numeric" value="${demo.days || 7}" required>`, `1 tot en met ${demo.max_days}`)}
+          ${field("Pincode", '<input type="text" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="4 cijfers" required>', demo.state === "never" ? "4 cijfers" : "Anders dan de vorige")}
+        </div>
+        <p class="small muted" style="margin:0">Onthoud de pincode: hij is later niet meer op te vragen.</p>
+        <button class="btn primary block" type="submit">${demo.state === "never" ? "Demo openen" : "Demo opnieuw openen"}</button>
+      </form>`}`;
+  $("form", box)?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    run(e.target.querySelector("button"), { method: "POST", body: { days: Number(d.days), pin: d.pin } }, "De demo staat open");
+  });
+  $("[data-copy]", box)?.addEventListener("click", async () => toast((await copyText(demo.url)) ? "Link gekopieerd" : "Kopiëren lukte niet; selecteer de link en kopieer hem zelf."));
+  $("[data-share]", box)?.addEventListener("click", () => navigator.share({ title: "Demo Wijnproefnotities", text: "Bekijk de demo van Wijnproefnotities. De pincode krijg je van mij.", url: demo.url }).catch(() => {}));
+  $("[data-close]", box)?.addEventListener("click", (e) => {
+    if (confirm("Demo sluiten? Iedereen die nu in de demo kijkt, wordt er direct uitgezet.")) run(e.currentTarget, { method: "DELETE" }, "Demo gesloten");
+  });
 }
 
 // ---------- privacyverklaring (ook zonder in te loggen) ----------

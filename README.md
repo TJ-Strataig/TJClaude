@@ -39,6 +39,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
   - **WhatsApp** opent WhatsApp met tekst en een link naar een openbare alleen-lezen pagina van die ene wijn. WhatsApp toont daarbij de foto als preview.
   - Een openbare deellink staat alleen aan voor flessen waarvoor je dat bewust aanzet (**Deellink aanzetten** in de wijn); dat kan alleen wie de fles heeft toegevoegd. Bestaande flessen van Angela, Dorien en Tije en nieuwe flessen in hun groep staan standaard aan, zoals voorheen.
   - Het totaaloverzicht blijft achter de login.
+- **Demo:** de beheerder kan een openbare demo met verzonnen wijnen openzetten, voor een aantal dagen en met een pincode (zie *Demo*).
 - **Overig:** exporteren naar CSV (Excel), wachtwoord wijzigen, account verwijderen, een privacyverklaring (`#/privacy`), donkere modus, en op het beginscherm te zetten als app.
 - **Wijnkelder (Angela en Tije, en wie van de beheerder een eigen wijnkelder kreeg):** zie *Koppeling met de wijnkelder* hieronder. Proef een fles uit jullie wijnkelder, met de gegevens en etiketfoto uit de kelder, en verplaats daarna de gedronken fles(sen) naar de historie van de wijnkelder. Je proefnotitie komt vanzelf ook in de wijnkelder (historie en smaakprofiel).
 
@@ -93,6 +94,17 @@ Onder **Profiel → Beheer**: aanmeldingen goedkeuren of afwijzen, accounts blok
 - **2FA uitzetten:** die persoon stelt 2FA opnieuw in bij de volgende keer inloggen, en heeft daarvoor alleen het wachtwoord nodig. Doe dit dus alleen als je (bijvoorbeeld telefonisch) zeker weet dat het verzoek van die persoon zelf komt. De gebruiker krijgt er een mail over.
 - **Beheer kan tot 24 uur na het inloggen.** Daarna vraagt de app je opnieuw in te loggen met wachtwoord en 2FA-code. Zo kan iemand die je telefoon in handen krijgt terwijl je ingelogd bent, niet aan het beheer komen.
 - **Naam of e-mailadres van iemand wijzigen** kan (nog) niet in de app, wel in het Cloudflare-dashboard (D1 → `wijnapp` → Console), bijv. `UPDATE users SET email = 'nieuw@voorbeeld.nl' WHERE id = 'u_…';`.
+
+### Demo
+
+Onder **Profiel → Beheer → Demo** zet Tije een openbare demo open op `#/demo`, voor 1 tot en met 90 dagen en met een pincode van 4 cijfers. De demo werkt hetzelfde als die van de wijnkelder.
+
+- Bezoekers kijken mee als de verzonnen gebruiker Sophie, met eigen flessen, twee groepen, een uitnodiging en een gekoppelde wijnkelder. Alles is te bekijken en formulieren zijn in te vullen, maar de server weigert elke wijziging.
+- **Na drie foute pincodes op rij**, over alle bezoekers samen, gaat de demo dicht, ook voor wie al binnen is. Er gaat dan een mail naar `ALERT_EMAIL`. Opnieuw openen kan alleen met een andere pincode dan de vorige. Een juiste pincode zet de teller terug op nul.
+- **Los van echte gegevens:** de wijnen, notities en etiketten staan in de code (`worker/src/demoData.ts`, `demoLabel.ts`). Een bezoeker komt nooit bij de gewone routes, de foto-opslag, de AI of de wijnkelder. In de database staat alleen de stand (tabel `demo_access`, migratie `0015`), met de pincode als HMAC. De pincode geeft geen toegang tot een account.
+- AI-herkenning geeft een vast voorbeeld. Foto's en wachtwoorden die een bezoeker invult, blijven op het apparaat.
+- Een demobezoek geldt alleen in dat tabblad; een eigen login op hetzelfde apparaat blijft staan.
+- Nieuwe API-routes zijn in de demo vanzelf dicht. Hoort een nieuw scherm ook in de demo te werken, voeg de leesroute dan toe in `handleDemo` (`worker/src/demo.ts`).
 
 ### Account verwijderen
 
@@ -269,7 +281,7 @@ Inloggen met een pincode van 4 cijfers kan niet meer: met 5 pogingen per dag is 
 - **Bescherming tegen raden:**
   - Elke poging wordt vóór de controle in één databasestap geteld; een geslaagde poging telt achteraf niet mee. Ook veel pogingen tegelijk komen zo niet langs de blokkade.
   - De blokkade voor foute wachtwoorden geldt **per account en per netwerk** (IP-adres, IPv6 per /64): wie vanaf één netwerk je wachtwoord probeert te raden, blokkeert alleen dat netwerk, niet jou. Pas na 50 foute pogingen op één dag (vanaf minstens 5 netwerken) gaat het hele account dicht. Een dag is een UTC-dag (tot 01:00 of 02:00 Nederlandse tijd).
-  - Inloggen met een pincode kan niet meer (zie *Overstaplink*).
+  - Inloggen op een account met een pincode kan niet meer (zie *Overstaplink*). Alleen de demo heeft een pincode, en daar staan geen echte gegevens in (zie *Demo*).
   - Wie al ingelogd is, merkt niets van een blokkade.
   - Vrijgeven kan in het Cloudflare-dashboard (D1 → `wijnapp` → Console); de query staat in de e-mail bij een blokkade.
   - Onder **Profiel** zie je hoeveel mislukte inlogpogingen er vandaag op jouw account zijn gedaan.
