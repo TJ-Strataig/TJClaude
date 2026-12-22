@@ -4,6 +4,7 @@
  *
  * Nieuwe gebruiker: registreren → e-mail bevestigen → inloggen → 2FA kiezen en instellen → wachten op
  * goedkeuring door de beheerder (Tije) → actief, met een eigen privé-omgeving.
+ * Kwam de aanmelding uit een eigen wijnkelder, dan mag het account na goedkeuring met precies die wijnkelder koppelen.
  * Angela, Dorien, Tije: inloggen met pincode → overstappen (e-mail + wachtwoord, e-mail bevestigen, 2FA) → de pincode
  * werkt daarna niet meer. De beheerder krijgt een mail als iemand de overstap afrondt.
  *
@@ -13,6 +14,7 @@
  * kan buitensluiten); foutmeldingen verraden niet of een e-mailadres bestaat; e-maillinks zijn eenmalig en verlopen;
  * bij een gewijzigd wachtwoord of gewijzigde 2FA krijg je een mail.
  */
+import { claimCellarRequest, decideCellarRequest, getCellarRequest } from "./cellar";
 import { cleanupOld, createToken, signPayload, takeDailySlot, releaseDailySlot, verifyPayload, OnBlocked, unblockTime } from "./auth";
 import { decryptText, encryptText, hashPassword, randomToken, sha1Hex, timingSafeEqual, tokenHash, verifyPassword } from "./crypto";
 import { appLink, mailReady, notifyAdmin, sendMail } from "./mail";
@@ -171,6 +173,9 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
   const password = await checkPassword(body.password, { email, name, lastName });
   const generic = { ok: true, message: "Gelukt. Als dit e-mailadres nog niet bij ons bekend was, ontvang je een mail met een bevestigingslink." };
 
+  // Vóór de controle op een bestaand adres: anders verraadt de stand in de wijnkelder of het adres al bekend was.
+  const request = body.cellar_code ? await claimCellarRequest(env, body.cellar_code) : null;
+
   const existing = await loadByEmail(env, email);
   if (existing) {
     // Niet verraden dat het adres al bestaat. Wel een nieuwe bevestigingslink als het account daar nog op wacht.
@@ -178,12 +183,20 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
     return generic;
   }
   const id = `u_${randomId(9).toLowerCase().replace(/[^a-z0-9]/g, "")}`;
-  await env.DB.prepare(
+  const insert = env.DB.prepare(
     `INSERT INTO users (id, name, last_name, email, email_verified, password_hash, status, role, legacy, created_at, session_version)
      VALUES (?, ?, ?, ?, 0, ?, 'pending_email', 'user', 0, ?, 1)`,
   )
-    .bind(id, name, lastName, email, await hashPassword(env, password), Date.now())
-    .run();
+    .bind(id, name, lastName, email, await hashPassword(env, password), Date.now());
+  await env.DB.batch(request
+    ? [
+      insert,
+      // Een nieuwe aanvraag vanuit dezelfde wijnkelder (bv. na een typfout in het e-mailadres) vervangt de vorige.
+      env.DB.prepare("DELETE FROM cellar_requests WHERE cellar_user_id = ?").bind(request.cellar_user_id),
+      env.DB.prepare("INSERT INTO cellar_requests (user_id, cellar_user_id, cellar_user_name, created_at) VALUES (?, ?, ?, ?)")
+        .bind(id, request.cellar_user_id, request.cellar_user_name, Date.now()),
+    ]
+    : [insert]);
   await sendVerifyMail(env, { id, name, email });
   return generic;
 }
@@ -400,8 +413,10 @@ async function finishMfaSetup(env: Env, u: AccountRow) {
   await env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(u.id).run();
   if (becomesPending) {
     const fullName = [u.name, u.last_name].filter(Boolean).join(" ");
+    const request = await getCellarRequest(env, u.id);
     await notifyAdmin(env, `Wijnproefnotities: nieuwe aanmelding van ${fullName}`, [
       `${fullName} (${u.email}) heeft zich aangemeld, het e-mailadres bevestigd en 2FA ingesteld.`,
+      ...(request ? [`Aangevraagd vanuit de eigen wijnkelder van ${request.cellar_user_name}. Bij goedkeuring mag dit account met die wijnkelder koppelen.`] : []),
       "",
       `Keur de aanmelding goed of af in de app: ${appLink(env, "beheer")}`,
     ].join("\n"));
@@ -680,6 +695,7 @@ export async function deleteOwnAccount(env: Env, userId: string, body: Record<st
 export async function adminListUsers(env: Env) {
   const rows = await env.DB.prepare(
     `SELECT id, name, last_name, email, email_verified, mfa_method, status, role, legacy, created_at, approved_at, entry_day_limit, entry_week_limit,
+       (SELECT r.cellar_user_name FROM cellar_requests r WHERE r.user_id = users.id) AS cellar_request,
        (legacy = 1 AND NOT (password_hash IS NOT NULL AND mfa_method IS NOT NULL)) AS needs_upgrade
      FROM users ORDER BY created_at DESC`,
   ).all<Record<string, unknown> & { id: string }>();
@@ -706,7 +722,22 @@ export async function adminAction(env: Env, admin: { id: string }, targetId: str
   switch (action) {
     case "approve": {
       if (u.status !== "pending_approval") throw new HttpError(409, "Deze gebruiker wacht niet op goedkeuring.");
-      await env.DB.prepare("UPDATE users SET status = 'active', approved_at = ? WHERE id = ?").bind(Date.now(), u.id).run();
+      const now = Date.now();
+      const activate = env.DB.prepare("UPDATE users SET status = 'active', approved_at = ? WHERE id = ?").bind(now, u.id);
+      const request = await getCellarRequest(env, u.id);
+      if (request) {
+        // Eerst de wijnkelder: lukt dat niet, dan blijft de aanmelding wachten en kan de beheerder het opnieuw proberen.
+        await decideCellarRequest(env, admin.id, request, u.id, true);
+        await env.DB.batch([
+          activate,
+          env.DB.prepare("INSERT INTO cellar_grants (user_id, granted_by, created_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO NOTHING").bind(u.id, admin.id, now),
+          // Restant van een ouder account; de wijnkelder heeft net bevestigd dat er geen actieve koppeling meer is.
+          env.DB.prepare("DELETE FROM cellar_links WHERE cellar_user_id = ? AND user_id <> ?").bind(request.cellar_user_id, u.id),
+          env.DB.prepare("DELETE FROM cellar_requests WHERE user_id = ?").bind(u.id),
+        ]);
+      } else {
+        await activate.run();
+      }
       await ensurePersonalSpace(env, u.id);
       if (u.email) {
         await sendMail(env, u.email, "Je Wijnproefnotities-account is goedgekeurd", [
@@ -714,13 +745,20 @@ export async function adminAction(env: Env, admin: { id: string }, targetId: str
           "",
           "Je account is goedgekeurd. Je kunt nu inloggen met je e-mailadres, wachtwoord en 2FA-code:",
           appLink(env, ""),
+          ...(request ? ["", "Koppel daarna je wijnkelder: kies Profiel → Koppel met wijnkelder en bevestig met je eigen passkey."] : []),
         ].join("\n")).catch((e) => console.error("Goedkeuringsmail mislukt", e));
       }
       break;
     }
     case "reject": {
       if (!u.status.startsWith("pending")) throw new HttpError(409, "Alleen een aanmelding die nog niet actief is kan worden afgewezen.");
-      await env.DB.prepare("DELETE FROM users WHERE id = ? AND legacy = 0").bind(u.id).run();
+      const request = await getCellarRequest(env, u.id);
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM cellar_requests WHERE user_id = ?").bind(u.id),
+        env.DB.prepare("DELETE FROM users WHERE id = ? AND legacy = 0").bind(u.id),
+      ]);
+      // De wijnkelder toont dan niet langer 'aangevraagd'. Lukt dat niet, dan kan de gebruiker daar toch opnieuw aanvragen.
+      if (request) await decideCellarRequest(env, admin.id, request, u.id, false).catch((e) => console.error("Afwijzing doorgeven aan de wijnkelder mislukt", e));
       break;
     }
     case "disable": {
