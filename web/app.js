@@ -427,9 +427,8 @@ function applyFilters(wines, f) {
   });
   const nullsLast = (a, b, dir) => (a == null && b == null ? 0 : a == null ? 1 : b == null ? -1 : dir * (a - b));
   const sorters = {
-    // Nog niet geproefde kelderwijnen achteraan, zodat een synchronisatie de geproefde wijnen niet wegdrukt.
-    new: (a, b) => isUntastedCellar(a) - isUntastedCellar(b) || addedAt(b) - addedAt(a),
-    old: (a, b) => isUntastedCellar(a) - isUntastedCellar(b) || addedAt(a) - addedAt(b),
+    new: (a, b) => b.created_at - a.created_at,
+    old: (a, b) => a.created_at - b.created_at,
     rating: (a, b) => nullsLast(avgRating(a), avgRating(b), -1) || b.created_at - a.created_at,
     vintage_desc: (a, b) => nullsLast(a.vintage, b.vintage, -1),
     vintage_asc: (a, b) => nullsLast(a.vintage, b.vintage, 1),
@@ -439,11 +438,6 @@ function applyFilters(wines, f) {
   };
   return list.sort(sorters[f.sort] || sorters.new);
 }
-/** Uit de wijnkelder gesynchroniseerd, maar nog door niemand geproefd. */
-const isUntastedCellar = (w) => !!w.cellar_wine_id && !w.notes.length;
-/** Moment voor "nieuwst toegevoegd": een kelderwijn telt vanaf de eerste proefnotitie, niet vanaf de synchronisatie. */
-const addedAt = (w) => (w.cellar_wine_id && w.notes.length ? Math.max(w.created_at, Math.min(...w.notes.map((n) => n.created_at))) : w.created_at);
-
 /** Unieke waarden (hoofdletterongevoelig), met de meest gebruikte schrijfwijze. */
 function distinct(values) {
   const map = new Map();
@@ -475,7 +469,7 @@ function wineCard(w) {
       ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
       ${w.grapes?.length ? `<div class="sub">${esc(w.grapes.join(", "))}</div>` : ""}
       <div class="bottom">
-        ${avg != null ? starsHtml(avg) : `<span class="muted small">${isUntastedCellar(w) && w.stock > 0 ? `${w.stock} in de kelder` : "Nog geen score"}</span>`}
+        ${avg != null ? starsHtml(avg) : '<span class="muted small">Nog geen score</span>'}
         <span class="people">${w.price != null ? `<span class="small muted">${fmtPrice(w.price)}</span>` : ""}<span class="avatars">${people.slice(0, 5).join("")}${people.length > 5 ? `<span class="avatar more" title="${people.length - 5} meer">+${people.length - 5}</span>` : ""}</span></span>
       </div>
     </div>
@@ -1870,20 +1864,17 @@ async function drawSyncButton() {
   $("#csync").addEventListener("click", openSyncSheet);
 }
 
-/** Wijnen uit de wijnkelder hierheen halen: omgeving kiezen, voortgang en resultaat. */
+/** Kelderwijnen in de lijst bijwerken vanuit de wijnkelder: uitleg, voortgang en resultaat. */
 function openSyncSheet() {
   if (state.cellarSyncing) return toast("De synchronisatie loopt nog");
-  const spaces = mySpaceList();
-  const saved = store.get("wijn_kelder_omgeving");
-  const current = [saved, state.cellar?.default_space].find((id) => id && spaceById(id)) || personalSpaceId();
   closeSheet();
   sheetEl = document.createElement("div");
   sheetEl.innerHTML = `<div class="sheet-backdrop"></div>
   <div class="sheet" role="dialog" aria-modal="true" aria-label="Synchroniseren met de wijnkelder"><div class="sheet-inner">
     <div class="sheet-handle"></div>
     <div class="sheet-head"><h2>Synchroniseren</h2></div>
-    <p class="small" style="margin-top:0">Haalt alle wijnen op die nu in de wijnkelder liggen, met gegevens, etiketfoto en voorraad. Je proefnotities blijven zoals ze zijn en er wordt niets verwijderd.</p>
-    ${spaces.length > 1 ? `${spacePicker(current)}<p class="small muted" style="margin-top:-6px">Geldt voor wijnen die nieuw zijn. In een groep zien alle leden ze, ook leden zonder wijnkelder.</p>` : ""}
+    <p class="small" style="margin-top:0">Werkt de wijnen uit de wijnkelder bij die al in deze lijst staan: voorraad, ontbrekende gegevens en etiketfoto's. Je proefnotities blijven zoals ze zijn.</p>
+    <p class="small muted">Er komen geen wijnen bij. Een nog niet geproefde wijn kies je via <a href="#/wijnkelder">Fles uit de wijnkelder</a>.</p>
     <p class="small" id="csyncinfo" role="status" style="margin:0 0 12px"></p>
     <div class="stack"><button class="btn primary block" type="button" id="csyncgo">Synchroniseer</button>
       <button class="btn block" type="button" id="csyncclose">Sluiten</button></div>
@@ -1896,20 +1887,16 @@ function openSyncSheet() {
   $("#csyncgo", el).addEventListener("click", async () => {
     const go = $("#csyncgo", el);
     const info = $("#csyncinfo", el);
-    const pick = $("#spacepick", el);
-    const spaceId = pick?.value || current;
     const user = state.user?.id;
-    if (pick) { store.set("wijn_kelder_omgeving", spaceId); pick.disabled = true; }
     go.disabled = true;
     state.cellarSyncing = true;
-    info.textContent = "Wijnen ophalen uit de wijnkelder…";
-    const sum = { added: 0, updated: 0, gone: 0, photos: 0 };
+    info.textContent = "Gegevens ophalen uit de wijnkelder…";
+    const sum = { updated: 0, gone: 0, photos: 0 };
     let after = "";
     let failed = null;
     try {
       for (;;) {
-        const r = await api("/api/cellar/sync", { method: "POST", body: { space_id: spaceId, after } });
-        sum.added += r.added;
+        const r = await api("/api/cellar/sync", { method: "POST", body: { after } });
         sum.updated += r.updated;
         sum.gone += r.gone;
         sum.photos += r.photos_skipped;
@@ -1923,7 +1910,6 @@ function openSyncSheet() {
     if (!state.token || state.user?.id !== user) return; // intussen uitgelogd
     const n = (x, one, many) => `${x} ${x === 1 ? one : many}`;
     const changes = [
-      sum.added ? `${n(sum.added, "wijn", "wijnen")} toegevoegd` : "",
       sum.updated ? `${n(sum.updated, "wijn", "wijnen")} bijgewerkt` : "",
       sum.gone ? `${n(sum.gone, "wijn", "wijnen")} niet meer in de kelder (voorraad 0)` : "",
     ].filter(Boolean).join(", ");
@@ -1931,7 +1917,7 @@ function openSyncSheet() {
     info.textContent = failed
       ? `${changes ? `${changes}. Daarna ging` : "Er ging"} iets mis: ${failed.message}. Probeer het opnieuw; wat al klaar is, blijft staan.`
       : `${changes ? `Klaar: ${changes}.` : "Alles was al bijgewerkt."}${photoText}`;
-    if (failed) { go.disabled = false; if (pick) pick.disabled = false; } else go.remove();
+    if (failed) go.disabled = false; else go.remove();
     if (!el.isConnected) toast(failed ? `Synchroniseren mislukt: ${failed.message}` : "Synchronisatie klaar");
     try {
       state.wines = await api("/api/wines");
@@ -2059,7 +2045,7 @@ async function renderProfile() {
     const notes = wines.flatMap((w) => w.notes.filter((n) => isMember(n, id)));
     const rated = notes.filter((n) => n.rating != null);
     return {
-      added: wines.filter((w) => w.created_by === id && !isUntastedCellar(w)).length,
+      added: wines.filter((w) => w.created_by === id).length,
       notes: notes.length,
       avg: rated.length ? Math.round((rated.reduce((s, n) => s + n.rating, 0) / rated.length) * 10) / 10 : null,
     };

@@ -22,7 +22,7 @@ const CLIENT = "wijnnotities";
 const REQUEST_TTL_MS = 10 * 60 * 1000;
 const PHOTO_BUDGET = 20; // foto's per importverzoek (subrequest-limiet van Workers)
 const NOTE_BUDGET = 60; // proefnotities per importverzoek
-const SYNC_WRITES = 30; // toegevoegde of bijgewerkte wijnen per synchronisatieverzoek (querylimiet van D1)
+const SYNC_WRITES = 30; // bijgewerkte wijnen per synchronisatieverzoek (querylimiet van D1)
 const PHOTO_PARALLEL = 5; // gelijktijdige foto-ophaalacties (Workers: hooguit 6 open verbindingen)
 const SHARED_SPACE = "adt"; // groep van Angela, Dorien en Tije (migratie 0008)
 const enc = new TextEncoder();
@@ -198,7 +198,7 @@ async function revokeRemote(env: Env, token: string) {
 export async function cellarStatus(env: Env, user: SessionUser) {
   if (!(await cellarAllowed(env, user.id))) return { allowed: false, linked: false };
   const link = await getLink(env, user.id);
-  return { allowed: true, linked: !!link, cellar_user_name: link?.cellar_user_name ?? null, imported_at: link?.imported_at ?? null, default_space: await defaultSpace(env, user.id) };
+  return { allowed: true, linked: !!link, cellar_user_name: link?.cellar_user_name ?? null, imported_at: link?.imported_at ?? null };
 }
 
 export async function startLink(env: Env, user: SessionUser) {
@@ -488,18 +488,16 @@ function cellarOwners(env: Env, userId: string): string[] {
 const isEmpty = (v: unknown) => v === null || v === undefined || v === "" || v === "[]";
 
 /**
- * Alle wijnen die nu in de wijnkelder liggen hierheen halen, in delen: de app roept dit herhaald aan met `after` (de
- * laatst verwerkte kelderwijn) tot `done`.
- * - Nog niet hier: toevoegen aan de gekozen omgeving, met etiketfoto's. Per kelderwijn komt er één wijn bij.
- * - Al hier: voorraad gelijkzetten. Zonder proefnotities neemt hij ook de gewijzigde gegevens van de wijnkelder over;
- *   met proefnotities worden alleen lege velden en ontbrekende foto's aangevuld.
+ * Kelderwijnen die al in Wijnproefnotities staan bijwerken, in delen: de app roept dit herhaald aan met `after` (de
+ * laatst verwerkte kelderwijn) tot `done`. Er komt nooit een wijn bij: een wijn hoort hier pas te staan als je hem
+ * proeft (zie selectCellarWine).
+ * - Voorraad gelijkzetten, lege velden en ontbrekende foto's aanvullen. Zonder proefnotities (gekozen, maar nog niet
+ *   beschreven) neemt hij ook de gewijzigde gegevens van de wijnkelder over.
  * - Niet meer in de kelder: voorraad 0. Er wordt nooit iets verwijderd.
  * Alleen wijnen die de gebruiker mag zien en die uit deze wijnkelder komen (zie cellarOwners) worden aangepast.
  */
 export async function syncCellarWines(env: Env, user: SessionUser, body: Record<string, unknown>) {
   const { wines } = await cellarCall<{ wines: CellarWine[] }>(env, user.id, "/api/link/wines");
-  const space = await activeSpace(env, user.id, typeof body.space_id === "string" && body.space_id ? body.space_id : await defaultSpace(env, user.id));
-  if (!space) throw new HttpError(403, "Je bent geen lid van die omgeving.");
   const link = await getLink(env, user.id);
   if (!link) throw new HttpError(409, "Je bent nog niet gekoppeld met de wijnkelder. Koppel eerst via Profiel.");
   const token = await decryptToken(env, link.token_enc);
@@ -516,9 +514,9 @@ export async function syncCellarWines(env: Env, user: SessionUser, body: Record<
   for (const r of rows) byCellar.set(r.cellar_wine_id, [...(byCellar.get(r.cellar_wine_id) ?? []), r]);
 
   const after = typeof body.after === "string" ? body.after : "";
-  const sorted = [...wines].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const sorted = wines.filter((c) => byCellar.has(c.id)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   type Side = "front" | "back";
-  type Job = { cellar: CellarWine; id: string; isNew: boolean; data: Record<string, unknown>; photos: Side[] };
+  type Job = { cellar: CellarWine; id: string; data: Record<string, unknown>; photos: Side[] };
   const jobs: Job[] = [];
   let photoCount = 0;
   let next = after;
@@ -526,24 +524,18 @@ export async function syncCellarWines(env: Env, user: SessionUser, body: Record<
   for (const c of sorted) {
     if (c.id <= after) continue;
     const facts = wineFromCellar(c);
-    const own = byCellar.get(c.id);
     const todo: Job[] = [];
-    if (!own) {
-      const photos: Side[] = [...(c.photo ? ["front" as const] : []), ...(c.back_photo ? ["back" as const] : [])];
-      todo.push({ cellar: c, id: crypto.randomUUID(), isNew: true, data: { ...facts, stock: c.bottles_in_cellar }, photos });
-    } else {
-      own.forEach((row) => {
-        const data: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(facts)) {
-          if (!isEmpty(v) && v !== row[k] && (!row.noted || isEmpty(row[k]))) data[k] = v;
-        }
-        if (row.stock !== c.bottles_in_cellar) data.stock = c.bottles_in_cellar;
-        const photos: Side[] = [
-          ...(c.photo && !row.photo_key ? ["front" as const] : []),
-          ...(c.back_photo && !row.back_photo_key ? ["back" as const] : []),
-        ];
-        if (Object.keys(data).length || photos.length) todo.push({ cellar: c, id: row.id, isNew: false, data, photos });
-      });
+    for (const row of byCellar.get(c.id) ?? []) {
+      const data: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(facts)) {
+        if (!isEmpty(v) && v !== row[k] && (!row.noted || isEmpty(row[k]))) data[k] = v;
+      }
+      if (row.stock !== c.bottles_in_cellar) data.stock = c.bottles_in_cellar;
+      const photos: Side[] = [
+        ...(c.photo && !row.photo_key ? ["front" as const] : []),
+        ...(c.back_photo && !row.back_photo_key ? ["back" as const] : []),
+      ];
+      if (Object.keys(data).length || photos.length) todo.push({ cellar: c, id: row.id, data, photos });
     }
     const needed = todo.reduce((n, j) => n + j.photos.length, 0);
     // Past deze wijn niet meer in dit verzoek, dan gaat de volgende ronde hier verder (één wijn past altijd).
@@ -553,7 +545,7 @@ export async function syncCellarWines(env: Env, user: SessionUser, body: Record<
     next = c.id;
   }
 
-  // Foto's: mislukt er een, dan komt de wijn zonder foto mee en probeert de volgende synchronisatie het opnieuw.
+  // Foto's: mislukt er een, dan probeert de volgende synchronisatie het opnieuw.
   let photosSkipped = 0;
   const stored = new Map<Job, string[]>();
   const queue = jobs.flatMap((job) => job.photos.map((side) => ({ job, side })));
@@ -568,32 +560,14 @@ export async function syncCellarWines(env: Env, user: SessionUser, body: Record<
   }));
 
   const now = Date.now();
-  const writes = jobs.filter((j) => j.isNew || Object.keys(j.data).length);
-  let added = 0;
-  let updated = 0;
+  const writes = jobs.filter((j) => Object.keys(j.data).length);
   if (writes.length) {
     const results = await env.DB.batch(writes.map((j) => {
-      if (!j.isNew) {
-        const cols = Object.keys(j.data);
-        return env.DB.prepare(`UPDATE wines SET ${cols.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).bind(...Object.values(j.data), now, j.id);
-      }
-      const w: Record<string, unknown> = {
-        ...j.data, id: j.id, created_by: user.id, created_at: now, updated_at: now, is_private: 0, public_share: 0, cellar_wine_id: j.cellar.id, space_id: space.id,
-      };
-      const cols = Object.keys(w);
-      // Drukken twee mensen tegelijk op de knop, dan komt de wijn er toch maar één keer bij.
-      return env.DB.prepare(
-        `INSERT INTO wines (${cols.join(", ")}) SELECT ${cols.map(() => "?").join(", ")} WHERE NOT EXISTS (
-           SELECT 1 FROM wines x WHERE x.cellar_wine_id = ? AND x.space_id = ? AND (x.is_private = 0 OR x.created_by = ?)
-             AND x.created_by IN (SELECT value FROM json_each(?)))`,
-      ).bind(...Object.values(w), j.cellar.id, space.id, user.id, owners);
+      const cols = Object.keys(j.data);
+      return env.DB.prepare(`UPDATE wines SET ${cols.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).bind(...Object.values(j.data), now, j.id);
     }));
-    const orphans: string[] = [];
-    results.forEach((r, i) => {
-      if (!r.meta.changes) orphans.push(...(stored.get(writes[i]) ?? []));
-      else if (writes[i].isNew) added++;
-      else updated++;
-    });
+    // Wijn intussen verwijderd? Dan de zojuist opgeslagen foto's ook weg.
+    const orphans = writes.flatMap((j, i) => (results[i].meta.changes ? [] : stored.get(j) ?? []));
     if (orphans.length) await env.PHOTOS.delete(orphans);
   }
 
@@ -606,7 +580,7 @@ export async function syncCellarWines(env: Env, user: SessionUser, body: Record<
       gone = ids.length;
     }
   }
-  return { added, updated, gone, photos_skipped: photosSkipped, processed: sorted.filter((c) => c.id <= next).length, total: wines.length, next, done };
+  return { updated: writes.length, gone, photos_skipped: photosSkipped, processed: sorted.filter((c) => c.id <= next).length, total: sorted.length, next, done };
 }
 
 // ---------- oude proefnotities overzetten ----------
@@ -768,4 +742,12 @@ export async function syncAllCellarNotes(env: Env) {
 export async function cellarWineOf(env: Env, wineId: string): Promise<string | null> {
   const row = await env.DB.prepare("SELECT cellar_wine_id FROM wines WHERE id = ?").bind(wineId).first<{ cellar_wine_id: string | null }>();
   return row?.cellar_wine_id ?? null;
+}
+
+/** Foto's van wijnen die migratie 0013 heeft opgeruimd uit de opslag halen (een migratie kan niet bij R2). */
+export async function purgeRemovedPhotos(env: Env) {
+  const keys = (await env.DB.prepare("SELECT key FROM removed_photos LIMIT 1000").all<{ key: string }>()).results.map((r) => r.key);
+  if (!keys.length) return;
+  await env.PHOTOS.delete(keys);
+  await env.DB.prepare("DELETE FROM removed_photos WHERE key IN (SELECT value FROM json_each(?))").bind(JSON.stringify(keys)).run();
 }
