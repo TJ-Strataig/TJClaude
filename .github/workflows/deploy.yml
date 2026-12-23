@@ -124,5 +124,11 @@ jobs:
           rm -rf public && cp -r ../web public
           # Zelfde adres voor app en API: geen apart API-adres nodig.
           echo 'window.WIJN_CONFIG = { apiUrl: "" };' > public/config.js
+          # Elke uitrol een eigen adres voor script en stijl. Op het eigen domein laat Cloudflare browsers ze anders 4 uur
+          # bewaren (ondanks no-cache in _headers) en ziet niet iedereen meteen de nieuwe versie.
+          V="${GITHUB_SHA::12}"
+          sed -i -E "s/(href|src)=\"(styles\.css|config\.js|app\.js)\"/\1=\"\2?v=$V\"/" public/index.html
+          sed -i "s#\"\./tasting\.js\"#\"./tasting.js?v=$V\"#" public/app.js
+          [ "$(grep -c "?v=$V" public/index.html)" = 3 ] && grep -q "tasting.js?v=$V" public/app.js
           ../worker/node_modules/.bin/wrangler pages deploy --branch main --commit-dirty=true
           echo "::notice::De app staat op ${{ steps.appurl.outputs.url }}"

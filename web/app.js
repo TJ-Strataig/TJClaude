@@ -2613,18 +2613,19 @@ function applySpaces(res) {
 }
 
 const inviteText = (g) => `Ik nodig je uit voor de groep "${g.name}" in Wijnproefnotities. Open de link om lid te worden:`;
-function groupInvite(g) {
+/** Elk lid deelt de link; intrekken en uitnodigen op e-mailadres kan alleen de maker (owner). */
+function groupInvite(g, owner) {
   const id = esc(g.id);
   const link = g.link ? `
       <p class="small muted" style="margin:4px 0 0">Wie de link opent, kan lid worden. Geldig tot en met ${esc(fmtDate(g.link.expires_at))}.</p>
       <div class="btn-row"><a class="btn whatsapp" href="https://wa.me/?text=${esc(encodeURIComponent(`${inviteText(g)}\n${g.link.url}`))}" target="_blank" rel="noopener">${icons.whatsapp} WhatsApp</a>
         <button type="button" class="btn" data-linkcopy="${id}">Link kopiëren</button></div>
-      <div style="display:flex;gap:16px;flex-wrap:wrap">${navigator.share ? `<button type="button" class="linkbtn small" data-linkshare="${id}">Delen via een andere app</button>` : ""}<button type="button" class="linkbtn small" data-linkrevoke="${id}">Link intrekken</button></div>` : `
+      <div style="display:flex;gap:16px;flex-wrap:wrap">${navigator.share ? `<button type="button" class="linkbtn small" data-linkshare="${id}">Delen via een andere app</button>` : ""}${owner ? `<button type="button" class="linkbtn small" data-linkrevoke="${id}">Link intrekken</button>` : ""}</div>` : `
       <p class="small muted" style="margin:4px 0 0">Stuur een link via WhatsApp of een andere app. Hij is 7 dagen geldig, ook voor mensen die nog geen account hebben.</p>
       <button type="button" class="btn primary" data-linkcreate="${id}">Uitnodigingslink maken</button>`;
-  return `<div class="stack group-invite"><b>Uitnodigen</b>${link}
+  return `<div class="stack group-invite"><b>Uitnodigen</b>${link}${owner ? `
       <form class="invite-form" data-invite="${id}"><input type="email" name="email" placeholder="Of op e-mailadres" aria-label="E-mailadres van een gebruiker" required><button class="btn" type="submit">Uitnodigen</button></form>
-      <p class="small muted" style="margin:6px 0 0">Op e-mailadres kan alleen bij wie al een goedgekeurd account heeft.</p></div>`;
+      <p class="small muted" style="margin:6px 0 0">Op e-mailadres kan alleen bij wie al een goedgekeurd account heeft.</p>` : ""}</div>`;
 }
 
 /** Uitnodigingslink van een groep (#/uitnodiging/<code>): ingelogd lid worden, anders eerst inloggen of een account aanmaken. */
@@ -2640,7 +2641,7 @@ async function renderInviteLink(token) {
   const base = `#/uitnodiging/${esc(token)}`;
   render(authShell(`
     <h2>Uitnodiging voor ${esc(g.name)}</h2>
-    <p>${esc(g.owner_name)} nodigt je uit voor deze groep in Wijnproefnotities. Leden zien elkaars flessen en notities in de groep en kunnen samen proeven. Wat je privé houdt, blijft privé.</p>
+    <p>Je bent uitgenodigd voor deze groep van ${esc(g.owner_name)} in Wijnproefnotities. Leden zien elkaars flessen en notities in de groep en kunnen samen proeven. Wat je privé houdt, blijft privé.</p>
     ${state.token ? `<div class="stack"><p class="small muted" style="margin:0">Je bent ingelogd als ${esc(state.user.name)}.</p>${authError()}
       <button type="button" class="btn primary block" id="joingroup">Lid worden</button><a class="btn block" href="#/">Nu niet</a></div>`
     : `<div class="stack"><a class="btn primary block" href="${base}/inloggen">Ik heb al een account</a><a class="btn block" href="${base}/registreren">Account aanmaken</a>
@@ -2677,8 +2678,8 @@ async function renderGroups() {
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><h3 style="margin:0">${esc(g.name)}</h3>${owner ? '<span class="lock-badge">maker</span>' : ""}</div>
         <ul class="members">${g.members.map((m) => `<li>${avatarNamed(m.id, m.name)} ${esc(m.name)}${m.status === "invited" ? ' <i class="muted small">(uitgenodigd)</i>' : ""}${m.role === "owner" ? ' <i class="muted small">(maker)</i>' : ""}
           ${owner && m.id !== me ? `<button class="linkbtn small" data-remove="${esc(g.id)}|${esc(m.id)}" aria-label="Verwijder ${esc(m.name)}">verwijderen</button>` : ""}</li>`).join("")}</ul>
-        ${owner ? `${groupInvite(g)}
-          <div class="btn-row" style="margin-top:10px"><button class="btn" data-rename="${esc(g.id)}">Naam wijzigen</button>${g.id !== "adt" ? `<button class="btn danger" data-delete="${esc(g.id)}">Groep verwijderen</button>` : ""}</div>`
+        ${groupInvite(g, owner)}
+        ${owner ? `<div class="btn-row" style="margin-top:10px"><button class="btn" data-rename="${esc(g.id)}">Naam wijzigen</button>${g.id !== "adt" ? `<button class="btn danger" data-delete="${esc(g.id)}">Groep verwijderen</button>` : ""}</div>`
           : `<button class="btn danger block" style="margin-top:10px" data-leave="${esc(g.id)}">Groep verlaten</button>`}
       </div>`;
     }).join("")}</div>` : '<p class="muted">Je zit nog niet in een groep.</p>'}
@@ -2788,7 +2789,7 @@ async function renderAdmin() {
         <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA: ${MFA_NL[u.mfa_method] || "uit"}</div>
         <div class="small muted">Aangemeld ${u.created_at ? esc(fmtDate(u.created_at)) : "—"}</div></div></div>
       ${u.cellar_request ? `<div class="notice small" style="margin-top:8px">Aangevraagd vanuit de eigen wijnkelder van <b>${esc(u.cellar_request)}</b></div>` : ""}
-      ${u.group_request ? `<div class="notice small" style="margin-top:8px">Uitgenodigd door <b>${esc(u.group_request_by)}</b> voor de groep <b>${esc(u.group_request)}</b>; wordt na goedkeuring lid</div>` : ""}
+      ${u.group_request ? `<div class="notice small" style="margin-top:8px">Uitgenodigd voor de groep <b>${esc(u.group_request)}</b> van <b>${esc(u.group_request_by)}</b>; wordt na goedkeuring lid</div>` : ""}
       ${limitsBlock(u)}
       ${cellarBlock(u)}
       ${btns.length || upgradeBtn ? `<div class="btn-row" style="margin-top:10px">${upgradeBtn}${btns.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}" data-id="${esc(u.id)}" data-name="${esc(u.name)}" data-cellar="${esc(u.cellar_request || "")}">${l}</button>`).join("")}</div>` : ""}

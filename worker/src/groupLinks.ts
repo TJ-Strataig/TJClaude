@@ -1,8 +1,8 @@
 /**
  * Uitnodigingslink voor een groep, om te delen via bijvoorbeeld WhatsApp.
  *
- * - De maker van de groep maakt de link. Er is er hooguit één per groep; meer mensen kunnen hem gebruiken, tot hij na
- *   LINK_TTL verloopt of de maker hem intrekt. Wordt een lid verwijderd, dan vervalt de link ook (zie removeMember).
+ * - Elk actief lid van de groep kan de link maken en delen. Er is er hooguit één per groep; meer mensen kunnen hem
+ *   gebruiken, tot hij na LINK_TTL verloopt of de maker van de groep hem intrekt. Wordt een lid verwijderd, dan vervalt de link ook (zie removeMember).
  * - Wie een account heeft, wordt na bevestigen meteen lid. Wie nog geen account heeft, meldt zich via de link aan; de
  *   beheerder keurt die aanmelding goed zoals elke andere, en pas dan wordt het account lid (group_link_requests).
  * - De link laat alleen de naam van de groep en de voornaam van de maker zien, geen leden of flessen.
@@ -10,7 +10,7 @@
 import { SessionUser } from "./auth";
 import { decryptText, encryptText, tokenHash } from "./crypto";
 import { appLink } from "./mail";
-import { MAX_MEMBERS, mySpaces, requireOwnedGroup } from "./spaces";
+import { MAX_MEMBERS, activeSpace, mySpaces, requireOwnedGroup } from "./spaces";
 import { Env, HttpError } from "./util";
 
 const LINK_TTL = 7 * 86400_000;
@@ -23,10 +23,13 @@ const hashOf = (env: Env, token: unknown) => tokenHash(env, `${PURPOSE}:${String
 /** Alleen cijfers en a-f: WhatsApp laat een _ of - aan het eind van een link soms weg. */
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-/** De geldige links van de groepen die deze gebruiker heeft gemaakt, per groep. */
-export async function ownGroupLinks(env: Env, userId: string) {
+/** De geldige links van de groepen waar deze gebruiker actief lid van is, per groep. */
+export async function visibleGroupLinks(env: Env, userId: string) {
   const rows = await env.DB.prepare(
-    "SELECT l.space_id, l.token_enc, l.expires_at FROM group_links l JOIN spaces s ON s.id = l.space_id WHERE s.owner_id = ? AND l.expires_at > ?",
+    `SELECT l.space_id, l.token_enc, l.expires_at FROM group_links l
+       JOIN space_members m ON m.space_id = l.space_id AND m.user_id = ? AND m.status = 'active'
+       JOIN users c ON c.id = l.created_by AND c.status = 'active'
+     WHERE l.expires_at > ?`,
   )
     .bind(userId, Date.now())
     .all<{ space_id: string; token_enc: string; expires_at: number }>();
@@ -41,8 +44,9 @@ export async function ownGroupLinks(env: Env, userId: string) {
 
 /** Link maken; is er al een geldige, dan blijft die staan. */
 export async function createGroupLink(env: Env, user: SessionUser, spaceId: string) {
-  await requireOwnedGroup(env, user, spaceId);
-  if (!(await ownGroupLinks(env, user.id)).has(spaceId)) {
+  const space = await activeSpace(env, user.id, spaceId);
+  if (space?.kind !== "group") throw new HttpError(404, "Groep niet gevonden");
+  if (!(await visibleGroupLinks(env, user.id)).has(spaceId)) {
     const token = newToken();
     const now = Date.now();
     await env.DB.prepare(
@@ -54,7 +58,7 @@ export async function createGroupLink(env: Env, user: SessionUser, spaceId: stri
   return mySpaces(env, user.id);
 }
 
-/** Link intrekken. Aanmeldingen via de link die nog op goedkeuring wachten, worden daarna geen lid meer van de groep. */
+/** Link intrekken (alleen de maker van de groep). Aanmeldingen via de link die nog op goedkeuring wachten, worden daarna geen lid meer van de groep. */
 export async function revokeGroupLink(env: Env, user: SessionUser, spaceId: string) {
   await requireOwnedGroup(env, user, spaceId);
   await env.DB.batch([
@@ -64,11 +68,12 @@ export async function revokeGroupLink(env: Env, user: SessionUser, spaceId: stri
   return mySpaces(env, user.id);
 }
 
-/** De groep bij een geldige link; een link van een geblokkeerd account werkt niet. */
+/** De groep bij een geldige link; een link werkt niet als de maker van de groep of van de link is geblokkeerd. */
 export async function findGroupLink(env: Env, token: unknown) {
   const row = await env.DB.prepare(
     `SELECT s.id, s.name, o.name AS owner_name FROM group_links l
        JOIN spaces s ON s.id = l.space_id JOIN users o ON o.id = s.owner_id AND o.status = 'active'
+       JOIN users c ON c.id = l.created_by AND c.status = 'active'
      WHERE l.token_hash = ? AND l.expires_at > ?`,
   )
     .bind(await hashOf(env, token), Date.now())

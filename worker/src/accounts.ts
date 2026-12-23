@@ -423,7 +423,7 @@ async function finishMfaSetup(env: Env, u: AccountRow) {
     await notifyAdmin(env, `Wijnproefnotities: nieuwe aanmelding van ${fullName}`, [
       `${fullName} (${u.email}) heeft zich aangemeld, het e-mailadres bevestigd en 2FA ingesteld.`,
       ...(request ? [`Aangevraagd vanuit de eigen wijnkelder van ${request.cellar_user_name}. Bij goedkeuring mag dit account met die wijnkelder koppelen.`] : []),
-      ...(group ? [`Uitgenodigd door ${group.owner_name} voor de groep "${group.name}". Bij goedkeuring wordt dit account daar lid van.`] : []),
+      ...(group ? [`Uitgenodigd voor de groep "${group.name}" van ${group.owner_name}. Bij goedkeuring wordt dit account daar lid van.`] : []),
       "",
       `Keur de aanmelding goed of af in de app: ${appLink(env, "beheer")}`,
     ].join("\n"));
