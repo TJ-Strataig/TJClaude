@@ -23,7 +23,7 @@ import { NOTE_FIELDS, NOTE_MEMBER, WINE_FIELDS, WINE_VISIBLE, clean, getWine, in
 const CLIENT = "wijnnotities";
 const REQUEST_TTL_MS = 10 * 60 * 1000;
 const PHOTO_BUDGET = 20; // foto's per importverzoek (subrequest-limiet van Workers)
-const NOTE_BUDGET = 60; // proefnotities per importverzoek
+const NOTE_BUDGET = 10; // proefnotities per importverzoek (tot 3 databasevragen per notitie; D1 staat er op het gratis plan 50 per verzoek toe)
 const SYNC_WRITES = 30; // bijgewerkte wijnen per synchronisatieverzoek (querylimiet van D1)
 const PHOTO_PARALLEL = 5; // gelijktijdige foto-ophaalacties (Workers: hooguit 6 open verbindingen)
 const SHARED_SPACE = "adt"; // groep van Angela, Dorien en Tije (migratie 0008)
@@ -427,12 +427,9 @@ export async function getCellarWine(env: Env, user: SessionUser, cellarId: strin
 }
 
 /** Etiketfoto (voor- of achterkant) uit de wijnkelder kopiëren. HEIC en andere formaten slaan we over (de app toont alleen JPEG/PNG/WebP). */
-async function copyPhoto(env: Env, userId: string, cellar: CellarWine, wineId: string, side: "front" | "back" = "front"): Promise<string | null> {
+async function copyPhoto(env: Env, token: string, cellar: CellarWine, wineId: string, side: "front" | "back"): Promise<string | null> {
   if (side === "front" ? !cellar.photo : !cellar.back_photo) return null;
-  await requireAllowed(env, userId);
-  const link = await getLink(env, userId);
-  if (!link) return null;
-  return fetchPhoto(env, await decryptToken(env, link.token_enc), cellar.id, wineId, side);
+  return fetchPhoto(env, token, cellar.id, wineId, side);
 }
 
 async function fetchPhoto(env: Env, token: string, cellarId: string, wineId: string, side: "front" | "back"): Promise<string | null> {
@@ -459,13 +456,20 @@ async function defaultSpace(env: Env, userId: string): Promise<string> {
   return personalSpaceId(userId);
 }
 
-async function createFromCellar(env: Env, user: SessionUser, c: CellarWine, createdAt: number) {
+/** Koppelsleutel en omgeving voor nieuwe flessen: één keer opzoeken, ook als er meer flessen worden overgezet. */
+async function copyTarget(env: Env, userId: string) {
+  const link = await getLink(env, userId);
+  if (!link) throw new HttpError(409, "Je bent nog niet gekoppeld met de wijnkelder. Koppel eerst via Profiel.");
+  return { token: await decryptToken(env, link.token_enc), space: await defaultSpace(env, userId) };
+}
+
+async function createFromCellar(env: Env, user: SessionUser, c: CellarWine, createdAt: number, to: { token: string; space: string }) {
   const id = crypto.randomUUID();
-  const photoKey = await copyPhoto(env, user.id, c, id, "front");
-  const backKey = await copyPhoto(env, user.id, c, id, "back");
+  const photoKey = await copyPhoto(env, to.token, c, id, "front");
+  const backKey = await copyPhoto(env, to.token, c, id, "back");
   const w = insertSql("wines", {
     ...wineFromCellar(c), id, created_by: user.id, created_at: createdAt, updated_at: Date.now(), is_private: 0,
-    photo_key: photoKey, thumb_key: null, back_photo_key: backKey, cellar_wine_id: c.id, space_id: await defaultSpace(env, user.id),
+    photo_key: photoKey, thumb_key: null, back_photo_key: backKey, cellar_wine_id: c.id, space_id: to.space,
   });
   await env.DB.prepare(w.sql).bind(...w.values).run();
   return { id, photo: !!photoKey, photoSkipped: (!!c.photo && !photoKey) || (!!c.back_photo && !backKey) };
@@ -485,7 +489,7 @@ export async function selectCellarWine(env: Env, user: SessionUser, cellarId: st
     .bind(user.id, c.id)
     .first<{ id: string }>();
   if (existing) return { wine: await getWine(env, existing.id, user.id), created: false, bottles_in_cellar: c.bottles_in_cellar };
-  const made = await createFromCellar(env, user, c, Date.now());
+  const made = await createFromCellar(env, user, c, Date.now(), await copyTarget(env, user.id));
   return { wine: await getWine(env, made.id, user.id), created: true, photo_skipped: made.photoSkipped, bottles_in_cellar: c.bottles_in_cellar };
 }
 
@@ -659,12 +663,13 @@ export async function importCellarTastings(env: Env, user: SessionUser) {
   );
   const pending = tastings.filter((t) => !done.has(t.id));
   const wineById = new Map(wines.map((w) => [w.id, w]));
+  const to = pending.length ? await copyTarget(env, user.id) : null;
   let photos = 0;
   let imported = 0;
   let photosSkipped = 0;
   let missingWine = 0;
   for (const t of pending) {
-    if (imported >= NOTE_BUDGET) break;
+    if (!to || imported >= NOTE_BUDGET) break;
     const c = wineById.get(t.wine_id);
     if (!c) { missingWine++; continue; }
     const tastedOn = t.tasted_at && isIsoDate(t.tasted_at.slice(0, 10)) ? t.tasted_at.slice(0, 10) : null;
@@ -681,7 +686,7 @@ export async function importCellarTastings(env: Env, user: SessionUser) {
       const needed = (c.photo ? 1 : 0) + (c.back_photo ? 1 : 0);
       if (needed && photos + needed > PHOTO_BUDGET) break; // volgende ronde verder
       photos += needed;
-      const made = await createFromCellar(env, user, c, parseCellarTime(t.created_at) ?? parseCellarTime(t.tasted_at) ?? Date.now());
+      const made = await createFromCellar(env, user, c, parseCellarTime(t.created_at) ?? parseCellarTime(t.tasted_at) ?? Date.now(), to);
       if (made.photoSkipped) photosSkipped++;
       wineId = made.id;
     }
@@ -757,14 +762,22 @@ export async function syncCellarNotes(env: Env, userId: string) {
   return cellarCall<{ received: number; added: number; updated: number; removed: number }>(env, userId, "/api/link/tastings/sync", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ tastings: rows.map((n) => noteForCellar(n, userId, names)) }),
+    // Bewust leeg (laatste notitie verwijderd of privé gemaakt): zonder confirm_empty weigert de wijnkelder een lege lijst.
+    body: JSON.stringify({ tastings: rows.map((n) => noteForCellar(n, userId, names)), ...(rows.length ? {} : { confirm_empty: true }) }),
   });
 }
 
-/** Voor alle gekoppelde gebruikers (na een wijziging die meerdere proevers kan raken, en elke nacht). */
-export async function syncAllCellarNotes(env: Env) {
+/** Makers en mede-proevers van de notities bij deze fles: hun wijnkelder moet een wijziging krijgen. */
+export async function noteTasters(env: Env, wineId: string): Promise<string[]> {
+  const rows = (await env.DB.prepare("SELECT user_id, co_tasters FROM notes WHERE wine_id = ?").bind(wineId).all<{ user_id: string; co_tasters: string | null }>()).results;
+  return [...new Set(rows.flatMap((n) => [n.user_id, ...jsonList(n.co_tasters)]))];
+}
+
+/** Voor de gekoppelde gebruikers onder `only` (na een wijziging), of voor iedereen die gekoppeld is (elke nacht). */
+export async function syncAllCellarNotes(env: Env, only?: string[]) {
   const users = (await env.DB.prepare("SELECT user_id FROM cellar_links").all<{ user_id: string }>()).results;
   for (const { user_id } of users) {
+    if (only && !only.includes(user_id)) continue;
     try {
       await syncCellarNotes(env, user_id);
     } catch (e) {

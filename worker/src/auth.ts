@@ -71,13 +71,14 @@ export async function failedLoginsToday(env: Env, userId: string): Promise<numbe
   return row?.c ?? 0;
 }
 
-/** Af en toe opruimen: dagtellers en IP-regels (met IP-adressen) ouder dan 30 dagen, verlopen e-maillinks en codes. */
+/** Elke nacht opruimen: dagtellers en IP-regels (met IP-adressen) en nooit bevestigde aanmeldingen ouder dan 30 dagen, verlopen e-maillinks en codes. */
 export async function cleanupOld(env: Env, now = Date.now()): Promise<void> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM login_attempts WHERE updated_at < ? AND locked_until < ?").bind(now - 30 * 86400_000, now),
     env.DB.prepare("DELETE FROM daily_counters WHERE day < ?").bind(utcDay(now - 30 * 86400_000)),
     env.DB.prepare("DELETE FROM auth_tokens WHERE expires_at < ?").bind(now),
     env.DB.prepare("DELETE FROM email_codes WHERE expires_at < ?").bind(now),
+    env.DB.prepare("DELETE FROM users WHERE status = 'pending_email' AND legacy = 0 AND created_at < ?").bind(now - 30 * 86400_000),
   ]);
 }
 

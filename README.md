@@ -22,7 +22,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 - **Samen geproefd:**
   - Bij **👥 Geproefd door** kies je de andere app-gebruikers die mee proefden, plus eventueel namen van mensen zonder account. Dan is het één notitie voor jullie allemaal.
   - De notitie telt voor iedere proever: in de lijst, in het filter "Proever" en in de statistieken.
-  - Mede-proevers kunnen de inhoud mee bewerken of zichzelf uit de notitie halen. Alleen de maker past aan wie er bij horen.
+  - Mede-proevers kunnen de inhoud mee bewerken of zichzelf uit de notitie halen. Alleen de maker past aan wie er bij horen en of de notitie privé is.
   - Wie bij een fles al een eigen notitie heeft, kan daar geen mede-proever worden. Zo telt niemand dubbel.
 - **Omgevingen:** iedereen heeft een eigen **privé-omgeving** die alleen hij of zij ziet, en kan in **groepen** zitten waarin de leden elkaars flessen zien en samen notities maken. Bij het toevoegen kies je waar de fles komt.
 - **Gedeeld of privé binnen een groep:**
@@ -286,7 +286,8 @@ Inloggen met een pincode van 4 cijfers kan niet meer: met 5 pogingen per dag is 
   - Vrijgeven kan in het Cloudflare-dashboard (D1 → `wijnapp` → Console); de query staat in de e-mail bij een blokkade.
   - Onder **Profiel** zie je hoeveel mislukte inlogpogingen er vandaag op jouw account zijn gedaan.
   - **E-mail bij een blokkade:** bij elke blokkade (pincode, een netwerk, het hele account, of 2FA-codes) gaat er één e-mail naar `ALERT_EMAIL`, met het account, het tijdstip, de netwerken met foute pogingen en wat je kunt doen. Zonder `RESEND_API_KEY` of `ALERT_EMAIL` wordt er niets verstuurd; de uitrol waarschuwt dan.
-  - Dagtellers (waar IP-adressen in staan) worden na 30 dagen gewist.
+  - Dagtellers (waar IP-adressen in staan) en aanmeldingen waarvan het e-mailadres nooit is bevestigd, worden na 30 dagen gewist (elke nacht, in de cron).
+  - Cloudflare Pages laat elke eerdere uitrol op een eigen adres staan (`<code>.wijnnotities.pages.dev`). De API weigert verzoeken via die adressen: een oude versie zou de limieten per netwerk kunnen omzeilen.
 - **CSV-export:** tekst die met `=`, `+`, `-` of `@` begint, krijgt een apostrof ervoor. Zo voert Excel (of Numbers, Google Sheets) iets als `=HYPERLINK(...)` uit een notitie nooit als formule uit.
 - **Invoer:** datums (proefdatum, aankoopdatum) worden op de server alleen als echte datum `JJJJ-MM-DD` geaccepteerd, en de app en de deelpagina escapen alle tekst voordat die in de pagina komt.
 - **Security-headers:**
@@ -295,6 +296,8 @@ Inloggen met een pincode van 4 cijfers kan niet meer: met 5 pogingen per dag is 
 - **Foto's:**
   - De server controleert aan de inhoud of een upload echt een JPEG, PNG of WebP is.
   - Foto's staan op willekeurige, niet te raden adressen, zodat WhatsApp ze als preview kan tonen.
+  - Alleen het apparaat van de bezoeker bewaart een foto (`cache-control: private`), niet de cache van Cloudflare. Zo is een verwijderde foto ook echt weg.
+  - Flessen uit de wijnkelder krijgen hun kleine foto voor de lijst van de app van de maker (`POST /api/wines/<id>/thumb`), op de achtergrond na het openen van de lijst.
 - **AI-kosten:**
   - Maximaal 50 AI-herkenningen per dag voor Angela, Dorien en Tije (`AI_DAILY_LIMIT`) en 5 voor nieuwe gebruikers (`NEW_USER_AI_DAILY_LIMIT`), in `worker/wrangler.toml`. Mislukte herkenningen tellen niet mee.
   - Stel daarnaast een maandlimiet in op https://platform.claude.com.

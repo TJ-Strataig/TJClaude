@@ -15,7 +15,7 @@
  * bij een gewijzigd wachtwoord of gewijzigde 2FA krijg je een mail.
  */
 import { claimCellarRequest, decideCellarRequest, getCellarRequest } from "./cellar";
-import { cleanupOld, createToken, signPayload, takeDailySlot, releaseDailySlot, verifyPayload, OnBlocked, unblockTime } from "./auth";
+import { createToken, signPayload, takeDailySlot, releaseDailySlot, verifyPayload, OnBlocked, unblockTime } from "./auth";
 import { decryptText, encryptText, hashPassword, randomToken, sha1Hex, timingSafeEqual, tokenHash, verifyPassword } from "./crypto";
 import { appLink, mailReady, notifyAdmin, sendMail } from "./mail";
 import { ensurePersonalSpace } from "./spaces";
@@ -120,6 +120,16 @@ export async function checkPassword(password: unknown, ctx: { email?: string; na
 
 // ---------- e-maillinks ----------
 
+const INVALID_LINK = "Deze link is ongeldig of verlopen. Vraag een nieuwe aan.";
+
+/**
+ * Werk dat alleen bij een bestaand (of juist nieuw) account gebeurt, op de achtergrond: zo verraadt de responstijd,
+ * of een mislukte mail, niet of een e-mailadres bekend is.
+ */
+export type Background = (work: Promise<unknown>) => void;
+const mailInBackground = (background: Background, work: Promise<unknown>) =>
+  background(work.catch((e) => console.error("Mail op de achtergrond mislukt", e)));
+
 async function issueLink(env: Env, userId: string, kind: "verify_email" | "reset_password" | "upgrade", ttl: number): Promise<string> {
   const token = randomToken();
   const now = Date.now();
@@ -131,12 +141,20 @@ async function issueLink(env: Env, userId: string, kind: "verify_email" | "reset
   return token;
 }
 
+/** Bij wie hoort deze e-maillink? Zonder hem in te wisselen; null als hij ongeldig of verlopen is. */
+async function peekLink(env: Env, token: unknown, kind: string): Promise<string | null> {
+  const row = await env.DB.prepare("SELECT user_id, expires_at FROM auth_tokens WHERE token_hash = ? AND kind = ?")
+    .bind(await tokenHash(env, String(token ?? "")), kind)
+    .first<{ user_id: string; expires_at: number }>();
+  return row && row.expires_at >= Date.now() ? row.user_id : null;
+}
+
 /** E-maillink inwisselen (eenmalig). */
 async function useLink(env: Env, token: unknown, kind: string): Promise<string> {
   const row = await env.DB.prepare("DELETE FROM auth_tokens WHERE token_hash = ? AND kind = ? RETURNING user_id, expires_at")
     .bind(await tokenHash(env, String(token ?? "")), kind)
     .first<{ user_id: string; expires_at: number }>();
-  if (!row || row.expires_at < Date.now()) throw new HttpError(400, "Deze link is ongeldig of verlopen. Vraag een nieuwe aan.");
+  if (!row || row.expires_at < Date.now()) throw new HttpError(400, INVALID_LINK);
   return row.user_id;
 }
 
@@ -163,7 +181,7 @@ const loadById = (env: Env, id: string) => env.DB.prepare("SELECT * FROM users W
 
 // ---------- registreren ----------
 
-export async function register(env: Env, body: Record<string, unknown>, ip: string) {
+export async function register(env: Env, body: Record<string, unknown>, ip: string, background: Background) {
   if (!mailReady(env)) throw new HttpError(503, "Registreren is nog niet mogelijk: e-mail is nog niet ingesteld.");
   await limitIp(env, "ip_register", ip, IP_MAIL_LIMIT);
   // Voornaam (in de app overal zichtbaar) en achternaam (alleen voor de beheerder).
@@ -176,10 +194,12 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
   // Vóór de controle op een bestaand adres: anders verraadt de stand in de wijnkelder of het adres al bekend was.
   const request = body.cellar_code ? await claimCellarRequest(env, body.cellar_code) : null;
 
+  // Ook bij een bestaand adres: het hashen kost merkbaar rekentijd.
+  const passwordHash = await hashPassword(env, password);
   const existing = await loadByEmail(env, email);
   if (existing) {
     // Niet verraden dat het adres al bestaat. Wel een nieuwe bevestigingslink als het account daar nog op wacht.
-    if (existing.status === "pending_email") await sendVerifyMail(env, { id: existing.id, name: existing.name, email });
+    if (existing.status === "pending_email") mailInBackground(background, sendVerifyMail(env, { id: existing.id, name: existing.name, email }));
     return generic;
   }
   const id = `u_${randomId(9).toLowerCase().replace(/[^a-z0-9]/g, "")}`;
@@ -187,7 +207,7 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
     `INSERT INTO users (id, name, last_name, email, email_verified, password_hash, status, role, legacy, created_at, session_version)
      VALUES (?, ?, ?, ?, 0, ?, 'pending_email', 'user', 0, ?, 1)`,
   )
-    .bind(id, name, lastName, email, await hashPassword(env, password), Date.now());
+    .bind(id, name, lastName, email, passwordHash, Date.now());
   await env.DB.batch(request
     ? [
       insert,
@@ -197,15 +217,15 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
         .bind(id, request.cellar_user_id, request.cellar_user_name, Date.now()),
     ]
     : [insert]);
-  await sendVerifyMail(env, { id, name, email });
+  mailInBackground(background, sendVerifyMail(env, { id, name, email }));
   return generic;
 }
 
-export async function resendVerification(env: Env, body: Record<string, unknown>, ip: string) {
+export async function resendVerification(env: Env, body: Record<string, unknown>, ip: string, background: Background) {
   await limitIp(env, "ip_mail", ip, IP_MAIL_LIMIT);
   const email = normEmail(body.email);
   const u = await loadByEmail(env, email);
-  if (u && !u.email_verified && (u.status === "pending_email" || u.legacy === 1)) await sendVerifyMail(env, { id: u.id, name: u.name, email });
+  if (u && !u.email_verified && (u.status === "pending_email" || u.legacy === 1)) mailInBackground(background, sendVerifyMail(env, { id: u.id, name: u.name, email }));
   return { ok: true, message: "Als er een account met dit adres op bevestiging wacht, is er een nieuwe link verstuurd." };
 }
 
@@ -250,7 +270,6 @@ export async function loginPassword(env: Env, body: Record<string, unknown>, ip:
     await verifyPassword(env, password, null); // zelfde rekentijd als bij een bestaand account
     throw new HttpError(401, GENERIC_LOGIN_ERROR);
   }
-  if (Math.random() < 0.05) await cleanupOld(env).catch((e) => console.error("Opruimen mislukt", e));
   // Elke poging telt vóór de controle (atomisch): per netwerk, en voor het hele account als vangnet.
   // Een buitenstaander die het wachtwoord probeert te raden, blokkeert zo alleen zijn eigen netwerk.
   const netKey = `${u.id}|${ip}`;
@@ -520,30 +539,37 @@ export async function verifySecondFactor(env: Env, body: Record<string, unknown>
 
 // ---------- wachtwoord vergeten ----------
 
-export async function forgotPassword(env: Env, body: Record<string, unknown>, ip: string) {
+async function sendResetMail(env: Env, userId: string, name: string, email: string) {
+  const token = await issueLink(env, userId, "reset_password", RESET_TTL);
+  await sendMail(env, email, "Nieuw wachtwoord voor Wijnproefnotities", [
+    `Hallo ${name},`,
+    "",
+    "Kies een nieuw wachtwoord via deze link (1 uur geldig):",
+    appLink(env, `herstel/${token}`),
+    "",
+    "Je 2FA-code (uit de app of per mail) blijft daarna nodig om in te loggen.",
+    "Heb je dit niet zelf aangevraagd? Dan kun je deze mail negeren; je wachtwoord blijft ongewijzigd.",
+  ].join("\n"));
+}
+
+export async function forgotPassword(env: Env, body: Record<string, unknown>, ip: string, background: Background) {
   if (!mailReady(env)) throw new HttpError(503, "Wachtwoord herstellen is nog niet mogelijk: e-mail is nog niet ingesteld.");
   await limitIp(env, "ip_mail", ip, IP_MAIL_LIMIT);
   const email = normEmail(body.email);
   const u = await loadByEmail(env, email);
   if (u && u.email_verified && u.password_hash && !["rejected", "disabled"].includes(u.status)) {
-    const token = await issueLink(env, u.id, "reset_password", RESET_TTL);
-    await sendMail(env, email, "Nieuw wachtwoord voor Wijnproefnotities", [
-      `Hallo ${u.name},`,
-      "",
-      "Kies een nieuw wachtwoord via deze link (1 uur geldig):",
-      appLink(env, `herstel/${token}`),
-      "",
-      "Je 2FA-code (uit de app of per mail) blijft daarna nodig om in te loggen.",
-      "Heb je dit niet zelf aangevraagd? Dan kun je deze mail negeren; je wachtwoord blijft ongewijzigd.",
-    ].join("\n"));
+    mailInBackground(background, sendResetMail(env, u.id, u.name, email));
   }
   return { ok: true, message: "Als er een account met dit adres bestaat, is er een mail met een herstellink verstuurd." };
 }
 
 export async function resetPassword(env: Env, body: Record<string, unknown>) {
-  const userId = await useLink(env, body.token, "reset_password");
-  const u = (await loadById(env, userId))!;
+  // Eerst het wachtwoord controleren; de link pas inwisselen als dat klopt (een te zwak wachtwoord kost de link dus niet).
+  const userId = await peekLink(env, body.token, "reset_password");
+  const u = userId ? await loadById(env, userId) : null;
+  if (!userId || !u) throw new HttpError(400, INVALID_LINK);
   const pw = await checkPassword(body.password, { email: u.email ?? undefined, name: u.name, lastName: u.last_name });
+  await useLink(env, body.token, "reset_password");
   await env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
     .bind(await hashPassword(env, pw), userId)
     .run();
@@ -618,11 +644,8 @@ export async function adminUpgradeLink(env: Env, admin: { id: string }, targetId
 export async function upgradeWithLink(env: Env, body: Record<string, unknown>, ip: string) {
   await limitIp(env, "ip_upgrade", ip, IP_MAIL_LIMIT);
   const invalid = "Deze overstaplink is ongeldig, al gebruikt of verlopen. Vraag de beheerder om een nieuwe.";
-  const row = await env.DB.prepare("SELECT user_id, expires_at FROM auth_tokens WHERE token_hash = ? AND kind = 'upgrade'")
-    .bind(await tokenHash(env, String(body.token ?? "")))
-    .first<{ user_id: string; expires_at: number }>();
-  if (!row || row.expires_at < Date.now()) throw new HttpError(400, invalid);
-  const u = await loadById(env, row.user_id);
+  const userId = await peekLink(env, body.token, "upgrade");
+  const u = userId ? await loadById(env, userId) : null;
   if (!u || u.status !== "active") throw new HttpError(400, invalid);
   // Eerst alles controleren; de link pas inwisselen als de invoer klopt (een te zwak wachtwoord kost de link dus niet).
   const prepared = await prepareUpgrade(env, u, body);
