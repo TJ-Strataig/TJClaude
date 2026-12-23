@@ -417,7 +417,8 @@ code.secret { display: inline-block; font-size: 1rem; letter-spacing: .08em; bac
 .members { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
 .members li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .members .avatar { width: 24px; height: 24px; font-size: .7rem; }
-.invite-form { display: flex; gap: 8px; margin-top: 6px; }
+.group-invite { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.invite-form { display: flex; gap: 8px; }
 .invite-form input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 
 /* Demo: strook onder de kop */

@@ -69,9 +69,10 @@ Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en 
 - **Privé:** wat je hier toevoegt, ziet alleen jij. Dit is de standaard voor nieuwe gebruikers.
 - **Groepen** (onder **Profiel → Groepen**):
   - Iedereen kan groepen aanmaken (max. 20) en goedgekeurde gebruikers uitnodigen op e-mailadres (max. 30 leden per groep).
-  - Een uitnodiging moet eerst geaccepteerd worden; daarna zien de leden elkaars flessen in die groep en kunnen ze samen proeven (**👥 Geproefd door**) of een eigen notitie toevoegen.
+  - **Uitnodigingslink:** de maker maakt per groep één link en deelt die via WhatsApp of een andere app. De link is 7 dagen geldig, voor meer mensen te gebruiken en in te trekken; hij vervalt ook als de maker een lid verwijdert. Wie een account heeft, wordt na bevestigen meteen lid. Wie nog geen account heeft, meldt zich via de link aan en wordt lid zodra de beheerder de aanmelding goedkeurt (in **Beheer** staat bij welke groep dat is). Zie `worker/src/groupLinks.ts` en migratie `0016`.
+  - Een uitnodiging per e-mail moet eerst geaccepteerd worden; daarna zien de leden elkaars flessen in die groep en kunnen ze samen proeven (**👥 Geproefd door**) of een eigen notitie toevoegen.
   - De maker kan de groep hernoemen, leden verwijderen en de groep verwijderen zolang er geen flessen in staan. Leden kunnen een groep verlaten.
-  - Max. 20 uitnodigingen per gebruiker per dag (elke uitnodiging is een mail; zo kan niemand het mailtegoed opmaken).
+  - Max. 20 uitnodigingen per e-mail per gebruiker per dag (elke uitnodiging is een mail; zo kan niemand het mailtegoed opmaken).
   - **Vertrekken of verwijderd worden:** je eigen flessen waar alleen jij een notitie bij hebt, gaan mee naar je privé-omgeving (zonder openbare deellink). Flessen waar anderen ook bij hebben geproefd, en je notities bij flessen van anderen, blijven in de groep.
   - Binnen een groep kan een notitie nog steeds **🔒 Alleen voor mij** zijn.
 - **Verplaatsen:** de maker van een fles kan die naar een andere omgeving verplaatsen, als alle proevers van die fles daar lid zijn.
