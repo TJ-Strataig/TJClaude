@@ -5,7 +5,7 @@
  * Flessen en notities in een groep zijn zichtbaar voor alle actieve leden van die groep.
  */
 import { SessionUser, releaseDailySlot, takeDailySlot } from "./auth";
-import { ownGroupLinks } from "./groupLinks";
+import { visibleGroupLinks } from "./groupLinks";
 import { appLink, mailReady, sendMail } from "./mail";
 import { Env, HttpError, randomId } from "./util";
 
@@ -54,7 +54,7 @@ export async function mySpaces(env: Env, userId: string) {
          JOIN spaces s ON s.id = m.space_id JOIN users o ON o.id = s.owner_id LEFT JOIN users i ON i.id = m.invited_by
        WHERE m.user_id = ?1 AND m.status = 'invited'`,
     ).bind(userId),
-  ]), ownGroupLinks(env, userId)]);
+  ]), visibleGroupLinks(env, userId)]);
   const people: Record<string, string> = {};
   const bySpace = new Map<string, unknown[]>();
   for (const m of members.results as { space_id: string; user_id: string; role: string; status: string; name: string }[]) {
