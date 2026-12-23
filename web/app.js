@@ -1,5 +1,5 @@
 // Wijnproefnotities – mobiele webapp (vanilla JS, geen build-stap nodig)
-import { ALL_AROMAS, AROMA_GROUPS, TASTING, WINE_COLORS } from "./tasting.js";
+import { AROMA_GROUPS, aromasIn, METHOD_LABEL, TASTING, WINE_COLORS, WSET_AROMA_GROUPS, WSET_COLORS } from "./tasting.js";
 
 // Leeg = zelfde adres als de app (productie op Cloudflare Pages); anders een apart API-adres (lokaal ontwikkelen).
 const API = String(window.WIJN_CONFIG?.apiUrl || "").replace(/\/+$/, "");
@@ -893,11 +893,10 @@ function bindAcquisition(root) {
 
 const colorHex = (name) => {
   const k = norm(name);
-  for (const g of WINE_COLORS) for (const [c, hex] of g.colors) if (norm(c) === k) return hex;
+  for (const g of [...WINE_COLORS, ...WSET_COLORS]) for (const [c, hex] of g.colors) if (norm(c) === k) return hex;
   return null;
 };
 
-/** Proefnotitie volgens het proefformulier: Kleur, Geur, Smaak, Oordeel, plus persoonlijke velden. */
 /**
  * privacy: "wine" = eigen fles zonder notities van anderen (privé geldt voor fles én notitie),
  *          "note" = alleen deze notitie.
@@ -905,7 +904,7 @@ const colorHex = (name) => {
 function privacyField(n, privacy) {
   const label = privacy === "wine" ? "🔒 Alleen voor mij: deze fles en notitie zijn niet zichtbaar voor anderen" : "🔒 Alleen voor mij: deze notitie is niet zichtbaar voor anderen";
   return `<div class="privacy-box">
-    <label class="check"><input type="checkbox" name="is_private" ${n.is_private === 1 ? "checked" : ""}> <span>${label}</span></label>
+    <label class="check"><input type="checkbox" name="is_private" ${n.is_private ? "checked" : ""}> <span>${label}</span></label>
     <p class="small muted" style="margin:6px 0 0">Standaard is je proefnotitie zichtbaar voor alle gebruikers. Mede-proevers zien een privé-notitie ook. Privé-notities staan nooit op een openbare deelpagina.</p>
   </div>`;
 }
@@ -950,14 +949,42 @@ function bindTasters(root) {
   }));
 }
 
-function noteFields(n = {}, wineType = "", privacy = "note", tasters = null) {
+/** Methode van een notitie; notities van vóór de keuze zijn SDEN. */
+const methodOf = (n) => (n?.method === "wset" ? "wset" : "sden");
+
+/** Eerste stap van elke nieuwe proefnotitie: volgens welke methode? */
+function methodChoice() {
+  const option = (method, icon, text) => `<button type="button" class="card choice" data-method="${method}"><span class="choice-icon">${icon}</span><span><b>${METHOD_LABEL[method]}</b><br><span class="small muted">${text}</span></span></button>`;
+  return `<h2>Welke methode gebruik je?</h2>
+    <div class="stack" style="margin-top:8px">
+      ${option("sden", icons.list, "Het vertrouwde proefformulier: kleur, geur, smaak en oordeel, met het aromawiel.")}
+      ${option("wset", icons.bottle, "Niveau 3: uiterlijk, geur, smaak en conclusie, met een schaal van vijf stappen, primaire, secundaire en tertiaire aroma's en drinkrijpheid.")}
+    </div>
+    <p class="small muted">WSET is een merk van de Wine & Spirit Education Trust. Deze app is niet aan WSET verbonden.</p>`;
+}
+
+/** Wat al is ingevuld meenemen naar de gekozen methode; keuzes die daar niet bestaan vervallen. */
+function withMethod(note, method) {
+  const out = { ...note, method };
+  // Terug naar SDEN: de drie WSET-lijsten vormen samen de aroma's.
+  if (method === "sden") for (const part of ["nose", "palate"]) {
+    const all = ["primary", "secondary", "tertiary"].flatMap((k) => note[`${part}_${k}`] || []);
+    out[`${part}_aromas`] = [...new Set([...(note[`${part}_aromas`] || []), ...all])];
+  }
+  for (const f of TASTING[method].flatMap((sec) => sec.fields)) if (f.options && !f.options.includes(out[f.key])) out[f.key] = null;
+  return out;
+}
+
+/** Proefnotitie volgens SDEN of WSET, plus persoonlijke velden. */
+function noteFields(n = {}, wineType = "", privacy = "note", tasters = null, isNew = false) {
+  const method = methodOf(n);
   const sectionHtml = (sec) => `
     <section class="tsec" id="sec-${sec.key}">
       <h3 class="tsec-head">${sec.label}</h3>
       ${sec.fields.map((f) => {
         const label = `<span class="label">${f.label}${f.sub ? ` <i class="muted">(${f.sub})</i>` : ""}</span>`;
-        if (f.kind === "aromas") return `<div class="field">${label}${aromaField(f.key, n[f.key] || [], f.key === "palate_aromas")}</div>`;
-        if (f.kind === "color") return `<div class="field">${label}${colorField(f.key, n[f.key], wineType)}</div>`;
+        if (f.kind === "aromas") return `<div class="field">${label}${aromaField(f.key, n[f.key] || [])}</div>`;
+        if (f.kind === "color") return `<div class="field">${label}${colorField(f.key, n[f.key], wineType, method)}</div>`;
         const opts = f.options.map((o) => [o, f.hint?.[o] ? `${o} <i>(${f.hint[o]})</i>` : o]);
         return `<div class="field">${label}${chipRadios(f.key, opts, n[f.key])}</div>`;
       }).join("")}
@@ -965,11 +992,13 @@ function noteFields(n = {}, wineType = "", privacy = "note", tasters = null) {
       ${field(`Toelichting ${sec.label.toLowerCase()} <i class="muted">(vrije tekst)</i>`, `<textarea name="${sec.note}" rows="2">${esc(n[sec.note] ?? "")}</textarea>`)}
     </section>`;
   return `<div class="stack">
-    <nav class="tnav" aria-label="Onderdelen">${TASTING.map((s2) => `<button type="button" data-jump="sec-${s2.key}">${s2.label}</button>`).join("")}</nav>
+    <input type="hidden" name="method" value="${method}">
+    <div class="method-row"><span>Methode: <b>${METHOD_LABEL[method]}</b></span>${isNew ? '<button type="button" class="linkbtn small" data-switch-method>Andere methode</button>' : ""}</div>
+    <nav class="tnav" aria-label="Onderdelen">${TASTING[method].map((s2) => `<button type="button" data-jump="sec-${s2.key}">${s2.label}</button>`).join("")}</nav>
     ${tasters ? tastersField(n, tasters) : ""}
     ${privacy === "none" ? "" : privacyField(n, privacy)}
     ${field("Geproefd op", `<input type="date" name="tasted_on" value="${esc(n.tasted_on ?? today())}">`)}
-    ${TASTING.map(sectionHtml).join("")}
+    ${TASTING[method].map(sectionHtml).join("")}
     <section class="tsec">
       <h3 class="tsec-head">Overig</h3>
       ${field("Past bij (eten)", textInput("food_pairing", n.food_pairing, 'placeholder="bv. lamsrack, oude kaas"'))}
@@ -980,19 +1009,19 @@ function noteFields(n = {}, wineType = "", privacy = "note", tasters = null) {
   </div>`;
 }
 
-function aromaField(name, values, isPalate) {
+function aromaField(name, values) {
   return `<div class="aromafield" data-name="${name}">
     <input type="hidden" name="${name}" data-json="1" value="${esc(JSON.stringify(values))}">
     <div class="tags aroma-tags"></div>
     <div class="btn-row" style="margin-top:8px">
-      <button type="button" class="btn" data-open-aromas>🎡 Aromawiel</button>
-      ${isPalate ? '<button type="button" class="btn" data-copy-nose>Zelfde als geur</button>' : ""}
+      <button type="button" class="btn" data-open-aromas>${name.endsWith("_aromas") ? "🎡 Aromawiel" : "Kies aroma's"}</button>
+      ${name.startsWith("palate_") ? '<button type="button" class="btn" data-copy-nose>Zelfde als geur</button>' : ""}
     </div>
   </div>`;
 }
 
-function colorField(name, value, wineType) {
-  return `<div class="colorfield" data-type="${esc(wineType || "")}">
+function colorField(name, value, wineType, method) {
+  return `<div class="colorfield" data-type="${esc(wineType || "")}" data-method="${method}">
     <div class="colorrow"><span class="swatch" aria-hidden="true"></span>
       <input type="text" name="${name}" value="${esc(value ?? "")}" placeholder="bv. robijnrood" autocapitalize="off">
       <button type="button" class="btn" data-open-colors>Kleurenkaart</button></div>
@@ -1017,9 +1046,9 @@ function initTastingWidgets(root) {
       }));
     };
     $("[data-open-aromas]", af).addEventListener("click", () =>
-      openAromaPicker(get(), af.dataset.name === "palate_aromas" ? "Aroma's bij smaak" : "Aroma's bij geur", (list) => { hidden.value = JSON.stringify(list); draw(); }));
+      openAromaPicker(get(), aromaTitle(af.dataset.name), WSET_AROMA_GROUPS[af.dataset.name.split("_")[1]] || AROMA_GROUPS, (list) => { hidden.value = JSON.stringify(list); draw(); }));
     $("[data-copy-nose]", af)?.addEventListener("click", () => {
-      const nose = root.querySelector('input[name="nose_aromas"]');
+      const nose = root.querySelector(`input[name="${af.dataset.name.replace("palate_", "nose_")}"]`);
       const list = JSON.parse(nose?.value || "[]");
       if (!list.length) return toast("Bij geur zijn nog geen aroma's gekozen");
       hidden.value = JSON.stringify([...new Set([...get(), ...list])]);
@@ -1036,15 +1065,21 @@ function initTastingWidgets(root) {
       sw.classList.toggle("empty", !hex);
     };
     input.addEventListener("input", draw);
-    $("[data-open-colors]", cf).addEventListener("click", () => openColorPicker(cf.dataset.type, input.value, (name) => { input.value = name; draw(); }));
+    $("[data-open-colors]", cf).addEventListener("click", () => openColorPicker(cf.dataset.method === "wset" ? WSET_COLORS : WINE_COLORS, cf.dataset.type, input.value, (name) => { input.value = name; draw(); }));
     draw();
   });
 }
 
 const aromaColor = (name) => {
   const k = norm(name);
-  for (const g of AROMA_GROUPS) for (const [, list] of g.subs) if (list.some((a) => norm(a) === k)) return g.color;
+  for (const g of [...AROMA_GROUPS, ...Object.values(WSET_AROMA_GROUPS).flat()]) for (const [, list] of g.subs) if (list.some((a) => norm(a) === k)) return g.color;
   return "#888";
+};
+
+const aromaTitle = (name) => {
+  const kind = { primary: "Primaire", secondary: "Secundaire", tertiary: "Tertiaire" }[name.split("_")[1]];
+  if (kind) return `${kind} ${name.startsWith("palate_") ? "smaken" : "aroma's"}`;
+  return name.startsWith("palate_") ? "Aroma's bij smaak" : "Aroma's bij geur";
 };
 
 let pickerEl = null;
@@ -1054,8 +1089,8 @@ function closePicker() {
   document.body.style.overflow = "";
 }
 
-/** Aromawiel als scherm-popup: categorie → subgroep → aroma's aantikken, plus zoeken en eigen aroma's. */
-function openAromaPicker(selected, title, onDone) {
+/** Aroma's kiezen (SDEN: aromawiel, WSET: per herkomst) als scherm-popup: categorie → subgroep → aroma's aantikken, plus zoeken en eigen aroma's. */
+function openAromaPicker(selected, title, groups, onDone) {
   let sel = [...selected];
   let active = 0;
   let q = "";
@@ -1068,7 +1103,7 @@ function openAromaPicker(selected, title, onDone) {
       <h2>${esc(title)}</h2><button type="button" class="btn primary" data-done>Klaar</button></div>
     <div class="picker-selected"></div>
     <label class="search" style="margin:8px 0">${icons.search}<input type="search" placeholder="Zoek een aroma…" data-q autocomplete="off"></label>
-    <div class="wheel-cats" role="tablist">${AROMA_GROUPS.map((g, i) => `<button type="button" role="tab" data-cat="${i}" style="--c:${g.color}">${g.name}</button>`).join("")}</div>
+    <div class="wheel-cats" role="tablist">${groups.map((g, i) => `<button type="button" role="tab" data-cat="${i}" style="--c:${g.color}">${g.name}</button>`).join("")}</div>
     <div class="picker-body"></div>
     <form class="picker-custom" data-custom><input type="text" placeholder="Eigen aroma toevoegen…" autocapitalize="off"><button class="btn" type="submit">Toevoegen</button></form>
   </div>`;
@@ -1084,11 +1119,11 @@ function openAromaPicker(selected, title, onDone) {
     $$(".wheel-cats button", pickerEl).forEach((b) => b.setAttribute("aria-selected", String(!q && Number(b.dataset.cat) === active)));
     const body = $(".picker-body", pickerEl);
     if (q) {
-      const hits = ALL_AROMAS.filter((a) => norm(a).includes(norm(q)));
+      const hits = aromasIn(groups).filter((a) => norm(a).includes(norm(q)));
       body.innerHTML = hits.length ? `<div class="aroma-grid">${hits.map((a) => chip(a, aromaColor(a))).join("")}</div>`
         : `<p class="muted small">Niets gevonden. Voeg "${esc(q)}" hieronder toe als eigen aroma.</p>`;
     } else {
-      const g = AROMA_GROUPS[active];
+      const g = groups[active];
       body.innerHTML = g.subs.map(([sub, list]) => `<div class="aroma-sub"><div class="aroma-subhead" style="--c:${g.color}">${esc(sub)}</div>
         <div class="aroma-grid">${list.map((a) => chip(a, g.color)).join("")}</div></div>`).join("");
     }
@@ -1118,8 +1153,8 @@ function openAromaPicker(selected, title, onDone) {
 }
 
 /** Kleurenkaart: tinten per wijntype; de groep die bij het type van de wijn past staat bovenaan. */
-function openColorPicker(wineType, current, onPick) {
-  const groups = [...WINE_COLORS].sort((a, b) => (b.types.includes(wineType) ? 1 : 0) - (a.types.includes(wineType) ? 1 : 0));
+function openColorPicker(colors, wineType, current, onPick) {
+  const groups = [...colors].sort((a, b) => (b.types.includes(wineType) ? 1 : 0) - (a.types.includes(wineType) ? 1 : 0));
   closePicker();
   pickerEl = document.createElement("div");
   pickerEl.className = "picker";
@@ -1163,7 +1198,8 @@ function acquisitionHtml(w) {
   return `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
 }
 function noteHtml(n) {
-  const sections = TASTING.map((sec) => {
+  const method = methodOf(n);
+  const sections = TASTING[method].map((sec) => {
     const rows = [];
     for (const f of sec.fields) {
       const v = n[f.key];
@@ -1179,7 +1215,7 @@ function noteHtml(n) {
   }).join("");
   const extra = [["Past bij", n.food_pairing], ["Gelegenheid", n.occasion]].filter(([, v]) => v);
   return `<div class="card note">
-    <div class="note-head"><span class="avatars">${noteMembers(n).map((u) => avatar(u)).join("")}</span><div class="who"><b>${esc(namesText(n))}</b>${noteMembers(n).length + (n.guests?.length || 0) > 1 ? ' <span class="lock-badge">👥 samen</span>' : ""}${n.is_private === 1 ? ' <span class="lock-badge">🔒 privé</span>' : ""}<div class="small muted">${n.tasted_on ? `Geproefd ${esc(fmtDate(n.tasted_on))}` : ""}</div></div>${starsHtml(n.rating)}</div>
+    <div class="note-head"><span class="avatars">${noteMembers(n).map((u) => avatar(u)).join("")}</span><div class="who"><b>${esc(namesText(n))}</b>${noteMembers(n).length + (n.guests?.length || 0) > 1 ? ' <span class="lock-badge">👥 samen</span>' : ""}${n.is_private === 1 ? ' <span class="lock-badge">🔒 privé</span>' : ""}<div class="small muted">${n.tasted_on ? `Geproefd ${esc(fmtDate(n.tasted_on))} · ` : ""}${METHOD_LABEL[method]}</div></div>${starsHtml(n.rating)}</div>
     ${sections}
     ${extra.map(([k, v]) => `<p><b>${k}:</b> ${esc(v)}</p>`).join("")}
     ${n.text ? `<p>${esc(n.text)}</p>` : ""}
@@ -1526,13 +1562,21 @@ function renderAdd() {
       renderAdd();
       window.scrollTo(0, 0);
     });
+  } else if (!d.note.method) {
+    render(shell({
+      title: "Proefnotitie", sub: true, active: "add", actions: cancel,
+      body: `${steps}<p class="muted" style="margin-top:0">${esc(wineTitleFull(d.wine))}</p>${methodChoice()}
+        <button type="button" class="btn block" id="back2" style="margin-top:16px">Vorige</button>`,
+    }));
+    $$("[data-method]").forEach((b) => b.addEventListener("click", () => { d.note = withMethod(d.note, b.dataset.method); renderAdd(); window.scrollTo(0, 0); }));
+    $("#back2").addEventListener("click", () => { d.step = 2; renderAdd(); });
   } else {
     render(shell({
       title: "Proefnotitie", sub: true, active: "add", actions: cancel,
       body: `${steps}<p class="muted" style="margin-top:0">${esc(wineTitleFull(d.wine))}</p>
       <form id="noteform">
         ${spacePicker(d.spaceId)}
-        ${noteFields(d.note, d.wine.wine_type, spaceById(d.spaceId)?.kind === "personal" ? "none" : "wine", { author: state.user.id, editable: true, blocked: [], candidates: spaceMembers(d.spaceId) })}
+        ${noteFields(d.note, d.wine.wine_type, spaceById(d.spaceId)?.kind === "personal" ? "none" : "wine", { author: state.user.id, editable: true, blocked: [], candidates: spaceMembers(d.spaceId) }, true)}
         <div class="section-title">Gekocht of gekregen</div>
         ${acquisitionFields(d.wine)}
         <div class="btn-row" style="margin-top:20px">
@@ -1553,6 +1597,7 @@ function renderAdd() {
       d.note = note;
     };
     d.keep = () => { split(); d.keep = null; };
+    $("[data-switch-method]", form).addEventListener("click", () => { const before = d.note; split(); d.note = { ...before, ...d.note, method: null }; renderAdd(); window.scrollTo(0, 0); });
     $("#back2").addEventListener("click", () => { split(); d.step = 2; renderAdd(); });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1660,11 +1705,17 @@ async function renderEditWine(id) {
   });
 }
 
-async function renderEditNote(id) {
+/** Notitie bewerken, of een nieuwe maken; `draft` = wat al is ingevuld voor een nieuwe notitie (zonder methode: eerst kiezen). */
+async function renderEditNote(id, draft = {}) {
   let w;
   try { w = await getWineCached(id); } catch (e) { return toast(e.message); }
   const me = state.user.id;
   const mine = myNote(w, me);
+  if (!mine && !draft.method) {
+    render(shell({ title: "Proefnotitie", back: `#/wijn/${id}`, nav: false, body: `<p class="muted" style="margin-top:0">${esc(wineTitleFull(w))}</p>${methodChoice()}` }));
+    $$("[data-method]").forEach((b) => b.addEventListener("click", () => { renderEditNote(id, withMethod(draft, b.dataset.method)); window.scrollTo(0, 0); }));
+    return;
+  }
   const author = mine?.user_id ?? me;
   const iAmAuthor = author === me;
   const blocked = w.notes.filter((x) => x !== mine).flatMap(noteMembers);
@@ -1673,13 +1724,14 @@ async function renderEditNote(id) {
   render(shell({
     title: mine ? "Notitie bewerken" : "Proefnotitie", back: `#/wijn/${id}`, nav: false,
     body: `<p class="muted" style="margin-top:0">${esc(wineTitleFull(w))}</p>
-    <form id="nf">${noteFields(mine || {}, w.wine_type, privacy, { author, editable: iAmAuthor, blocked, candidates: spaceMembers(w.space_id) })}
+    <form id="nf">${noteFields(mine || draft, w.wine_type, privacy, { author, editable: iAmAuthor, blocked, candidates: spaceMembers(w.space_id) }, !mine)}
       <button class="btn primary block" style="margin-top:20px" type="submit">Opslaan</button>
       ${mine ? `<button class="btn danger block" style="margin-top:10px" type="button" id="delnote">${delLabel}</button>` : ""}
     </form>`,
   }));
   const form = $("#nf");
   initWidgets(form);
+  $("[data-switch-method]", form)?.addEventListener("click", () => { renderEditNote(id, { ...draft, ...readForm(form), method: null }); window.scrollTo(0, 0); });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -2025,10 +2077,18 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---------- profiel ----------
+/** Kolommen van beide methoden: de gedeelde velden één keer, daarna wat alleen WSET heeft. */
+function tastingColumns() {
+  const cols = TASTING.sden.flatMap((sec) => [...sec.fields.map((f) => ({ ...f, title: `${sec.label}: ${f.label}` })), { key: sec.note, title: `${sec.label}: toelichting` }]);
+  for (const sec of TASTING.wset) for (const f of sec.fields) if (!cols.some((c) => c.key === f.key)) cols.push({ ...f, title: `WSET ${sec.label}: ${f.label}` });
+  return cols;
+}
+
 function csvExport() {
+  const tcols = tastingColumns();
   const wines = state.wines || [];
   const cols = ["Producent", "Naam", "Jaartal", "Type", "Land", "Regio", "Appellation", "Druiven", "Alcohol", "Herkomst", "Waar/van wie", "Prijs", "Per", "Datum", "Voorraad",
-    "Proever", "Geproefd op", "Score", ...TASTING.flatMap((sec) => [...sec.fields.map((f) => `${sec.label}: ${f.label}`), `${sec.label}: toelichting`]),
+    "Proever", "Geproefd op", "Score", "Methode", ...tcols.map((c) => c.title),
     "Past bij", "Gelegenheid", "Algemene indruk", "Nog eens kopen", "Privé", "Toegevoegd door", "Link"];
   const cell = (v) => {
     let s = v == null ? "" : String(v);
@@ -2044,7 +2104,7 @@ function csvExport() {
     const tail = [userName(w.created_by), shareUrl(w)];
     const notes = w.notes.length ? w.notes : [null];
     for (const n of notes) {
-      const tasting = TASTING.flatMap((sec) => [...sec.fields.map((f) => (f.kind === "aromas" ? (n?.[f.key] || []).join(", ") : n?.[f.key])), n?.[sec.note]]);
+      const tasting = [n ? METHOD_LABEL[methodOf(n)] : "", ...tcols.map((c) => (c.kind === "aromas" ? (n?.[c.key] || []).join(", ") : n?.[c.key]))];
       rows.push([...base, n ? namesText(n) : "", n?.tasted_on, n?.rating != null ? fmtRating(n.rating) : "", ...tasting,
         n?.food_pairing, n?.occasion, n?.text, n?.buy_again == null ? "" : n.buy_again ? "ja" : "nee", n?.is_private === 1 || w.is_private === 1 ? "ja" : "", ...tail]);
     }
