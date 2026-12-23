@@ -10,7 +10,15 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
   2. De AI (Claude) herkent de wijn op basis van één of beide foto's, en jij controleert het resultaat en keurt het goed.
   3. Proefnotitie invullen.
 - **Wat de AI invult:** producent, naam, jaartal, type, land, regio, appellation, classificatie, druiven, alcohol, flesformaat, drinkvenster en een korte achtergrond. Alles blijft aanpasbaar.
-- **De proefnotitie volgens het proefformulier:**
+- **Eerst de methode kiezen:** bij elke nieuwe proefnotitie kies je **SDEN** (het proefformulier) of **WSET** (niveau 3). De methode staat bij de notitie, op de deelpagina en in de CSV-export. Een opgeslagen notitie houdt zijn methode; notities van vóór deze keuze zijn SDEN. De indeling staat in `web/tasting.js` en `worker/src/tasting.ts` (houd ze gelijk).
+- **WSET (niveau 3):**
+  - **Uiterlijk:** helderheid, intensiteit en kleur, met de vaste WSET-kleurschaal per wijnsoort.
+  - **Geur:** conditie, geurintensiteit, primaire, secundaire en tertiaire aroma's, en ontwikkeling.
+  - **Smaak:** zoetheid, zuren, tannine, alcohol, body, mousse, smaakintensiteit, primaire, secundaire en tertiaire smaken, en afdronk. Waar WSET vijf stappen heeft, zijn dat er hier ook vijf (gemiddeld(-), gemiddeld, gemiddeld(+)).
+  - **Conclusie:** kwaliteitsniveau en drinkrijpheid, plus de persoonlijke score in sterren.
+  - De wijnkelder krijgt de aroma's als één lijst, en mousse en drinkrijpheid in de toelichting.
+  - Het WSET-schema is auteursrechtelijk beschermd en WSET is een merk; WSET vraagt schriftelijke toestemming voor reproductie ([voorwaarden](https://wsetglobal.com/qualifications/25.asp)).
+- **SDEN (het proefformulier):**
   - **Kleur:** helderheid, intensiteit en kleur (tint), met een kleurenkaart per wijntype.
   - **Geur:** zuiverheid, geurintensiteit, aroma's, houtgebruik en ontwikkeling.
   - **Smaak:** zoetgehalte, zuurgraad, aroma's, alcohol, tannine, mondgevoel, body, smaakintensiteit en afdronk.

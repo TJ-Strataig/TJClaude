@@ -15,7 +15,7 @@ export const DEMO_VISITOR = { id: SOPHIE, name: "Sophie" };
 const PEOPLE: Record<string, string> = { [SOPHIE]: "Sophie", [DAAN]: "Daan", [MARIT]: "Marit" };
 export const demoName = (id: string) => PEOPLE[id] ?? "Onbekend";
 
-/** Velden van het proefformulier (zie tasting.ts); `by` = maker, `with` = mede-proevers, `days` = dagen voor het openen. */
+/** Velden van de proefnotitie (zie tasting.ts); zonder `method` is het SDEN; `by` = maker, `with` = mede-proevers, `days` = dagen voor het openen. */
 interface DemoNote {
   by: string;
   days: number;
@@ -92,8 +92,10 @@ export const DEMO_WINES: DemoWine[] = [
     notes: [
       {
         by: DAAN, days: 21, rating: 3.5, again: false, text: "Mooi, maar voor mij mag het wat voller.",
-        clarity: "helder", color_intensity: "bleek", color_hue: "robijnrood", nose_condition: "zuiver", nose_intensity: "gemiddeld", nose_aromas: ["kers", "aarde"], oak: "lichte houttonen", development: "ontwikkeld",
-        sweetness_level: "droog", acidity_level: "hoog", tannin_level: "laag", mouthfeel: "strak", body_level: "gemiddeld", finish_level: "gemiddeld", quality: "goed", food_pairing: "Eendenborst",
+        method: "wset", clarity: "helder", color_intensity: "licht", color_hue: "robijnrood", nose_condition: "zuiver", nose_intensity: "gemiddeld(+)", nose_aromas: ["kers", "framboos", "cederhout", "aarde"],
+        nose_primary: ["kers", "framboos"], nose_secondary: ["cederhout"], nose_tertiary: ["aarde"], development: "in ontwikkeling",
+        sweetness_level: "droog", acidity_level: "hoog", tannin_level: "gemiddeld(-)", alcohol_level: "gemiddeld", body_level: "gemiddeld(-)", flavor_intensity: "gemiddeld", palate_aromas: ["kers", "cederhout"], palate_primary: ["kers"], palate_secondary: ["cederhout"],
+        finish_level: "gemiddeld(+)", quality: "heel goed", readiness: "nu drinken, kan nog rijpen", food_pairing: "Eendenborst",
       },
       {
         by: SOPHIE, days: 21, rating: 5, again: true, text: "Elegant en geurig. Mijn favoriet van dit jaar.",

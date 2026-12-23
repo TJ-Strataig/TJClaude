@@ -730,6 +730,10 @@ export function noteForCellar(n: NoteRow, viewer: string, names: Map<string, str
     buy_again: n.buy_again === null || n.buy_again === undefined ? null : n.buy_again === 1,
   };
   for (const k of SYNC_TEXT_FIELDS) out[k] = n[k] ?? null;
+  // De wijnkelder kent deze WSET-velden niet: meegeven in de toelichting.
+  const withText = (extra: string, note: unknown) => (note ? `${extra}. ${note}` : `${extra}.`);
+  if (n.mousse) out.palate_note = withText(`Mousse ${n.mousse}`, n.palate_note);
+  if (n.readiness) out.conclusion_note = withText(`Drinkrijpheid: ${n.readiness}`, n.conclusion_note);
   // Een overgezette oude wijnkeldernotitie: de wijnkelder neemt die rij over in plaats van een tweede te maken.
   if (n.user_id === viewer && n.cellar_tasting_id) out.cellar_tasting_id = n.cellar_tasting_id;
   return out;
