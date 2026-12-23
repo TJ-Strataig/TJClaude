@@ -317,10 +317,10 @@ In `worker/wrangler.toml`:
 
 | Instelling | Standaard | Betekenis |
 |---|---|---|
-| `AI_MODEL` | `claude-opus-5-5` | Het Claude-model dat de foto's herkent. |
+| `AI_MODEL` | `claude-sonnet-5-6` | Het Claude-model dat de foto's herkent. |
 | `AI_EFFORT` | `low` | Hoeveel het model nadenkt: `low`, `medium` of `high`. Hoger kan nauwkeuriger zijn bij moeilijke etiketten, maar is trager en duurder. |
 
-Weigert het model een verzoek, dan probeert de API het automatisch opnieuw met een ander model (server-side fallback). Lukt herkennen niet, dan kun je alle velden zelf invullen.
+Weigert het model een verzoek, dan wijkt de app niet uit naar een ander model. Lukt herkennen niet, dan kun je alle velden zelf invullen.
 
 ## Lokaal ontwikkelen
 

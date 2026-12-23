@@ -13,7 +13,7 @@ compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 ALLOWED_ORIGINS = "http://localhost:8080"
 # Volledige URL van de webapp (voor de knop 'Open in de app' op deelpagina's).
 APP_URL = "http://localhost:8080/"
-AI_MODEL = "claude-opus-5-5"
+AI_MODEL = "claude-sonnet-5-6"
 AI_EFFORT = "low"
 # Maximaal aantal AI-herkenningen per persoon per dag.
 AI_DAILY_LIMIT = "50"

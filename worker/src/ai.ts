@@ -63,7 +63,7 @@ export async function recognizeWine(env: Env, images: InputImage[]): Promise<Rec
     if (typeof img.data !== "string" || !img.data || img.data.length > 5_000_000) throw new HttpError(413, "Foto is te groot of leeg");
   }
   const labels = images.length === 2 ? ["Foto 1: voorkant (hoofdetiket).", "Foto 2: achterkant (achteretiket)."] : ["Foto: voorkant (hoofdetiket)."];
-  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  const content: Anthropic.ContentBlockParam[] = [];
   images.forEach((img, i) => {
     content.push({ type: "text", text: labels[i] });
     content.push({ type: "image", source: { type: "base64", media_type: img.media_type as "image/jpeg", data: img.data } });
@@ -78,13 +78,11 @@ export async function recognizeWine(env: Env, images: InputImage[]): Promise<Rec
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const effort = (["low", "medium", "high"].includes(env.AI_EFFORT) ? env.AI_EFFORT : "low") as "low" | "medium" | "high";
 
-  let response: Anthropic.Beta.BetaMessage;
+  let response: Anthropic.Message;
   try {
-    response = await client.beta.messages.create({
-      model: env.AI_MODEL || "claude-opus-5-5",
+    response = await client.messages.create({
+      model: env.AI_MODEL || "claude-sonnet-5-6",
       max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
       system: SYSTEM,
       output_config: { effort, format: { type: "json_schema", schema: SCHEMA } },
       messages: [{ role: "user", content }],
@@ -99,7 +97,9 @@ export async function recognizeWine(env: Env, images: InputImage[]): Promise<Rec
 
   if (response.stop_reason === "refusal") throw new HttpError(422, "De AI kon deze foto niet verwerken");
   if (response.stop_reason === "max_tokens") throw new HttpError(502, "AI-antwoord was onvolledig");
-  const text = response.content.find((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")?.text;
+  // Het antwoord past niet in het schema en kan halverwege zijn afgekapt: niet gebruiken.
+  if ((response.stop_reason as string) === "schema_enforcement_failed") throw new HttpError(502, "AI-antwoord kon niet gelezen worden, probeer het opnieuw");
+  const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === "text").at(-1)?.text;
   if (!text) throw new HttpError(502, "Leeg AI-antwoord");
   try {
     return JSON.parse(text) as Recognition;
