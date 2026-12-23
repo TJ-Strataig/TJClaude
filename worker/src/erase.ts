@@ -81,6 +81,8 @@ export async function eraseAccount(env: Env, userId: string): Promise<void> {
     ).bind(userId),
     env.DB.prepare("UPDATE space_members SET invited_by = NULL WHERE invited_by = ?").bind(userId),
     env.DB.prepare("DELETE FROM space_members WHERE user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM group_links WHERE created_by = ?").bind(userId), // de nieuwe eigenaar maakt zelf een link
+    env.DB.prepare("DELETE FROM group_link_requests WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM cellar_links WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM cellar_link_requests WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM cellar_grants WHERE user_id = ?").bind(userId),

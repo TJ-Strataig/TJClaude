@@ -11,6 +11,7 @@ import {
   register, resendVerification, resetPassword, setupTotpForSession, setupTotpWithChallenge, startUpgrade, verifyEmail, verifySecondFactor,
   adminUpgradeLink, upgradeWithLink,
 } from "./accounts";
+import { createGroupLink, groupLinkInfo, joinWithLink, revokeGroupLink } from "./groupLinks";
 import { mailReady } from "./mail";
 import { createGroup, deleteGroup, inviteToGroup, leaveGroup, mySpaces, removeMember, renameGroup, respondToInvite } from "./spaces";
 
@@ -80,6 +81,7 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
       case "/api/auth/2fa/resend": return json(await resendLoginCode(env, body));
       case "/api/auth/forgot": return json(await forgotPassword(env, body, ip));
       case "/api/auth/reset": return json(await resetPassword(env, body));
+      case "/api/auth/group-link": return json(await groupLinkInfo(env, body));
       case "/api/auth/upgrade-link": return json(await upgradeWithLink(env, body, ip));
     }
   }
@@ -167,10 +169,13 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     if (method === "GET") return json(await mySpaces(env, user.id));
     if (method === "POST") return json(await createGroup(env, user, await readJson(req)));
   }
-  if ((m = path.match(/^\/api\/spaces\/([\w-]+)(?:\/(invite|accept|decline|leave))?$/))) {
+  if (method === "POST" && path === "/api/spaces/join") return json(await joinWithLink(env, user, await readJson(req)));
+  if ((m = path.match(/^\/api\/spaces\/([\w-]+)(?:\/(link|invite|accept|decline|leave))?$/))) {
     const [, spaceId, action] = m;
     if (method === "PUT" && !action) return json(await renameGroup(env, user, spaceId, await readJson(req)));
     if (method === "DELETE" && !action) return json(await deleteGroup(env, user, spaceId));
+    if (method === "POST" && action === "link") return json(await createGroupLink(env, user, spaceId));
+    if (method === "DELETE" && action === "link") return json(await revokeGroupLink(env, user, spaceId));
     if (method === "POST" && action === "invite") return json(await inviteToGroup(env, user, spaceId, await readJson(req)));
     if (method === "POST" && action === "accept") return json(await respondToInvite(env, user, spaceId, true));
     if (method === "POST" && action === "decline") return json(await respondToInvite(env, user, spaceId, false));

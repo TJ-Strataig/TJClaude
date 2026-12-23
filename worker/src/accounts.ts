@@ -4,6 +4,7 @@
  *
  * Nieuwe gebruiker: registreren → e-mail bevestigen → inloggen → 2FA kiezen en instellen → wachten op
  * goedkeuring door de beheerder (Tije) → actief, met een eigen privé-omgeving.
+ * Kwam de aanmelding via een uitnodigingslink van een groep, dan wordt het account na goedkeuring lid van die groep.
  * Kwam de aanmelding uit een eigen wijnkelder, dan mag het account na goedkeuring met precies die wijnkelder koppelen.
  * Angela, Dorien, Tije: inloggen met pincode → overstappen (e-mail + wachtwoord, e-mail bevestigen, 2FA) → de pincode
  * werkt daarna niet meer. De beheerder krijgt een mail als iemand de overstap afrondt.
@@ -17,6 +18,7 @@
 import { claimCellarRequest, decideCellarRequest, getCellarRequest } from "./cellar";
 import { cleanupOld, createToken, signPayload, takeDailySlot, releaseDailySlot, verifyPayload, OnBlocked, unblockTime } from "./auth";
 import { decryptText, encryptText, hashPassword, randomToken, sha1Hex, timingSafeEqual, tokenHash, verifyPassword } from "./crypto";
+import { completeGroupRequest, findGroupLink, getGroupRequest, saveGroupRequest } from "./groupLinks";
 import { appLink, mailReady, notifyAdmin, sendMail } from "./mail";
 import { ensurePersonalSpace } from "./spaces";
 import { eraseAccount } from "./erase";
@@ -173,6 +175,9 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
   const password = await checkPassword(body.password, { email, name, lastName });
   const generic = { ok: true, message: "Gelukt. Als dit e-mailadres nog niet bij ons bekend was, ontvang je een mail met een bevestigingslink." };
 
+  // Een verlopen link meldt zich hier, vóór er een account is; anders ontbreekt de groep zonder dat iemand het merkt.
+  const group = body.group_token ? await findGroupLink(env, body.group_token) : null;
+
   // Vóór de controle op een bestaand adres: anders verraadt de stand in de wijnkelder of het adres al bekend was.
   const request = body.cellar_code ? await claimCellarRequest(env, body.cellar_code) : null;
 
@@ -188,15 +193,16 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
      VALUES (?, ?, ?, ?, 0, ?, 'pending_email', 'user', 0, ?, 1)`,
   )
     .bind(id, name, lastName, email, await hashPassword(env, password), Date.now());
-  await env.DB.batch(request
-    ? [
-      insert,
+  await env.DB.batch([
+    insert,
+    ...(group ? [saveGroupRequest(env, id, group.id)] : []),
+    ...(request ? [
       // Een nieuwe aanvraag vanuit dezelfde wijnkelder (bv. na een typfout in het e-mailadres) vervangt de vorige.
       env.DB.prepare("DELETE FROM cellar_requests WHERE cellar_user_id = ?").bind(request.cellar_user_id),
       env.DB.prepare("INSERT INTO cellar_requests (user_id, cellar_user_id, cellar_user_name, created_at) VALUES (?, ?, ?, ?)")
         .bind(id, request.cellar_user_id, request.cellar_user_name, Date.now()),
-    ]
-    : [insert]);
+    ] : []),
+  ]);
   await sendVerifyMail(env, { id, name, email });
   return generic;
 }
@@ -413,10 +419,11 @@ async function finishMfaSetup(env: Env, u: AccountRow) {
   await env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(u.id).run();
   if (becomesPending) {
     const fullName = [u.name, u.last_name].filter(Boolean).join(" ");
-    const request = await getCellarRequest(env, u.id);
+    const [request, group] = await Promise.all([getCellarRequest(env, u.id), getGroupRequest(env, u.id)]);
     await notifyAdmin(env, `Wijnproefnotities: nieuwe aanmelding van ${fullName}`, [
       `${fullName} (${u.email}) heeft zich aangemeld, het e-mailadres bevestigd en 2FA ingesteld.`,
       ...(request ? [`Aangevraagd vanuit de eigen wijnkelder van ${request.cellar_user_name}. Bij goedkeuring mag dit account met die wijnkelder koppelen.`] : []),
+      ...(group ? [`Uitgenodigd door ${group.owner_name} voor de groep "${group.name}". Bij goedkeuring wordt dit account daar lid van.`] : []),
       "",
       `Keur de aanmelding goed of af in de app: ${appLink(env, "beheer")}`,
     ].join("\n"));
@@ -696,6 +703,8 @@ export async function adminListUsers(env: Env) {
   const rows = await env.DB.prepare(
     `SELECT id, name, last_name, email, email_verified, mfa_method, status, role, legacy, created_at, approved_at, entry_day_limit, entry_week_limit,
        (SELECT r.cellar_user_name FROM cellar_requests r WHERE r.user_id = users.id) AS cellar_request,
+       (SELECT s.name FROM group_link_requests g JOIN spaces s ON s.id = g.space_id WHERE g.user_id = users.id) AS group_request,
+       (SELECT o.name FROM group_link_requests g JOIN spaces s ON s.id = g.space_id JOIN users o ON o.id = s.owner_id WHERE g.user_id = users.id) AS group_request_by,
        (legacy = 1 AND NOT (password_hash IS NOT NULL AND mfa_method IS NOT NULL)) AS needs_upgrade
      FROM users ORDER BY created_at DESC`,
   ).all<Record<string, unknown> & { id: string }>();
@@ -739,12 +748,14 @@ export async function adminAction(env: Env, admin: { id: string }, targetId: str
         await activate.run();
       }
       await ensurePersonalSpace(env, u.id);
+      const joined = await completeGroupRequest(env, u.id);
       if (u.email) {
         await sendMail(env, u.email, "Je Wijnproefnotities-account is goedgekeurd", [
           `Hallo ${u.name},`,
           "",
           "Je account is goedgekeurd. Je kunt nu inloggen met je e-mailadres, wachtwoord en 2FA-code:",
           appLink(env, ""),
+          ...(joined ? ["", `Je bent meteen lid van de groep "${joined}".`] : []),
           ...(request ? ["", "Koppel daarna je wijnkelder: kies Profiel → Koppel met wijnkelder en bevestig met je eigen passkey."] : []),
         ].join("\n")).catch((e) => console.error("Goedkeuringsmail mislukt", e));
       }

@@ -199,6 +199,7 @@ function logout({ quiet = false } = {}) {
   state.meLoaded = false;
   store.set("wijn_token", null);
   store.set("wijn_user", null);
+  if (/^#\/uitnodiging\//.test(location.hash)) return route(); // sessie verlopen: de uitnodiging blijft in beeld
   if (quiet) { history.replaceState(null, "", "#/"); return; } // zonder opnieuw te routeren (de aanroeper toont zelf een scherm)
   if (location.hash && location.hash !== "#/") location.hash = "#/";
   else route();
@@ -363,7 +364,7 @@ function route() {
   closePicker();
   const rawHash = location.hash.replace(/^#\/?/, "");
   // Een link voor een echt account, geopend in het tabblad van de demo: eerst de demo uit.
-  if (DEMO && /^(bevestig|herstel|overstap|registreren|vergeten|wijnkelder-koppeling)\b/.test(rawHash)) return leaveDemo(location.hash);
+  if (DEMO && /^(bevestig|herstel|overstap|registreren|vergeten|uitnodiging|wijnkelder-koppeling)\b/.test(rawHash)) return leaveDemo(location.hash);
   if (rawHash.startsWith("wijnkelder-koppeling")) return renderCellarReturn(rawHash);
   const p0 = rawHash.split("/").filter(Boolean);
   if (p0[0] === "demo") return DEMO ? location.replace("#/") : renderDemoLogin();
@@ -375,6 +376,10 @@ function route() {
   if (!state.token) {
     if (p0[0] === "registreren") return renderRegister(p0[1]);
     if (p0[0] === "vergeten") return renderForgot();
+    if (p0[0] === "uitnodiging" && p0[1]) {
+      if (p0[2] === "inloggen") return renderLogin();
+      return p0[2] === "registreren" ? renderRegister(null, p0[1]) : renderInviteLink(p0[1]);
+    }
     return renderLogin();
   }
   if (!state.meLoaded) {
@@ -400,6 +405,7 @@ function route() {
   }
   if (parts[0] === "profiel") return renderProfile();
   if (parts[0] === "groepen") return renderGroups();
+  if (parts[0] === "uitnodiging" && parts[1]) return renderInviteLink(parts[1]);
   if (parts[0] === "beheer") return renderAdmin();
   return renderList();
 }
@@ -2243,6 +2249,9 @@ function messageScreen(title, text, linkHref = "#/", linkLabel = "Naar inloggen"
   });
 }
 
+/** Inloggen vanaf een uitnodigingslink (#/uitnodiging/<code>/inloggen): daarna terug naar die uitnodiging. */
+const inviteHash = () => location.hash.match(/^#\/uitnodiging\/\w+/)?.[0] || null;
+
 function renderLogin() {
   render(authShell(`
     <h2>Inloggen</h2>
@@ -2267,7 +2276,7 @@ function renderLogin() {
       if (res.stage === "2fa") renderTotpPrompt(res.challenge, res.method);
       else if (res.stage === "setup_2fa") {
         const finish = (r) => {
-          if (r.token) { setSession(r.token, r.user); location.hash = "#/"; route(); } else messageScreen("Bijna klaar", r.message || "");
+          if (r.token) { setSession(r.token, r.user); location.hash = inviteHash() || "#/"; route(); } else messageScreen("Bijna klaar", r.message || "");
         };
         const app = () => renderTotpSetup({
           intro: "Stel de authenticator-app in: daarna heb je bij het inloggen ook een code uit die app nodig.",
@@ -2320,7 +2329,7 @@ function renderTotpPrompt(challenge, method = "totp") {
         // Terug naar waar je was (bijv. Beheer na opnieuw inloggen), anders het overzicht.
         const next = store.get("wijn_after_login");
         store.set("wijn_after_login", null);
-        location.hash = next === "#/beheer" ? next : "#/";
+        location.hash = inviteHash() || (next === "#/beheer" ? next : "#/");
         route();
       } catch (err) {
         if (/goedkeuring/.test(err.message)) return messageScreen("Bijna klaar", err.message);
@@ -2402,8 +2411,8 @@ function showRecoveryCodes(codes, message, onContinue) {
   $("#cont").addEventListener("click", onContinue);
 }
 
-/** cellarCode: eenmalige code als de aanvraag uit een eigen wijnkelder komt (#/registreren/<code>). */
-async function renderRegister(cellarCode = null) {
+/** cellarCode: eenmalige code als de aanvraag uit een eigen wijnkelder komt (#/registreren/<code>). groupToken: aanmelden via een uitnodigingslink van een groep. */
+async function renderRegister(cellarCode = null, groupToken = null) {
   let cfg = { registration: false };
   try { cfg = await api("/api/auth/config"); } catch { /* geen verbinding */ }
   if (!cfg.registration) return messageScreen("Registreren kan nog niet", "Registreren is nog niet mogelijk. Probeer het later opnieuw.");
@@ -2411,6 +2420,7 @@ async function renderRegister(cellarCode = null) {
     <h2>Account aanmaken</h2>
     <p class="small muted" style="margin-top:0">Na het aanmaken bevestig je je e-mailadres, stel je tweestapsverificatie (2FA) in en wacht je op goedkeuring door de beheerder.</p>
     ${cellarCode ? '<div class="notice small" style="margin-bottom:12px">Je vraagt een eigen proefnotitieomgeving aan vanuit je wijnkelder. Na goedkeuring kun je die twee koppelen. Heb je hier al een account? Neem dan contact op met de beheerder.</div>' : ""}
+    ${groupToken ? '<div class="notice small" style="margin-bottom:12px">Na goedkeuring ben je meteen lid van de groep waarvoor je bent uitgenodigd.</div>' : ""}
     <form id="regform" class="stack" autocomplete="on">
       ${field("Voornaam", '<input type="text" name="first_name" maxlength="40" autocomplete="given-name" required>', "In de app zien anderen alleen je voornaam.")}
       ${field("Achternaam", '<input type="text" name="last_name" maxlength="60" autocomplete="family-name" required>', "Alleen zichtbaar voor de beheerder, om je aanmelding te kunnen goedkeuren.")}
@@ -2421,7 +2431,7 @@ async function renderRegister(cellarCode = null) {
       ${authError()}
       <button class="btn primary block" type="submit">Account aanmaken</button>
     </form>
-    <p class="small" style="margin:14px 0 0"><a href="#/">Ik heb al een account</a></p>`));
+    <p class="small" style="margin:14px 0 0"><a href="${groupToken ? `#/uitnodiging/${esc(groupToken)}/inloggen` : "#/"}">Ik heb al een account</a></p>`));
   const form = $("#regform");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2431,7 +2441,7 @@ async function renderRegister(cellarCode = null) {
     const btn = form.querySelector("button[type=submit]");
     busyButton(btn, true);
     try {
-      const res = await api("/api/auth/register", { method: "POST", body: { first_name: d.first_name, last_name: d.last_name, email: d.email, password: d.password, ...(cellarCode ? { cellar_code: cellarCode } : {}) } });
+      const res = await api("/api/auth/register", { method: "POST", body: { first_name: d.first_name, last_name: d.last_name, email: d.email, password: d.password, ...(cellarCode ? { cellar_code: cellarCode } : {}), ...(groupToken ? { group_token: groupToken } : {}) } });
       messageScreen("Kijk in je mail", `${res.message} Open de link in die mail om verder te gaan.`);
     } catch (err) {
       showAuthError(err.message);
@@ -2602,6 +2612,50 @@ function applySpaces(res) {
   state.wines = null;
 }
 
+const inviteText = (g) => `Ik nodig je uit voor de groep "${g.name}" in Wijnproefnotities. Open de link om lid te worden:`;
+function groupInvite(g) {
+  const id = esc(g.id);
+  const link = g.link ? `
+      <p class="small muted" style="margin:4px 0 0">Wie de link opent, kan lid worden. Geldig tot en met ${esc(fmtDate(g.link.expires_at))}.</p>
+      <div class="btn-row"><a class="btn whatsapp" href="https://wa.me/?text=${esc(encodeURIComponent(`${inviteText(g)}\n${g.link.url}`))}" target="_blank" rel="noopener">${icons.whatsapp} WhatsApp</a>
+        <button type="button" class="btn" data-linkcopy="${id}">Link kopiëren</button></div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap">${navigator.share ? `<button type="button" class="linkbtn small" data-linkshare="${id}">Delen via een andere app</button>` : ""}<button type="button" class="linkbtn small" data-linkrevoke="${id}">Link intrekken</button></div>` : `
+      <p class="small muted" style="margin:4px 0 0">Stuur een link via WhatsApp of een andere app. Hij is 7 dagen geldig, ook voor mensen die nog geen account hebben.</p>
+      <button type="button" class="btn primary" data-linkcreate="${id}">Uitnodigingslink maken</button>`;
+  return `<div class="stack group-invite"><b>Uitnodigen</b>${link}
+      <form class="invite-form" data-invite="${id}"><input type="email" name="email" placeholder="Of op e-mailadres" aria-label="E-mailadres van een gebruiker" required><button class="btn" type="submit">Uitnodigen</button></form>
+      <p class="small muted" style="margin:6px 0 0">Op e-mailadres kan alleen bij wie al een goedgekeurd account heeft.</p></div>`;
+}
+
+/** Uitnodigingslink van een groep (#/uitnodiging/<code>): ingelogd lid worden, anders eerst inloggen of een account aanmaken. */
+async function renderInviteLink(token) {
+  const current = routeGuard();
+  render(authShell('<div class="loading"><div class="spinner dark"></div></div>'));
+  let g;
+  try { g = await api("/api/auth/group-link", { method: "POST", body: { token } }); } catch (err) {
+    if (current()) messageScreen(err.code === "link_invalid" ? "Deze link werkt niet meer" : "Dat lukte niet", err.message, "#/", state.token ? "Naar mijn proefnotities" : "Naar inloggen");
+    return;
+  }
+  if (!current()) return;
+  const base = `#/uitnodiging/${esc(token)}`;
+  render(authShell(`
+    <h2>Uitnodiging voor ${esc(g.name)}</h2>
+    <p>${esc(g.owner_name)} nodigt je uit voor deze groep in Wijnproefnotities. Leden zien elkaars flessen en notities in de groep en kunnen samen proeven. Wat je privé houdt, blijft privé.</p>
+    ${state.token ? `<div class="stack"><p class="small muted" style="margin:0">Je bent ingelogd als ${esc(state.user.name)}.</p>${authError()}
+      <button type="button" class="btn primary block" id="joingroup">Lid worden</button><a class="btn block" href="#/">Nu niet</a></div>`
+    : `<div class="stack"><a class="btn primary block" href="${base}/inloggen">Ik heb al een account</a><a class="btn block" href="${base}/registreren">Account aanmaken</a>
+      <p class="small muted" style="margin:10px 0 0">Een nieuw account wordt eerst goedgekeurd door de beheerder. Daarna ben je meteen lid.</p></div>`}`));
+  $("#joingroup")?.addEventListener("click", async (e) => {
+    busyButton(e.currentTarget, true);
+    try {
+      const res = await api("/api/spaces/join", { method: "POST", body: { token } });
+      applySpaces(res);
+      toast(`Je bent lid van ${res.joined}`);
+      location.hash = "#/groepen";
+    } catch (err) { showAuthError(err.message); busyButton($("#joingroup"), false); }
+  });
+}
+
 async function renderGroups() {
   const current = routeGuard();
   await loadMe().catch(() => {});
@@ -2623,8 +2677,7 @@ async function renderGroups() {
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><h3 style="margin:0">${esc(g.name)}</h3>${owner ? '<span class="lock-badge">maker</span>' : ""}</div>
         <ul class="members">${g.members.map((m) => `<li>${avatarNamed(m.id, m.name)} ${esc(m.name)}${m.status === "invited" ? ' <i class="muted small">(uitgenodigd)</i>' : ""}${m.role === "owner" ? ' <i class="muted small">(maker)</i>' : ""}
           ${owner && m.id !== me ? `<button class="linkbtn small" data-remove="${esc(g.id)}|${esc(m.id)}" aria-label="Verwijder ${esc(m.name)}">verwijderen</button>` : ""}</li>`).join("")}</ul>
-        ${owner ? `<form class="invite-form" data-invite="${esc(g.id)}"><input type="email" name="email" placeholder="E-mailadres van een gebruiker" required><button class="btn" type="submit">Uitnodigen</button></form>
-          <p class="small muted" style="margin:6px 0 0">Alleen goedgekeurde gebruikers van Wijnproefnotities kunnen worden uitgenodigd.</p>
+        ${owner ? `${groupInvite(g)}
           <div class="btn-row" style="margin-top:10px"><button class="btn" data-rename="${esc(g.id)}">Naam wijzigen</button>${g.id !== "adt" ? `<button class="btn danger" data-delete="${esc(g.id)}">Groep verwijderen</button>` : ""}</div>`
           : `<button class="btn danger block" style="margin-top:10px" data-leave="${esc(g.id)}">Groep verlaten</button>`}
       </div>`;
@@ -2649,13 +2702,25 @@ async function renderGroups() {
   }));
   $$("[data-remove]").forEach((b) => b.addEventListener("click", () => {
     const [sid, uid] = b.dataset.remove.split("|");
-    if (confirm(`${userName(uid) === "Onbekend" ? "Dit lid" : userName(uid)} uit de groep verwijderen? Flessen van dit lid waar alleen dit lid een notitie bij heeft, gaan mee naar diens privé-omgeving.`)) act(() => api(`/api/spaces/${encodeURIComponent(sid)}/members/${encodeURIComponent(uid)}`, { method: "DELETE" }));
+    if (confirm(`${userName(uid) === "Onbekend" ? "Dit lid" : userName(uid)} uit de groep verwijderen? Flessen van dit lid waar alleen dit lid een notitie bij heeft, gaan mee naar diens privé-omgeving.${spaceById(sid)?.link ? " De uitnodigingslink van de groep vervalt." : ""}`)) act(() => api(`/api/spaces/${encodeURIComponent(sid)}/members/${encodeURIComponent(uid)}`, { method: "DELETE" }));
   }));
   $$("[data-rename]").forEach((b) => b.addEventListener("click", () => {
     const name = prompt("Nieuwe naam van de groep", spaceById(b.dataset.rename)?.name || "");
     if (name) act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.rename)}`, { method: "PUT", body: { name } }));
   }));
   $$("[data-delete]").forEach((b) => b.addEventListener("click", () => { if (confirm("Deze groep verwijderen? Dit kan alleen als er geen flessen meer in staan.")) act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.delete)}`, { method: "DELETE" }), "Groep verwijderd"); }));
+  $$("[data-linkcreate]").forEach((b) => b.addEventListener("click", () => act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.linkcreate)}/link`, { method: "POST", body: {} }))));
+  $$("[data-linkcopy]").forEach((b) => b.addEventListener("click", async () => {
+    const { url } = spaceById(b.dataset.linkcopy).link;
+    toast((await copyText(url)) ? "Link gekopieerd" : url);
+  }));
+  $$("[data-linkshare]").forEach((b) => b.addEventListener("click", () => {
+    const g = spaceById(b.dataset.linkshare);
+    navigator.share({ title: "Wijnproefnotities", text: inviteText(g), url: g.link.url }).catch(() => {});
+  }));
+  $$("[data-linkrevoke]").forEach((b) => b.addEventListener("click", () => {
+    if (confirm("De uitnodigingslink intrekken? Wie hem al heeft, kan er dan niets meer mee, en wie zich via de link heeft aangemeld maar nog niet is goedgekeurd, wordt geen lid van de groep. Je kunt daarna een nieuwe link maken.")) act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.linkrevoke)}/link`, { method: "DELETE" }), "Link ingetrokken");
+  }));
   $$("[data-invite]").forEach((f) => f.addEventListener("submit", (e) => {
     e.preventDefault();
     act(() => api(`/api/spaces/${encodeURIComponent(f.dataset.invite)}/invite`, { method: "POST", body: { email: new FormData(f).get("email") } }), "Uitnodiging verstuurd");
@@ -2723,6 +2788,7 @@ async function renderAdmin() {
         <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA: ${MFA_NL[u.mfa_method] || "uit"}</div>
         <div class="small muted">Aangemeld ${u.created_at ? esc(fmtDate(u.created_at)) : "—"}</div></div></div>
       ${u.cellar_request ? `<div class="notice small" style="margin-top:8px">Aangevraagd vanuit de eigen wijnkelder van <b>${esc(u.cellar_request)}</b></div>` : ""}
+      ${u.group_request ? `<div class="notice small" style="margin-top:8px">Uitgenodigd door <b>${esc(u.group_request_by)}</b> voor de groep <b>${esc(u.group_request)}</b>; wordt na goedkeuring lid</div>` : ""}
       ${limitsBlock(u)}
       ${cellarBlock(u)}
       ${btns.length || upgradeBtn ? `<div class="btn-row" style="margin-top:10px">${upgradeBtn}${btns.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}" data-id="${esc(u.id)}" data-name="${esc(u.name)}" data-cellar="${esc(u.cellar_request || "")}">${l}</button>`).join("")}</div>` : ""}
@@ -2959,7 +3025,7 @@ async function renderPrivacy() {
   if (!current()) return;
   const sec = (title, html) => `<h3 style="margin:18px 0 6px">${title}</h3>${html}`;
   const body = `
-    <p class="muted small" style="margin-top:0">Laatst bijgewerkt: 8 december 2026</p>
+    <p class="muted small" style="margin-top:0">Laatst bijgewerkt: 23 december 2026</p>
     <p>Wijnproefnotities is een kleinschalige, niet-commerciële app voor het bijhouden van wijnproefnotities, beheerd door Tije (de beheerder). Hier lees je welke gegevens de app gebruikt en waarom.</p>
     ${sec("Welke gegevens", `<ul>
       <li><b>Je account</b>: voornaam, achternaam, e-mailadres, je wachtwoord (alleen als onomkeerbare hash) en je tweestapsverificatie (het geheim van de authenticator-app versleuteld; codes per e-mail en herstelcodes alleen als hash).</li>
@@ -2969,6 +3035,7 @@ async function renderPrivacy() {
     ${sec("Wie wat ziet", `<ul>
       <li>Je <b>privé-omgeving</b> zie alleen jij.</li>
       <li>In een <b>groep</b> zien alle leden de flessen en notities van de groep; notities die je privé zet niet.</li>
+      <li>Een <b>uitnodigingslink</b> voor een groep toont aan wie hem heeft de naam van de groep en de voornaam van de maker, geen leden of flessen. Meld je je via zo'n link aan, dan bewaart de app tot de goedkeuring voor welke groep dat was.</li>
       <li>Een <b>openbare deellink</b> (alleen aan te zetten door wie de fles toevoegde) is zichtbaar voor iedereen die de link heeft: de fles en de gedeelde notities, met voornamen; privé-notities nooit.</li>
       <li>Anderen zien alleen je <b>voornaam</b>. De beheerder ziet ook je achternaam, e-mailadres, de status van je account en hoeveel notities je maakt, maar niet de inhoud van je privé-omgeving.</li>
     </ul>`)}
