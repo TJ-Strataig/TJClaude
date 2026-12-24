@@ -404,6 +404,9 @@ button.choice { width: 100%; border-width: 1px 0 0; background: none; font: inhe
 .copyright { text-align: center; margin: 24px 0 8px; }
 .auth-card { width: 100%; max-width: 452px; padding: 26px 16px 8px; border: 0; }
 .auth-card h2 { margin-bottom: 12px; }
+.or { display: flex; align-items: center; gap: 10px; margin: 16px 0; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.passkey-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .steps-list { padding-left: 20px; margin: 8px 0 14px; }
 .steps-list li + li { margin-top: 10px; }
 code.secret { display: inline-block; font-size: 1rem; letter-spacing: .08em; background: var(--soft); padding: 6px 10px; border-radius: 8px; margin-top: 6px; overflow-wrap: anywhere; }

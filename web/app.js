@@ -1,5 +1,6 @@
 // Wijnproefnotities – mobiele webapp (vanilla JS, geen build-stap nodig)
 import { AROMA_GROUPS, aromasIn, METHOD_LABEL, TASTING, WINE_COLORS, WSET_AROMA_GROUPS, WSET_COLORS } from "./tasting.js";
+import { canCreateHere, createPasskey, deviceName, passkeysSupported, usePasskey } from "./passkeys.js";
 
 // Leeg = zelfde adres als de app (productie op Cloudflare Pages); anders een apart API-adres (lokaal ontwikkelen).
 const API = String(window.WIJN_CONFIG?.apiUrl || "").replace(/\/+$/, "");
@@ -67,6 +68,7 @@ const state = {
   token: store.get("wijn_token"),
   user: loadJson("wijn_user", null),
   meLoaded: false, // /api/me opnieuw geladen in deze sessie
+  askPasskey: false, // de eenmalige vraag om een passkey in te stellen moet nog worden getoond
   wines: null,
   filters: { ...EMPTY_FILTERS, ...loadJson("wijn_filters", {}) },
   draft: null,
@@ -197,6 +199,7 @@ function logout({ quiet = false } = {}) {
   state.cellar = null;
   state.cellarFlow = null;
   state.meLoaded = false;
+  state.askPasskey = false;
   store.set("wijn_token", null);
   store.set("wijn_user", null);
   if (/^#\/uitnodiging\//.test(location.hash)) return route(); // sessie verlopen: de uitnodiging blijft in beeld
@@ -384,11 +387,12 @@ function route() {
   }
   if (!state.meLoaded) {
     render('<div class="loading" style="min-height:100dvh;align-items:center"><div class="spinner dark"></div></div>');
-    loadMe().then(() => route()).catch(() => {});
+    loadMe().then(checkPasskeyQuestion).then(() => route()).catch(() => {});
     return;
   }
   // Nog niet overgestapt (sessie van vóór het afschaffen van de pincode): eerst overstappen.
   if (state.user.account?.needs_upgrade && state.user.mail_ready) return renderUpgrade();
+  if (state.askPasskey) return renderPasskeyQuestion();
   const hash = location.hash.replace(/^#\/?/, "");
   const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "registreren" && parts[1]) {
@@ -2124,6 +2128,7 @@ async function renderProfile() {
     try { state.wines = await api("/api/wines"); } catch (e) { toast(e.message); }
   }
   try { await loadMe(); } catch { /* niet kritiek */ }
+  const canUsePasskeys = (await passkeyPlace()).here;
   const wines = state.wines || [];
   const me = state.user;
   if (!current()) return;
@@ -2143,7 +2148,7 @@ async function renderProfile() {
   render(shell({
     title: "Profiel", active: "profile",
     body: `<div class="card" style="display:flex;align-items:center;gap:14px">${avatar(me.id, "lg")}<div><h2>${esc(me.name)}</h2><div class="muted small">${DEMO ? "Bezoeker van de demo, alleen kijken" : "Ingelogd op dit apparaat"}</div></div></div>
-    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. ${pinUser ? "Inloggen met een pincode kan niet meer; vraag de beheerder om een overstaplink." : "Zonder je 2FA-code komt niemand binnen, maar was jij dat niet? Kies dan voor de zekerheid hieronder een nieuw wachtwoord."}</div>` : ""}
+    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. ${pinUser ? "Inloggen met een pincode kan niet meer; vraag de beheerder om een overstaplink." : "Zonder je tweede stap (2FA) komt niemand binnen, maar was jij dat niet? Kies dan voor de zekerheid hieronder een nieuw wachtwoord."}</div>` : ""}
     ${state.user.invites?.length ? `<a class="notice" style="display:block;margin-top:12px;text-decoration:none;color:inherit" href="#/groepen">📩 Je hebt ${state.user.invites.length === 1 ? "een uitnodiging" : `${state.user.invites.length} uitnodigingen`} voor een groep. Bekijken →</a>` : ""}
     <div class="stack" style="margin-top:12px">
       <a class="btn block" href="#/groepen">👥 Groepen${mySpaceList().filter((s2) => s2.kind === "group").length ? ` (${mySpaceList().filter((s2) => s2.kind === "group").length})` : ""}</a>
@@ -2155,9 +2160,13 @@ async function renderProfile() {
     <div id="cellarsection"></div>
     ${pinUser ? `<div class="section-title">Account</div>
     <div class="notice">Inloggen met een pincode kan niet meer. Vraag de beheerder om een overstaplink: daarmee stel je je e-mailadres, wachtwoord en 2FA in.</div>` : `<div class="section-title">Account</div>
-    <div class="card small">${esc(acc.email || "")}<br>Tweestapsverificatie: ${MFA_NL[acc.mfa_method] || "uit"}${acc.mfa_method === "totp" ? ` · herstelcodes over: ${acc.recovery_codes_left ?? 0}` : ""}
-      ${acc.mfa_method === "email" ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="totp">Overstappen op authenticator-app</button></div>' : ""}
-      ${acc.mfa_method === "totp" && acc.email_mfa_allowed ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="email">Overstappen op code per e-mail</button></div>' : ""}
+    <div class="card small">${esc(acc.email || "")}<br>Tweestapsverificatie: ${MFA_NL[acc.mfa_method] || "uit"}${acc.mfa_method === "totp" || acc.mfa_method === "passkey" ? ` · herstelcodes over: ${acc.recovery_codes_left ?? 0}` : ""}
+      ${acc.mfa_method === "passkey" ? `<p class="small muted" style="margin:8px 0 0">Je logt in zonder wachtwoord. Je wachtwoord heb je nog nodig voor wijzigingen hieronder, en samen met een herstelcode als je apparaat kwijt is.</p>
+      ${(acc.passkeys || []).map((k) => `<div class="passkey-row"><div><b>${esc(k.label)}</b><div class="muted">Aangemaakt ${esc(fmtDate(k.created_at))}${k.last_used_at ? ` · laatst gebruikt ${esc(fmtDate(k.last_used_at))}` : ""}<br>${k.backed_up ? "Gesynchroniseerd met je andere apparaten" : "Alleen op dit apparaat of deze sleutel"}</div></div>
+        ${acc.passkeys.length > 1 ? `<button type="button" class="linkbtn small" data-passkeydel="${esc(k.id)}" data-name="${esc(k.label)}">Verwijderen</button>` : ""}</div>`).join("")}` : ""}
+      ${canUsePasskeys ? `<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="passkey">${acc.mfa_method === "passkey" ? "Nog een passkey toevoegen" : "Overstappen op een passkey"}</button></div>` : ""}
+      ${acc.mfa_method === "email" || acc.mfa_method === "passkey" ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="totp">Overstappen op authenticator-app</button></div>' : ""}
+      ${(acc.mfa_method === "totp" || acc.mfa_method === "passkey") && acc.email_mfa_allowed ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="email">Overstappen op code per e-mail</button></div>' : ""}
       <form class="stack hidden" id="mfaswitch" style="margin-top:10px">
         <p class="small" style="margin:0" id="mfaswitchtext"></p>
         ${field("Wachtwoord", '<input type="password" name="password" autocomplete="current-password" required>')}
@@ -2203,12 +2212,32 @@ async function renderProfile() {
       messageScreen("Account verwijderd", "Je account en je gegevens zijn verwijderd. Je krijgt hierover nog een bevestiging per mail.");
     } catch (err) { toast(err.message); busyButton(btn, false); }
   });
+  $$("[data-passkeydel]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(`De passkey "${b.dataset.name}" verwijderen? Je kunt er dan niet meer mee inloggen. Is het apparaat kwijt, kies dan daarna ook "Uitloggen op alle apparaten".`)) return;
+    try {
+      await api("/api/account/passkeys/delete", { method: "POST", body: { id: b.dataset.passkeydel } });
+      toast("Passkey verwijderd");
+      renderProfile();
+    } catch (err) { toast(err.message); }
+  }));
+  const toPasskey = async (password, btn) => {
+    busyButton(btn, true);
+    try {
+      const r = await addPasskey("/api/account/passkeys", { password });
+      if (r.stage === "added") { toast("Passkey toegevoegd"); renderProfile(); return; }
+      passkeyDone(r, "#/profiel");
+    } catch (err) { toast(err.message); busyButton(btn, false); }
+  };
   $$("[data-mfaswitch]").forEach((b) => b.addEventListener("click", () => {
     const f = $("#mfaswitch");
-    f.dataset.target = b.dataset.mfaswitch;
-    $("#mfaswitchtext").textContent = b.dataset.mfaswitch === "email"
-      ? "Bevestig met je wachtwoord. Daarna krijg je bij inloggen op een nieuw apparaat een code per e-mail in plaats van een code uit de app; je herstelcodes vervallen."
-      : "Bevestig met je wachtwoord. Daarna stel je de authenticator-app in.";
+    const target = b.dataset.mfaswitch;
+    if (target === "passkey" && justLoggedIn()) return toPasskey(undefined, b);
+    f.dataset.target = target;
+    const lost = acc.mfa_method === "passkey" ? "je passkeys en herstelcodes vervallen" : "je herstelcodes vervallen";
+    $("#mfaswitchtext").textContent = target === "email"
+      ? `Bevestig met je wachtwoord. Daarna log je in met je wachtwoord en een code per e-mail; ${lost}.`
+      : target === "passkey" ? "Bevestig met je wachtwoord. Daarna maak je de passkey aan."
+        : `Bevestig met je wachtwoord. Daarna stel je de authenticator-app in${acc.mfa_method === "passkey" ? "; je passkeys vervallen" : ""}.`;
     f.classList.remove("hidden");
     f.querySelector("input").focus();
   }));
@@ -2216,6 +2245,7 @@ async function renderProfile() {
     e.preventDefault();
     const f = e.target;
     const password = String(new FormData(f).get("password"));
+    if (f.dataset.target === "passkey") return toPasskey(password, f.querySelector("button[type=submit]"));
     if (f.dataset.target === "email") {
       try {
         const r = await api("/api/account/2fa/email", { method: "POST", body: { password } });
@@ -2227,7 +2257,7 @@ async function renderProfile() {
     }
     renderTotpSetup({
       inShell: true,
-      intro: "Stel de authenticator-app in. Daarna vraagt Wijnproefnotities bij inloggen om een code uit die app in plaats van een code per e-mail.",
+      intro: "Stel de authenticator-app in. Daarna vraagt Wijnproefnotities bij inloggen om je wachtwoord en een code uit die app.",
       setup: () => api("/api/account/2fa/setup", { method: "POST", body: {} }),
       enable: (code) => api("/api/account/2fa/enable", { method: "POST", body: { code, password } }),
       onDone: (r) => showRecoveryCodes(r.recovery_codes, "De authenticator-app staat aan. Op je andere apparaten ben je uitgelogd.", () => {
@@ -2277,7 +2307,7 @@ const personalSpaceId = () => mySpaceList().find((s) => s.kind === "personal")?.
 /** Actieve leden van een omgeving (voor mede-proevers). */
 const spaceMembers = (spaceId) => (spaceById(spaceId)?.members || []).filter((m) => m.status === "active").map((m) => ({ id: m.id, name: m.name }));
 
-const MFA_NL = { totp: "authenticator-app", email: "code per e-mail" };
+const MFA_NL = { passkey: "passkey", totp: "authenticator-app", email: "code per e-mail" };
 const ENTRY_DEFAULTS = { day: 15, week: 30 }; // gelijk aan NEW_USER_DAY_LIMIT / NEW_USER_WEEK_LIMIT op de server
 /** "3 van 15", of "3 (onbeperkt)" als er geen limiet is. */
 const usedOf = (n, limit) => (limit == null ? `${n} (onbeperkt)` : `${n} van ${limit}`);
@@ -2312,9 +2342,123 @@ function messageScreen(title, text, linkHref = "#/", linkLabel = "Naar inloggen"
 /** Inloggen vanaf een uitnodigingslink (#/uitnodiging/<code>/inloggen): daarna terug naar die uitnodiging. */
 const inviteHash = () => location.hash.match(/^#\/uitnodiging\/\w+/)?.[0] || null;
 
+// ---------- passkeys ----------
+/** Een passkey hoort bij één adres. here = dit is dat adres en deze browser kan ermee overweg. */
+let passkeyPlacePromise = null;
+function passkeyPlace() {
+  if (DEMO || !passkeysSupported()) return Promise.resolve({ here: false, origin: null });
+  passkeyPlacePromise ??= api("/api/auth/config")
+    .then(({ passkey_origin: origin }) => ({ here: origin === location.origin, origin: origin || null }))
+    .catch(() => { passkeyPlacePromise = null; return { here: false, origin: null }; });
+  return passkeyPlacePromise;
+}
+
+/** Zo kort na het inloggen vraagt de server je wachtwoord niet nog eens (RECENT_LOGIN_MS, met een minuut marge). */
+const justLoggedIn = () => Date.now() - (state.user?.auth_at || 0) < 9 * 60_000;
+
+/** Passkey aanmaken op dit apparaat en opslaan bij het account. */
+async function addPasskey(path, extra = {}) {
+  const { challenge_id, options } = await api(`${path}/options`, { method: "POST", body: extra });
+  const response = await createPasskey(options);
+  return api(path, { method: "POST", body: { challenge: extra.challenge, challenge_id, response, label: deviceName() } });
+}
+
+/** Overgestapt op een passkey: sessie bijwerken, herstelcodes tonen en verder naar het gevraagde scherm. */
+function passkeyDone(r, hash) {
+  if (r.token) setSession(r.token, r.user);
+  state.askPasskey = false;
+  showRecoveryCodes(r.recovery_codes, r.token ? "Je passkey staat aan. Op je andere apparaten ben je uitgelogd." : r.message, () => {
+    if (!r.token) return messageScreen("Bijna klaar", r.message);
+    if (hash) history.replaceState(null, "", hash);
+    route();
+  });
+}
+
+/** Ingelogd: naar waar je was (bijv. Beheer na opnieuw inloggen), anders het overzicht. */
+function afterLogin(res) {
+  setSession(res.token, res.user);
+  const next = store.get("wijn_after_login");
+  store.set("wijn_after_login", null);
+  location.hash = inviteHash() || (next === "#/beheer" ? next : "#/");
+  route();
+}
+
+/** Knop om met een passkey in te loggen. Op een ander adres dan waar de passkeys bij horen: een verwijzing daarheen. */
+function passkeyLoginBlock() {
+  return passkeysSupported() ? '<div id="passkeylogin"><button type="button" class="btn block">🔑 Inloggen met een passkey</button><p class="small" role="alert" style="color:var(--danger);margin:6px 0 0"></p></div>' : "";
+}
+function bindPasskeyLogin() {
+  const box = $("#passkeylogin");
+  if (!box) return;
+  const btn = box.querySelector("button");
+  const error = box.querySelector("p");
+  passkeyPlace().then(({ here, origin }) => {
+    if (!here && origin) box.innerHTML = `<p class="small muted" style="margin:0">Inloggen met een passkey kan op <a href="${esc(origin)}">${esc(origin.replace(/^https?:\/\//, ""))}</a>.</p>`;
+  });
+  btn.addEventListener("click", async () => {
+    busyButton(btn, true);
+    error.textContent = "";
+    try {
+      const { challenge_id, options } = await api("/api/auth/passkey/options", { method: "POST", body: {} });
+      const response = await usePasskey(options);
+      afterLogin(await api("/api/auth/passkey", { method: "POST", body: { challenge_id, response } }));
+    } catch (err) {
+      if (/goedkeuring/.test(err.message)) return messageScreen("Bijna klaar", err.message);
+      error.textContent = err.message;
+      busyButton(btn, false);
+    }
+  });
+}
+
+/** Alleen vragen als het hier en nu ook kan: het juiste adres, en een apparaat dat zelf passkeys maakt. Anders een volgende keer. */
+async function checkPasskeyQuestion() {
+  state.askPasskey = !!state.user.account?.ask_passkey && (await passkeyPlace()).here && (await canCreateHere());
+}
+
+/** Eenmalige vraag aan wie nog met een code inlogt. */
+function renderPasskeyQuestion() {
+  const byApp = state.user.account.mfa_method === "totp";
+  render(authShell(`
+    <h2>Voortaan inloggen met een passkey?</h2>
+    <p style="margin-top:0">Dan log je in met Face ID, je vingerafdruk of de pincode van je apparaat. Dat is makkelijker en veiliger: je hebt geen wachtwoord en geen ${byApp ? "code uit je authenticator-app" : "code uit je mail"} meer nodig, en een passkey werkt niet op een nagemaakte site.</p>
+    <ul class="small" style="padding-left:20px">
+      <li>De passkey vervangt je huidige ${byApp ? "authenticator-app" : "code per e-mail"}.</li>
+      <li>Je krijgt herstelcodes voor als je apparaat kwijt is. Bewaar die goed.</li>
+      <li>Op je andere apparaten word je uitgelogd.</li>
+    </ul>
+    <form id="passkeyform" class="stack">
+      <div id="passkeypw" class="${justLoggedIn() ? "hidden" : ""}">${field("Bevestig met je wachtwoord", '<input type="password" name="password" autocomplete="current-password">')}</div>
+      ${authError()}
+      <button class="btn primary block" type="submit">Passkey instellen</button>
+      <button class="btn block" type="button" id="notnow">Nu niet</button>
+      <p class="small muted" style="margin:10px 0 0">We vragen dit één keer. Later instellen kan altijd onder Profiel → Account.</p>
+    </form>`));
+  $("#passkeyform").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button[type=submit]");
+    const password = String(new FormData(e.target).get("password")) || undefined;
+    showAuthError("");
+    busyButton(btn, true);
+    try {
+      passkeyDone(await addPasskey("/api/account/passkeys", { password }));
+    } catch (err) {
+      if (err.code === "password_required") $("#passkeypw").classList.remove("hidden");
+      showAuthError(err.message);
+      busyButton(btn, false);
+    }
+  });
+  $("#notnow").addEventListener("click", () => {
+    state.askPasskey = false;
+    api("/api/account/passkeys/not-now", { method: "POST", body: {} }).catch(() => { /* geen verbinding: dan een volgende keer nog eens */ });
+    route();
+  });
+}
+
 function renderLogin() {
+  const passkey = passkeyLoginBlock();
   render(authShell(`
     <h2>Inloggen</h2>
+    ${passkey && `${passkey}<p class="or small muted">of met je wachtwoord</p>`}
     <form id="loginform" class="stack" autocomplete="on">
       ${field("E-mailadres", '<input type="email" name="email" autocomplete="username" required>')}
       ${field("Wachtwoord", '<input type="password" name="password" autocomplete="current-password" required>')}
@@ -2325,6 +2469,7 @@ function renderLogin() {
       <a href="#/vergeten">Wachtwoord vergeten?</a><a href="#/registreren">Account aanmaken</a></p>
     <p class="small muted" style="margin:14px 0 0">Logde je vroeger in met een pincode? Dat kan niet meer. Vraag de beheerder om een overstaplink.</p>
     <p class="small muted" style="margin:14px 0 0"><a href="#/privacy">Privacy: wat we met je gegevens doen</a></p>`));
+  bindPasskeyLogin();
   const form = $("#loginform");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2344,11 +2489,11 @@ function renderLogin() {
           enable: (code) => api("/api/auth/2fa/enable", { method: "POST", body: { challenge: res.challenge, code } }),
           onDone: (r) => showRecoveryCodes(r.recovery_codes, r.message || "", () => finish(r)),
         });
-        if (!res.email_allowed) app();
-        else renderMfaChoice({
+        renderMfaChoice({
           intro: "Je e-mailadres is bevestigd. Kies hoe je bij het inloggen op een nieuw apparaat bevestigt dat jij het bent (tweestapsverificatie).",
+          onPasskey: async () => passkeyDone(await addPasskey("/api/auth/2fa/passkey", { challenge: res.challenge }), inviteHash() || "#/"),
           onApp: app,
-          onEmail: async () => finish(await api("/api/auth/2fa/email", { method: "POST", body: { challenge: res.challenge } })),
+          onEmail: res.email_allowed && (async () => finish(await api("/api/auth/2fa/email", { method: "POST", body: { challenge: res.challenge } }))),
         });
       }
     } catch (err) {
@@ -2359,11 +2504,13 @@ function renderLogin() {
 }
 
 function renderTotpPrompt(challenge, method = "totp") {
-  let recovery = false;
+  const byPasskey = method === "passkey";
+  let recovery = byPasskey;
   const byMail = method === "email";
   const draw = () => {
     render(authShell(`
       <h2>Tweestapsverificatie</h2>
+      ${byPasskey ? `<p class="muted small" style="margin-top:0">Je account gebruikt een passkey.</p>${passkeyLoginBlock()}<p class="or small muted">of met een herstelcode</p>` : ""}
       <p class="muted small" style="margin-top:0">${byMail ? "We hebben een code van 6 cijfers naar je e-mailadres gestuurd. De code is 10 minuten geldig. Geen mail? Kijk ook in je spam." : recovery ? "Vul een van je herstelcodes in (bijvoorbeeld abcde-12345). Elke code werkt één keer." : "Open je authenticator-app en vul de 6 cijfers in die bij Wijnproefnotities staan."}</p>
       <form id="totpform" class="stack">
         ${recovery
@@ -2372,9 +2519,11 @@ function renderTotpPrompt(challenge, method = "totp") {
         ${authError()}
         <button class="btn primary block" type="submit">Inloggen</button>
       </form>
-      <p class="small" style="margin:14px 0 0;display:flex;justify-content:space-between;gap:10px"><button class="linkbtn small" id="togglerec">${byMail ? "Stuur een nieuwe code" : recovery ? "Toch een code uit de app gebruiken" : "Telefoon niet bij de hand? Herstelcode gebruiken"}</button><a href="#/">Annuleren</a></p>`));
-    $("#totpform input").focus();
-    $("#togglerec").addEventListener("click", async () => {
+      <p class="small" style="margin:14px 0 0;display:flex;justify-content:space-between;gap:10px">${byPasskey ? "<span>Ook geen herstelcode? Vraag de beheerder om je 2FA uit te zetten.</span>" : `<button class="linkbtn small" id="togglerec">${byMail ? "Stuur een nieuwe code" : recovery ? "Toch een code uit de app gebruiken" : "Telefoon niet bij de hand? Herstelcode gebruiken"}</button>`}<a href="#/" id="cancel2fa">Annuleren</a></p>`));
+    bindPasskeyLogin();
+    if (!byPasskey) $("#totpform input").focus();
+    $("#cancel2fa").addEventListener("click", (e) => { if ((location.hash || "#/") === "#/") { e.preventDefault(); route(); } });
+    $("#togglerec")?.addEventListener("click", async () => {
       if (!byMail) { recovery = !recovery; draw(); return; }
       try { toast((await api("/api/auth/2fa/resend", { method: "POST", body: { challenge } })).message); } catch (err) { showAuthError(err.message); }
     });
@@ -2385,12 +2534,8 @@ function renderTotpPrompt(challenge, method = "totp") {
       busyButton(btn, true);
       try {
         const res = await api("/api/auth/2fa", { method: "POST", body: { challenge, code: new FormData(form).get("code") } });
-        setSession(res.token, res.user);
-        // Terug naar waar je was (bijv. Beheer na opnieuw inloggen), anders het overzicht.
-        const next = store.get("wijn_after_login");
-        store.set("wijn_after_login", null);
-        location.hash = inviteHash() || (next === "#/beheer" ? next : "#/");
-        route();
+        afterLogin(res);
+        if (byPasskey) toast("Nieuw apparaat? Voeg onder Profiel een passkey toe.");
       } catch (err) {
         if (/goedkeuring/.test(err.message)) return messageScreen("Bijna klaar", err.message);
         showAuthError(err.message);
@@ -2401,23 +2546,31 @@ function renderTotpPrompt(challenge, method = "totp") {
   draw();
 }
 
-/** 2FA kiezen: code per e-mail (makkelijkst) of authenticator-app (veiligst). */
-function renderMfaChoice({ intro, onEmail, onApp, inShell = false }) {
+/** 2FA kiezen: passkey (als dat hier kan), code per e-mail (niet voor de beheerder) of authenticator-app. */
+async function renderMfaChoice({ intro, onPasskey, onEmail, onApp, inShell = false }) {
+  const current = routeGuard();
+  const { here } = await passkeyPlace();
+  if (!current()) return;
+  if (!here && !onEmail) return onApp();
   const inner = `
     <h2>Tweestapsverificatie</h2>
     <p class="small" style="margin-top:0">${esc(intro)}</p>
     <div class="stack">
-      <button type="button" class="btn primary block mfa-opt" id="mfaemail"><b>📧 Code per e-mail</b><span class="small">Makkelijkst. Log je in op een nieuw apparaat, dan krijg je een code in je mail.</span></button>
-      <button type="button" class="btn block mfa-opt" id="mfaapp"><b>📱 Authenticator-app</b><span class="small">Veiligst. Ook wie in je mailbox komt, kan dan niet inloggen. Je hebt een app als Google of Microsoft Authenticator nodig.</span></button>
+      ${here ? '<button type="button" class="btn primary block mfa-opt" id="mfapasskey"><b>🔑 Passkey</b><span class="small">Makkelijkst en veiligst. Je logt in met Face ID, je vingerafdruk of de pincode van je apparaat, zonder wachtwoord.</span></button>' : ""}
+      ${onEmail ? `<button type="button" class="btn ${here ? "" : "primary "}block mfa-opt" id="mfaemail"><b>📧 Code per e-mail</b><span class="small">Log je in op een nieuw apparaat, dan krijg je een code in je mail.</span></button>` : ""}
+      <button type="button" class="btn block mfa-opt" id="mfaapp"><b>📱 Authenticator-app</b><span class="small">Ook wie in je mailbox komt, kan dan niet inloggen. Je hebt een app als Google of Microsoft Authenticator nodig.</span></button>
       ${authError()}
     </div>`;
   render(inShell ? shell({ title: "2FA kiezen", nav: false, body: `<div class="card">${inner}</div>` }) : authShell(inner));
   $("#mfaapp").addEventListener("click", onApp);
-  $("#mfaemail").addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    try { await onEmail(); } catch (err) { showAuthError(err.message); btn.disabled = false; }
-  });
+  for (const [id, action] of [["#mfapasskey", onPasskey], ["#mfaemail", onEmail]]) {
+    $(id)?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      showAuthError("");
+      try { await action(); } catch (err) { showAuthError(err.message); btn.disabled = false; }
+    });
+  }
 }
 
 /** 2FA instellen: link naar de authenticator-app en de sleutel om over te nemen, daarna een eerste code. */
@@ -2461,7 +2614,7 @@ function showRecoveryCodes(codes, message, onContinue) {
   render(authShell(`
     <h2>Je herstelcodes</h2>
     ${message ? `<div class="notice" style="margin-bottom:12px">${esc(message)}</div>` : ""}
-    <p class="small" style="margin-top:0">Ben je je telefoon kwijt? Dan kun je met een van deze codes inloggen (elke code werkt één keer). Bewaar ze op een veilige plek, bijvoorbeeld in je wachtwoordmanager. Je ziet ze maar één keer.</p>
+    <p class="small" style="margin-top:0">Ben je je telefoon kwijt? Dan log je in met je wachtwoord en een van deze codes (elke code werkt één keer). Bewaar ze op een veilige plek, bijvoorbeeld in je wachtwoordmanager. Je ziet ze maar één keer.</p>
     <div class="codes">${codes.map((c) => `<code>${esc(c)}</code>`).join("")}</div>
     <button type="button" class="btn block" id="copycodes" style="margin-top:10px">Kopieer alle codes</button>
     <label class="check" style="margin-top:14px"><input type="checkbox" id="saved"> Ik heb deze codes veilig bewaard</label>
@@ -2596,7 +2749,7 @@ function renderUpgradeLink(token) {
 /** Angela, Dorien, Tije: verplicht overstappen van pincode naar e-mail + wachtwoord + 2FA. */
 function renderUpgrade(forceForm = false) {
   const a = state.user.account || {};
-  const header = `<div class="notice" style="margin-bottom:14px">De app is uitgebreid met eigen accounts voor nieuwe gebruikers. Daarom stap je over van je pincode op inloggen met <b>e-mail, wachtwoord en een extra code (2FA): per e-mail of uit een app</b>. Dit doe je één keer; daarna werkt je pincode niet meer.</div>`;
+  const header = `<div class="notice" style="margin-bottom:14px">De app is uitgebreid met eigen accounts voor nieuwe gebruikers. Daarom stap je over van je pincode op inloggen met <b>e-mail, wachtwoord en een tweede stap (2FA): een passkey, een code per e-mail of een code uit een app</b>. Dit doe je één keer; daarna werkt je pincode niet meer.</div>`;
   const logoutLink = '<button class="linkbtn small" id="uplogout" style="margin-top:16px">Uitloggen</button>';
   if (forceForm || !a.has_password || !a.email) {
     render(shell({ title: "Overstappen (1/3)", nav: false, body: `${header}
@@ -2647,18 +2800,18 @@ function renderUpgrade(forceForm = false) {
         route();
       }),
     });
-    if (!a.email_mfa_allowed) { app(); return; }
     renderMfaChoice({
       inShell: true,
       intro: "Laatste stap (3/3): kies hoe je bij het inloggen op een nieuw apparaat bevestigt dat jij het bent.",
+      onPasskey: async () => passkeyDone(await addPasskey("/api/account/passkeys")),
       onApp: app,
-      onEmail: async () => {
+      onEmail: a.email_mfa_allowed && (async () => {
         const r = await api("/api/account/2fa/email", { method: "POST", body: {} });
         setSession(r.token, state.user);
         toast("Je bent overgestapt. Je pincode werkt niet meer.");
         location.hash = "#/";
         route();
-      },
+      }),
     });
     return;
   }
@@ -3086,10 +3239,10 @@ async function renderPrivacy() {
   if (!current()) return;
   const sec = (title, html) => `<h3 style="margin:18px 0 6px">${title}</h3>${html}`;
   const body = `
-    <p class="muted small" style="margin-top:0">Laatst bijgewerkt: 23 december 2026</p>
+    <p class="muted small" style="margin-top:0">Laatst bijgewerkt: 24 december 2026</p>
     <p>Wijnproefnotities is een kleinschalige, niet-commerciële app voor het bijhouden van wijnproefnotities, beheerd door Tije (de beheerder). Hier lees je welke gegevens de app gebruikt en waarom.</p>
     ${sec("Welke gegevens", `<ul>
-      <li><b>Je account</b>: voornaam, achternaam, e-mailadres, je wachtwoord (alleen als onomkeerbare hash) en je tweestapsverificatie (het geheim van de authenticator-app versleuteld; codes per e-mail en herstelcodes alleen als hash).</li>
+      <li><b>Je account</b>: voornaam, achternaam, e-mailadres, je wachtwoord (alleen als onomkeerbare hash) en je tweestapsverificatie (het geheim van de authenticator-app versleuteld; codes per e-mail en herstelcodes alleen als hash). Gebruik je een passkey, dan bewaart de app alleen de publieke sleutel, het soort apparaat en wanneer je hem het laatst gebruikte. Je vingerafdruk of gezichtsherkenning blijft op je apparaat.</li>
       <li><b>Wat je zelf invult</b>: flessen, proefnotities, foto's van etiketten, mede-proevers en namen van gasten, en eventueel waar je een wijn kocht en voor welke prijs.</li>
       <li><b>Beveiliging</b>: per dag het aantal (foute) inlogpogingen, mails en uitnodigingen, deels per netwerk (je IP-adres; bij IPv6 ingekort). Deze tellers worden na 30 dagen gewist.</li>
     </ul><p>De app houdt geen bezoekersstatistieken bij en gebruikt geen advertenties of volgcookies. Op je apparaat bewaart de app alleen je inlogsessie en je instellingen.</p>`)}
