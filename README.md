@@ -76,7 +76,7 @@ Zelfde techniek als in de wijnkelder (WebAuthn, `worker/src/passkeys.ts`, `web/p
 - **Meer apparaten:** passkeys synchroniseren meestal via iCloud of Google. Op een ander apparaat log je in met de QR-code die de browser toont; daarna voeg je daar in Profiel een eigen passkey toe (max. 10).
 - **Apparaat kwijt:** log in met je wachtwoord en een herstelcode, of laat de beheerder 2FA uitzetten.
 - **Terug naar een code** kan in Profiel met je wachtwoord; je passkeys vervallen dan.
-- **Een passkey hoort bij het domein van `APP_URL`.** Verandert dat domein, dan werken bestaande passkeys niet meer en heeft iedereen een herstelcode nodig. Op het oude adres `wijnnotities.pages.dev` verwijst het inlogscherm naar het juiste adres.
+- **Een passkey hoort bij het domein van `APP_URL`.** Verandert dat domein, dan werken bestaande passkeys niet meer en heeft iedereen een herstelcode nodig. Op het oude adres `wijnnotities.pages.dev` verwijst het inlogscherm naar het juiste adres. Staat de app nog vanaf het oude adres op het beginscherm, dan legt de app uit hoe je hem opnieuw toevoegt (een link zou een browservenster binnen de app openen).
 
 ### Overstappen (Angela, Dorien en Tije)
 
