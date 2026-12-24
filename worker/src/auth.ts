@@ -17,7 +17,7 @@ export interface SessionUser {
   name: string;
   role: string; // admin | user
   legacy: boolean; // Angela, Dorien, Tije
-  mfa: boolean; // ingelogd met wachtwoord + 2FA (niet met pincode)
+  mfa: boolean; // ingelogd met een passkey, of met wachtwoord + 2FA (niet met pincode)
   auth_at: number; // tijdstip van de laatste aanmelding (wachtwoord + 2FA, pincode, of wachtwoordwijziging)
 }
 
@@ -78,6 +78,7 @@ export async function cleanupOld(env: Env, now = Date.now()): Promise<void> {
     env.DB.prepare("DELETE FROM daily_counters WHERE day < ?").bind(utcDay(now - 30 * 86400_000)),
     env.DB.prepare("DELETE FROM auth_tokens WHERE expires_at < ?").bind(now),
     env.DB.prepare("DELETE FROM email_codes WHERE expires_at < ?").bind(now),
+    env.DB.prepare("DELETE FROM passkey_challenges WHERE expires_at < ?").bind(now),
   ]);
 }
 
@@ -100,7 +101,7 @@ export interface BlockInfo {
 /** onBlocked wordt aangeroepen bij de foute poging die een dagplafond bereikt (precies één keer per blokkade). */
 export type OnBlocked = (user: { id: string; name: string }, info: BlockInfo) => void;
 
-/** Sessietoken. mfa = ingelogd met wachtwoord + 2FA (vereist voor beheer); iat = tijdstip van de aanmelding. */
+/** Sessietoken. mfa = ingelogd met een passkey of wachtwoord + 2FA (vereist voor beheer); iat = tijdstip van de aanmelding. */
 export async function createToken(env: Env, user: Pick<UserRow, "id" | "session_version">, mfa = false): Promise<string> {
   const now = Date.now();
   return signPayload(env, { u: user.id, v: user.session_version, m: mfa ? 1 : 0, iat: now, exp: now + SESSION_DAYS * 86400_000 });

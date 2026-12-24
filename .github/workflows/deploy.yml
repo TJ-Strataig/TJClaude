@@ -128,7 +128,7 @@ jobs:
           # bewaren (ondanks no-cache in _headers) en ziet niet iedereen meteen de nieuwe versie.
           V="${GITHUB_SHA::12}"
           sed -i -E "s/(href|src)=\"(styles\.css|config\.js|app\.js)\"/\1=\"\2?v=$V\"/" public/index.html
-          sed -i "s#\"\./tasting\.js\"#\"./tasting.js?v=$V\"#" public/app.js
-          [ "$(grep -c "?v=$V" public/index.html)" = 3 ] && grep -q "tasting.js?v=$V" public/app.js
+          sed -i -E "s#\"\./(tasting|passkeys)\.js\"#\"./\1.js?v=$V\"#" public/app.js
+          [ "$(grep -c "?v=$V" public/index.html)" = 3 ] && [ "$(grep -cE "(tasting|passkeys)\.js\?v=$V" public/app.js)" = 2 ]
           ../worker/node_modules/.bin/wrangler pages deploy --branch main --commit-dirty=true
           echo "::notice::De app staat op ${{ steps.appurl.outputs.url }}"
