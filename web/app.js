@@ -513,6 +513,7 @@ async function renderList() {
         <label class="search">${icons.search}<input id="q" type="search" placeholder="Zoek op naam, druif, aroma…" value="${esc(state.filters.q)}" autocomplete="off"></label>
         <button class="btn filter-btn" id="openfilters" aria-label="Filters">${icons.filter}<span class="count hidden" id="fcount"></span></button>
       </div>
+      <div id="moved"></div>
       <div id="cellarsync"></div>
       <div class="active-filters" id="chips"></div>
       <div class="listmeta"><span class="muted small" id="count"></span>
@@ -531,6 +532,7 @@ async function renderList() {
   });
   $("#openfilters").addEventListener("click", openFilterSheet);
   drawSyncButton();
+  passkeyPlace().then(({ here, origin }) => { if (!here && origin && isInstalled() && $("#moved")) showMoved($("#moved"), origin); });
   $$("[data-space]").forEach((b) => b.addEventListener("click", () => {
     state.filters.space = b.dataset.space;
     saveFilters();
@@ -2353,6 +2355,22 @@ function passkeyPlace() {
   return passkeyPlacePromise;
 }
 
+/**
+ * App op het beginscherm vanaf het oude adres. Een link naar het nieuwe adres opent dan een browservenster binnen de app;
+ * alleen opnieuw op het beginscherm zetten helpt. Daarom uitleg met een kopieerknop in plaats van een link.
+ */
+const isInstalled = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+function showMoved(box, origin) {
+  const host = origin.replace(/^https?:\/\//, "");
+  box.innerHTML = `<div class="notice small" style="margin-bottom:14px"><b>Zet de app opnieuw op je beginscherm</b>
+    <p style="margin:6px 0">Deze app gebruikt nog het oude adres. Inloggen met een passkey werkt alleen op ${esc(host)}.</p>
+    <ol style="margin:0 0 10px;padding-left:20px"><li>Kopieer het adres en open het in Safari (iPhone) of Chrome (Android).</li>
+      <li>iPhone: Deel-knop → “Zet op beginscherm”. Android: menu → “Toevoegen aan startscherm”.</li>
+      <li>Verwijder deze oude app en log in de nieuwe in. Je wijnen en notities staan er gewoon.</li></ol>
+    <button type="button" class="btn">Adres kopiëren</button></div>`;
+  box.querySelector("button").addEventListener("click", async () => toast((await copyText(origin)) ? "Adres gekopieerd" : origin));
+}
+
 /** Zo kort na het inloggen vraagt de server je wachtwoord niet nog eens (RECENT_LOGIN_MS, met een minuut marge). */
 const justLoggedIn = () => Date.now() - (state.user?.auth_at || 0) < 9 * 60_000;
 
@@ -2393,7 +2411,8 @@ function bindPasskeyLogin() {
   const btn = box.querySelector("button");
   const error = box.querySelector("p");
   passkeyPlace().then(({ here, origin }) => {
-    if (!here && origin) box.innerHTML = `<p class="small muted" style="margin:0">Inloggen met een passkey kan op <a href="${esc(origin)}">${esc(origin.replace(/^https?:\/\//, ""))}</a>.</p>`;
+    if (!here && origin && isInstalled()) showMoved(box, origin);
+    else if (!here && origin) box.innerHTML = `<p class="small muted" style="margin:0">Inloggen met een passkey kan op <a href="${esc(origin)}">${esc(origin.replace(/^https?:\/\//, ""))}</a>.</p>`;
   });
   btn.addEventListener("click", async () => {
     busyButton(btn, true);
