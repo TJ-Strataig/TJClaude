@@ -1,5 +1,5 @@
 import { WINE_TYPES } from "./ai";
-import { TASTING_ENUMS } from "./tasting";
+import { isMethod, methodOf, OTHER_METHOD_FIELDS, TASTING_ENUMS, WSET_AROMAS } from "./tasting";
 import { SessionUser } from "./auth";
 import { Env, HttpError, randomId } from "./util";
 import { activeSpace, personalSpaceId } from "./spaces";
@@ -15,19 +15,21 @@ export const WINE_FIELDS: Record<string, FieldKind> = {
   drink_from: "int", drink_until: "int", description: "text",
 };
 
-// Proefnotitie volgens het proefformulier (zie tasting.ts) plus persoonlijke velden.
+// Proefnotitie volgens SDEN of WSET (zie tasting.ts) plus persoonlijke velden.
 export const NOTE_FIELDS: Record<string, FieldKind> = {
-  tasted_on: "date", rating: "num",
+  method: "text", tasted_on: "date", rating: "num",
   clarity: "text", color_intensity: "text", color_hue: "text", color_note: "text",
   nose_condition: "text", nose_intensity: "text", nose_aromas: "list", oak: "text", development: "text", nose_note: "text",
   sweetness_level: "text", acidity_level: "text", palate_aromas: "list", alcohol_level: "text", tannin_level: "text",
   mouthfeel: "text", body_level: "text", flavor_intensity: "text", finish_level: "text", palate_note: "text",
   quality: "text", conclusion_note: "text",
+  nose_primary: "list", nose_secondary: "list", nose_tertiary: "list", palate_primary: "list", palate_secondary: "list", palate_tertiary: "list",
+  mousse: "text", readiness: "text",
   food_pairing: "text", occasion: "text", text: "text", buy_again: "bool", is_private: "bool",
   co_tasters: "list", guests: "list",
 };
 const LONG_TEXT = ["text", "description", "color_note", "nose_note", "palate_note", "conclusion_note"];
-const NOTE_LISTS = ["nose_aromas", "palate_aromas", "co_tasters", "guests"];
+const NOTE_LISTS = [...Object.keys(WSET_AROMAS), ...Object.values(WSET_AROMAS).flat(), "co_tasters", "guests"];
 
 /**
  * Zichtbaarheid in SQL. `?1` is de kijker. Een notitie hoort bij de maker (user_id) én de mede-proevers (co_tasters).
@@ -95,7 +97,20 @@ export function clean(input: Record<string, unknown>, fields: Record<string, Fie
     }
   }
   // domeincontroles
-  for (const [key, allowed] of Object.entries(TASTING_ENUMS)) {
+  if (fields === NOTE_FIELDS) {
+    if (out.method != null && !isMethod(out.method)) throw new HttpError(400, "Kies SDEN of WSET als methode");
+    out.method = methodOf(out);
+  }
+  const method = methodOf(out);
+  for (const key of OTHER_METHOD_FIELDS[method]) delete out[key];
+  if (method === "wset") {
+    for (const [all, parts] of Object.entries(WSET_AROMAS)) {
+      if (!parts.some((k) => k in out)) continue;
+      for (const k of parts) out[k] ??= "[]";
+      out[all] = JSON.stringify([...new Set(parts.flatMap((k) => JSON.parse(String(out[k])) as string[]))]);
+    }
+  }
+  for (const [key, allowed] of Object.entries(TASTING_ENUMS[method])) {
     if (out[key] != null && !allowed.includes(String(out[key]))) {
       throw new HttpError(400, `Ongeldige keuze voor ${key}: kies uit ${allowed.join(", ")}`);
     }
@@ -377,9 +392,9 @@ async function checkCoTasters(env: Env, authorId: string, raw: unknown, wineId: 
 
 /** De notitie van deze gebruiker bij deze wijn: als maker of als mede-proever. */
 async function findMyNote(env: Env, userId: string, wineId: string) {
-  return env.DB.prepare(`SELECT n.id, n.user_id, n.co_tasters FROM notes n WHERE n.wine_id = ?2 AND ${NOTE_MEMBER("n")} LIMIT 1`)
+  return env.DB.prepare(`SELECT n.id, n.user_id, n.co_tasters, n.method FROM notes n WHERE n.wine_id = ?2 AND ${NOTE_MEMBER("n")} LIMIT 1`)
     .bind(userId, wineId)
-    .first<{ id: string; user_id: string; co_tasters: string }>();
+    .first<{ id: string; user_id: string; co_tasters: string; method: string }>();
 }
 
 /**
@@ -391,9 +406,12 @@ export async function upsertNote(env: Env, user: SessionUser, wineId: string, bo
     .bind(user.id, wineId)
     .first<{ id: string; created_by: string; is_private: number; space_id: string }>();
   if (!wine) throw new HttpError(404, "Wijn niet gevonden");
-  const data = clean(body, NOTE_FIELDS);
-  const now = Date.now();
   const current = await findMyNote(env, user.id, wineId);
+  if (current && body.method && body.method !== current.method) {
+    throw new HttpError(409, "Er is al een proefnotitie met de andere methode bij deze fles. Ververs de app en bewerk die notitie.");
+  }
+  const data = clean({ ...body, method: current?.method ?? body.method }, NOTE_FIELDS);
+  const now = Date.now();
   const author = current?.user_id ?? user.id;
   if (current && current.user_id !== user.id) {
     // Mede-proevers bewerken de inhoud, niet wie er bij de notitie horen en ook niet of die privé is.

@@ -1,14 +1,16 @@
 /**
  * Omgevingen: ieder heeft een privé-omgeving (alleen jij) en kan groepen aanmaken.
- * De eigenaar nodigt bestaande, actieve gebruikers uit (op e-mailadres); de uitgenodigde moet accepteren.
+ * De eigenaar nodigt bestaande, actieve gebruikers uit (op e-mailadres); de uitgenodigde moet accepteren. Uitnodigen met
+ * een link kan ook, zie groupLinks.ts.
  * Flessen en notities in een groep zijn zichtbaar voor alle actieve leden van die groep.
  */
 import { SessionUser, releaseDailySlot, takeDailySlot } from "./auth";
+import { visibleGroupLinks } from "./groupLinks";
 import { appLink, mailReady, sendMail } from "./mail";
 import { Env, HttpError, randomId } from "./util";
 
 const MAX_GROUPS_OWNED = 20;
-const MAX_MEMBERS = 30;
+export const MAX_MEMBERS = 30;
 const INVITES_PER_DAY = 20; // uitnodigingen per gebruiker per dag (elke uitnodiging is een mail)
 
 export const personalSpaceId = (userId: string) => `p_${userId}`;
@@ -36,7 +38,7 @@ export async function activeSpace(env: Env, userId: string, spaceId: string) {
 
 /** Mijn omgevingen (met leden), openstaande uitnodigingen, en de namen van iedereen met wie ik een omgeving deel. */
 export async function mySpaces(env: Env, userId: string) {
-  const [spaces, members, invites] = await env.DB.batch([
+  const [[spaces, members, invites], links] = await Promise.all([env.DB.batch([
     env.DB.prepare(
       `SELECT s.id, s.name, s.kind, s.owner_id, s.default_public, m.role FROM spaces s
          JOIN space_members m ON m.space_id = s.id AND m.user_id = ?1 AND m.status = 'active'
@@ -52,7 +54,7 @@ export async function mySpaces(env: Env, userId: string) {
          JOIN spaces s ON s.id = m.space_id JOIN users o ON o.id = s.owner_id LEFT JOIN users i ON i.id = m.invited_by
        WHERE m.user_id = ?1 AND m.status = 'invited'`,
     ).bind(userId),
-  ]);
+  ]), visibleGroupLinks(env, userId)]);
   const people: Record<string, string> = {};
   const bySpace = new Map<string, unknown[]>();
   for (const m of members.results as { space_id: string; user_id: string; role: string; status: string; name: string }[]) {
@@ -62,7 +64,7 @@ export async function mySpaces(env: Env, userId: string) {
     bySpace.set(m.space_id, list);
   }
   return {
-    spaces: (spaces.results as Record<string, unknown>[]).map((s) => ({ ...s, members: bySpace.get(s.id as string) ?? [] })),
+    spaces: (spaces.results as Record<string, unknown>[]).map((s) => ({ ...s, members: bySpace.get(s.id as string) ?? [], link: links.get(s.id as string) ?? null })),
     invites: invites.results,
     people,
   };
@@ -74,7 +76,7 @@ function cleanName(v: unknown): string {
   return n;
 }
 
-async function requireOwnedGroup(env: Env, user: SessionUser, spaceId: string) {
+export async function requireOwnedGroup(env: Env, user: SessionUser, spaceId: string) {
   const s = await activeSpace(env, user.id, spaceId);
   if (!s) throw new HttpError(404, "Groep niet gevonden");
   if (s.kind !== "group") throw new HttpError(400, "Dit is je privé-omgeving; daar kun je niemand uitnodigen.");
@@ -146,7 +148,11 @@ export async function leaveGroup(env: Env, user: SessionUser, spaceId: string) {
   if (!s || s.kind !== "group") throw new HttpError(404, "Groep niet gevonden");
   if (s.owner_id === user.id) throw new HttpError(400, "Je hebt deze groep gemaakt. Verwijder de groep, of verwijder eerst de andere leden.");
   const moved = await takeOwnWinesHome(env, spaceId, user.id);
-  await env.DB.prepare("DELETE FROM space_members WHERE space_id = ? AND user_id = ?").bind(spaceId, user.id).run();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM space_members WHERE space_id = ? AND user_id = ?").bind(spaceId, user.id),
+    // Net als bij verwijderen (removeMember): anders kan wie vertrekt met dezelfde uitnodigingslink weer terugkomen.
+    env.DB.prepare("DELETE FROM group_links WHERE space_id = ?").bind(spaceId),
+  ]);
   return { ...(await mySpaces(env, user.id)), moved };
 }
 
@@ -154,7 +160,11 @@ export async function removeMember(env: Env, user: SessionUser, spaceId: string,
   await requireOwnedGroup(env, user, spaceId);
   if (memberId === user.id) throw new HttpError(400, "Je kunt jezelf niet verwijderen.");
   await takeOwnWinesHome(env, spaceId, memberId);
-  await env.DB.prepare("DELETE FROM space_members WHERE space_id = ? AND user_id = ?").bind(spaceId, memberId).run();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM space_members WHERE space_id = ? AND user_id = ?").bind(spaceId, memberId),
+    // Anders kan het verwijderde lid met dezelfde uitnodigingslink meteen weer terugkomen.
+    env.DB.prepare("DELETE FROM group_links WHERE space_id = ?").bind(spaceId),
+  ]);
   return mySpaces(env, user.id);
 }
 

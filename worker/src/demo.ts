@@ -153,7 +153,7 @@ function sameText(a: string, b: string): boolean {
 
 const profile = () => ({
   ...DEMO_VISITOR, role: "user", legacy: false, mfa: true, auth_at: 0, failed_logins_today: 0, ...demoSpaces(),
-  account: { email: "sophie@example.com", email_verified: true, has_password: true, mfa_method: "totp", email_mfa_allowed: true, recovery_codes_left: 8, needs_upgrade: false },
+  account: { email: "sophie@example.com", email_verified: true, has_password: true, mfa_method: "totp", email_mfa_allowed: true, recovery_codes_left: 8, needs_upgrade: false, passkeys: [], ask_passkey: false },
   usage: { today: 0, week: 2, day_limit: 15, week_limit: 30 }, mail_ready: true, ai_daily_limit: 5,
 });
 

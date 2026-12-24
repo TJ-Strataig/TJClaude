@@ -4,13 +4,21 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 
 **Wat kan de app?**
 
-- **Inloggen:** met e-mailadres, een sterk wachtwoord en 2FA: naar keuze een code per e-mail of een code uit een authenticator-app. Inloggen met een pincode kan niet meer; wie nog niet is overgestapt, krijgt van de beheerder een overstaplink (zie *Overstaplink*).
+- **Inloggen:** met een passkey (Face ID, vingerafdruk of de pincode van je apparaat, zonder wachtwoord), of met e-mailadres, een sterk wachtwoord en 2FA: een code per e-mail of uit een authenticator-app. Inloggen met een pincode kan niet meer; wie nog niet is overgestapt, krijgt van de beheerder een overstaplink (zie *Overstaplink*).
 - **Wijn toevoegen in drie stappen:**
   1. Foto van de voorkant maken of kiezen, en optioneel ook van het achteretiket.
   2. De AI (Claude) herkent de wijn op basis van één of beide foto's, en jij controleert het resultaat en keurt het goed.
   3. Proefnotitie invullen.
 - **Wat de AI invult:** producent, naam, jaartal, type, land, regio, appellation, classificatie, druiven, alcohol, flesformaat, drinkvenster en een korte achtergrond. Alles blijft aanpasbaar.
-- **De proefnotitie volgens het proefformulier:**
+- **Eerst de methode kiezen:** bij elke nieuwe proefnotitie kies je **SDEN** (het proefformulier) of **WSET** (niveau 3). De methode staat bij de notitie, op de deelpagina en in de CSV-export. Een opgeslagen notitie houdt zijn methode; notities van vóór deze keuze zijn SDEN. De indeling staat in `web/tasting.js` en `worker/src/tasting.ts` (houd ze gelijk).
+- **WSET (niveau 3):**
+  - **Uiterlijk:** helderheid, intensiteit en kleur, met de vaste WSET-kleurschaal per wijnsoort.
+  - **Geur:** conditie, geurintensiteit, primaire, secundaire en tertiaire aroma's, en ontwikkeling.
+  - **Smaak:** zoetheid, zuren, tannine, alcohol, body, mousse, smaakintensiteit, primaire, secundaire en tertiaire smaken, en afdronk. Waar WSET vijf stappen heeft, zijn dat er hier ook vijf (gemiddeld(-), gemiddeld, gemiddeld(+)).
+  - **Conclusie:** kwaliteitsniveau en drinkrijpheid, plus de persoonlijke score in sterren.
+  - De wijnkelder krijgt de aroma's als één lijst, en mousse en drinkrijpheid in de toelichting.
+  - Het WSET-schema is auteursrechtelijk beschermd en WSET is een merk; WSET vraagt schriftelijke toestemming voor reproductie ([voorwaarden](https://wsetglobal.com/qualifications/25.asp)).
+- **SDEN (het proefformulier):**
   - **Kleur:** helderheid, intensiteit en kleur (tint), met een kleurenkaart per wijntype.
   - **Geur:** zuiverheid, geurintensiteit, aroma's, houtgebruik en ontwikkeling.
   - **Smaak:** zoetgehalte, zuurgraad, aroma's, alcohol, tannine, mondgevoel, body, smaakintensiteit en afdronk.
@@ -50,28 +58,42 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 1. Op het inlogscherm: **Account aanmaken** met voornaam, achternaam, e-mailadres en wachtwoord. In de app zien anderen alleen de voornaam; de achternaam ziet alleen de beheerder (in **Beheer** en in de aanmeldmail).
 2. Bevestigen via de link in de e-mail (24 uur geldig, één keer te gebruiken).
 3. Inloggen en 2FA kiezen:
-   - **Code per e-mail** (makkelijkst): bij inloggen op een nieuw apparaat komt er een code van 6 cijfers in je mail (10 minuten geldig, één keer te gebruiken).
-   - **Authenticator-app** (veiligst; bijv. Google Authenticator, Microsoft Authenticator, 1Password): op de telefoon opent de knop de app direct, anders typ je de getoonde sleutel over. Daarna krijg je 10 herstelcodes voor als je telefoon kwijt is: bewaar die.
+   - **Passkey** (makkelijkst en veiligst): zie *Inloggen met een passkey*.
+   - **Code per e-mail**: bij inloggen op een nieuw apparaat komt er een code van 6 cijfers in je mail (10 minuten geldig, één keer te gebruiken).
+   - **Authenticator-app** (bijv. Google Authenticator, Microsoft Authenticator, 1Password): op de telefoon opent de knop de app direct, anders typ je de getoonde sleutel over. Daarna krijg je 10 herstelcodes voor als je telefoon kwijt is: bewaar die.
 
    Wisselen kan later onder **Profiel → Account** (met je wachtwoord).
 4. Tije krijgt een e-mail en keurt de aanmelding goed onder **Profiel → Beheer**. Pas daarna kan de nieuwe gebruiker de app gebruiken; die krijgt daarvan een e-mail.
 
 **Wachtwoordeisen:** minstens 12 tekens, niet je naam of e-mailadres, en niet voorkomend in bekende datalekken (gecontroleerd via [Have I Been Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords) met k-anonimiteit: alleen de eerste 5 tekens van een SHA-1-hash gaan de deur uit). Is die dienst onbereikbaar, dan gaat de aanmelding door zonder die controle.
 
+### Inloggen met een passkey
+
+Zelfde techniek als in de wijnkelder (WebAuthn, `worker/src/passkeys.ts`, `web/passkeys.js`, migratie `0018`).
+
+- **Eenmalige vraag:** wie nog een code gebruikt, krijgt bij de eerstvolgende keer openen de vraag om over te stappen. *Nu niet* wordt bij het account onthouden; later kan het onder **Profiel → Account**. De vraag komt alleen op het adres van `APP_URL` en op een apparaat dat zelf passkeys kan maken; anders blijft hij staan voor een volgende keer.
+- **De passkey vervangt de code** (per e-mail of uit de app). Instellen kan met je wachtwoord, of zonder als je minder dan 10 minuten geleden inlogde. Je krijgt 10 herstelcodes en op je andere apparaten word je uitgelogd.
+- **Meer apparaten:** passkeys synchroniseren meestal via iCloud of Google. Op een ander apparaat log je in met de QR-code die de browser toont; daarna voeg je daar in Profiel een eigen passkey toe (max. 10).
+- **Apparaat kwijt:** log in met je wachtwoord en een herstelcode, of laat de beheerder 2FA uitzetten.
+- **Passkey verwijderen** kan in Profiel met je wachtwoord, of zonder als je minder dan 10 minuten geleden inlogde. De laatste blijft staan. Een nieuw wachtwoord verwijdert geen passkeys: verwijder een passkey die je niet kent dus zelf.
+- **Terug naar een code** kan in Profiel met je wachtwoord; je passkeys vervallen dan.
+- **Een passkey hoort bij het domein van `APP_URL`.** Verandert dat domein, dan werken bestaande passkeys niet meer en heeft iedereen een herstelcode nodig. Op het oude adres `wijnnotities.pages.dev` verwijst het inlogscherm naar het juiste adres.
+
 ### Overstappen (Angela, Dorien en Tije)
 
 Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en de e-mail*), vroeg de app na het inloggen met pincode om eenmalig over te stappen (de pincode-login is inmiddels afgeschaft; zie *Overstaplink*): e-mailadres + wachtwoord kiezen, e-mail bevestigen en 2FA kiezen (code per e-mail of authenticator-app). Daarna werkt de pincode niet meer en log je overal opnieuw in met e-mail, wachtwoord en 2FA. Alle bestaande flessen en notities blijven gewoon in de groep **Angela, Dorien & Tije**. Geen goedkeuring nodig. Na elke afgeronde overstap krijgt de beheerder een mail (naam en e-mailadres); was jij of die persoon het niet, blokkeer het account dan direct in **Beheer**.
 
-**Tije eerst:** beheer (goedkeuren van nieuwe gebruikers) kan alleen na inloggen met e-mail, wachtwoord en 2FA. Als beheerder gebruik je altijd de authenticator-app, geen e-mailcode: wie het beheerdersaccount overneemt, kan gebruikers goedkeuren, verwijderen en hun 2FA uitzetten.
+**Tije eerst:** beheer (goedkeuren van nieuwe gebruikers) kan alleen na inloggen met e-mail, wachtwoord en 2FA. Als beheerder gebruik je een passkey of de authenticator-app, geen e-mailcode: wie het beheerdersaccount overneemt, kan gebruikers goedkeuren, verwijderen en hun 2FA uitzetten.
 
 ### Omgevingen en groepen
 
 - **Privé:** wat je hier toevoegt, ziet alleen jij. Dit is de standaard voor nieuwe gebruikers.
 - **Groepen** (onder **Profiel → Groepen**):
   - Iedereen kan groepen aanmaken (max. 20) en goedgekeurde gebruikers uitnodigen op e-mailadres (max. 30 leden per groep).
-  - Een uitnodiging moet eerst geaccepteerd worden; daarna zien de leden elkaars flessen in die groep en kunnen ze samen proeven (**👥 Geproefd door**) of een eigen notitie toevoegen.
+  - **Uitnodigingslink:** elk lid kan voor de groep een link maken en delen via WhatsApp of een andere app (één link per groep). De link is 7 dagen geldig en voor meer mensen te gebruiken; de maker van de groep kan hem intrekken. Hij vervalt ook als de maker een lid verwijdert of als een lid de groep verlaat. Wie een account heeft, wordt na bevestigen meteen lid. Wie nog geen account heeft, meldt zich via de link aan en wordt lid zodra de beheerder de aanmelding goedkeurt (in **Beheer** staat bij welke groep dat is). Zie `worker/src/groupLinks.ts` en migratie `0016`.
+  - Een uitnodiging per e-mail moet eerst geaccepteerd worden; daarna zien de leden elkaars flessen in die groep en kunnen ze samen proeven (**👥 Geproefd door**) of een eigen notitie toevoegen.
   - De maker kan de groep hernoemen, leden verwijderen en de groep verwijderen zolang er geen flessen in staan. Leden kunnen een groep verlaten.
-  - Max. 20 uitnodigingen per gebruiker per dag (elke uitnodiging is een mail; zo kan niemand het mailtegoed opmaken).
+  - Max. 20 uitnodigingen per e-mail per gebruiker per dag (elke uitnodiging is een mail; zo kan niemand het mailtegoed opmaken).
   - **Vertrekken of verwijderd worden:** je eigen flessen waar alleen jij een notitie bij hebt, gaan mee naar je privé-omgeving (zonder openbare deellink). Flessen waar anderen ook bij hebben geproefd, en je notities bij flessen van anderen, blijven in de groep.
   - Binnen een groep kan een notitie nog steeds **🔒 Alleen voor mij** zijn.
 - **Verplaatsen:** de maker van een fles kan die naar een andere omgeving verplaatsen, als alle proevers van die fles daar lid zijn.
@@ -92,7 +114,7 @@ Een dag is een UTC-dag (tot 01:00 of 02:00 Nederlandse tijd); de week is de afge
 Onder **Profiel → Beheer**: aanmeldingen goedkeuren of afwijzen, accounts blokkeren, deblokkeren en verwijderen, per gebruiker de limiet voor proefnotities instellen (per dag en per 7 dagen; leeg = standaard, 0 = geen nieuwe, of onbeperkt; je ziet ook het gebruik van vandaag en de afgelopen 7 dagen), en 2FA van een account uitzetten.
 
 - **2FA uitzetten:** die persoon stelt 2FA opnieuw in bij de volgende keer inloggen, en heeft daarvoor alleen het wachtwoord nodig. Doe dit dus alleen als je (bijvoorbeeld telefonisch) zeker weet dat het verzoek van die persoon zelf komt. De gebruiker krijgt er een mail over.
-- **Beheer kan tot 24 uur na het inloggen.** Daarna vraagt de app je opnieuw in te loggen met wachtwoord en 2FA-code. Zo kan iemand die je telefoon in handen krijgt terwijl je ingelogd bent, niet aan het beheer komen.
+- **Beheer kan tot 24 uur na het inloggen.** Daarna vraagt de app je opnieuw in te loggen (met je passkey, of met wachtwoord en 2FA-code). Zo kan iemand die je telefoon in handen krijgt terwijl je ingelogd bent, niet aan het beheer komen.
 - **Naam of e-mailadres van iemand wijzigen** kan (nog) niet in de app, wel in het Cloudflare-dashboard (D1 → `wijnapp` → Console), bijv. `UPDATE users SET email = 'nieuw@voorbeeld.nl' WHERE id = 'u_…';`.
 
 ### Demo
@@ -269,7 +291,8 @@ Inloggen met een pincode van 4 cijfers kan niet meer: met 5 pogingen per dag is 
   - Het overzicht, de notities en het toevoegen of wijzigen werken alleen na inloggen.
   - Wachtwoorden worden gehasht opgeslagen (PBKDF2-SHA256, 100.000 rondes, unieke salt per gebruiker); wachtwoorden daarnaast met een geheime "pepper" afgeleid van `SESSION_SECRET`, zodat een gelekte database alleen niet genoeg is om ze te kraken.
   - 2FA met een authenticator-app volgens TOTP (RFC 6238, 30 seconden, 6 cijfers). Een code werkt maar één keer. De 2FA-sleutel staat versleuteld (AES-GCM) in de database; herstelcodes alleen als hash. Na elke inlog met de app komt er een melding per mail.
-  - 2FA per e-mail: de code wordt pas verstuurd na het juiste wachtwoord, is 10 minuten geldig, werkt één keer, staat alleen als hash in de database en vervalt na 5 foute pogingen. Max. 10 codes per account per dag. Let op: wie je mailbox overneemt, kan via *Wachtwoord vergeten* ook je wachtwoord vervangen; met een code per e-mail is je mailbox dus in feite de sleutel. Daarom is de app de veiligste keuze en gebruikt de beheerder altijd de app.
+  - 2FA per e-mail: de code wordt pas verstuurd na het juiste wachtwoord, is 10 minuten geldig, werkt één keer, staat alleen als hash in de database en vervalt na 5 foute pogingen. Max. 10 codes per account per dag. Let op: wie je mailbox overneemt, kan via *Wachtwoord vergeten* ook je wachtwoord vervangen; met een code per e-mail is je mailbox dus in feite de sleutel. Daarom zijn een passkey en de app veiliger en kan de beheerder geen e-mailcode gebruiken.
+  - Passkeys: gebruikersverificatie (biometrie of pincode) is verplicht, elke opdracht werkt één keer en is 5 minuten geldig, en domein, afzender en handtekening worden gecontroleerd (`@simplewebauthn/server`). De database bevat alleen publieke sleutels. Na elke inlog en bij toevoegen of verwijderen komt er een mail. Max. 200 inlogpogingen per netwerk per dag.
   - Wisselen van 2FA-methode, je wachtwoord wijzigen en je account verwijderen kan alleen met je huidige wachtwoord (max. 10 foute pogingen per dag, ook als iemand je sessie heeft).
   - **Meldingen per mail** bij een gewijzigd wachtwoord (ook via *Wachtwoord vergeten*), een gewijzigde 2FA, 2FA uitgezet door de beheerder, en een verwijderd account.
   - Inloggen gaat in twee stappen: na het juiste wachtwoord krijg je alleen een kortlevend tussenbewijs waarmee je niets anders kunt dan de 2FA-code invoeren.

@@ -7,7 +7,7 @@
  * - Je flessen in groepen: waar anderen een eigen notitie bij hebben, blijft de fles voor hen bestaan en gaat over
  *   naar degene met de oudste notitie; anders wordt de fles verwijderd.
  * - Je notities: weg. Als mede-proever word je uit notities van anderen gehaald.
- * - Koppeling met de wijnkelder, e-maillinks, inlogcodes, dagtellers (ook die per netwerk) en foute pincodes per netwerk: weg.
+ * - Koppeling met de wijnkelder, e-maillinks, inlogcodes, passkeys, dagtellers (ook die per netwerk) en foute pincodes per netwerk: weg.
  */
 import { unlink } from "./cellar";
 import { SessionUser } from "./auth";
@@ -81,12 +81,16 @@ export async function eraseAccount(env: Env, userId: string): Promise<void> {
     ).bind(userId),
     env.DB.prepare("UPDATE space_members SET invited_by = NULL WHERE invited_by = ?").bind(userId),
     env.DB.prepare("DELETE FROM space_members WHERE user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM group_links WHERE created_by = ?").bind(userId), // een ander lid kan een nieuwe maken
+    env.DB.prepare("DELETE FROM group_link_requests WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM cellar_links WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM cellar_link_requests WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM cellar_grants WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM cellar_requests WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM auth_tokens WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM passkeys WHERE user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM passkey_challenges WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM login_attempts WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM daily_counters WHERE user_id = ?1 OR substr(user_id, 1, length(?2)) = ?2").bind(userId, `${userId}|`),
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId),

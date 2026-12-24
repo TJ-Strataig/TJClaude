@@ -344,7 +344,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .colorrow { display: flex; gap: 8px; align-items: center; }
 .colorrow input { flex: 1; min-width: 0; }
 .swatch { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0,0,0,.15); flex: none; vertical-align: -5px; }
-.swatch.empty { background: repeating-linear-gradient(45deg, var(--line) 0 4px, transparent 4px 8px) !important; }
+.swatch.empty { padding: 0; background: repeating-linear-gradient(45deg, var(--line) 0 4px, transparent 4px 8px) !important; }
 .swatch.big { width: 44px; height: 44px; }
 
 .picker { position: fixed; inset: 0; z-index: 70; }
@@ -374,6 +374,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .tnote { margin: 4px 0 0; font-size: .92rem; white-space: pre-wrap; }
 
 .choice { display: flex; gap: 14px; align-items: center; text-decoration: none; color: inherit; padding: 16px 0; }
+button.choice { width: 100%; border-width: 1px 0 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.method-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .choice b { font: 600 1.15rem/1.3 var(--font-serif); }
 .choice-icon { flex: none; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 14px; background: var(--soft); color: var(--accent); }
 .choice-icon svg { width: 26px; height: 26px; }
@@ -402,6 +404,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .copyright { text-align: center; margin: 24px 0 8px; }
 .auth-card { width: 100%; max-width: 452px; padding: 26px 16px 8px; border: 0; }
 .auth-card h2 { margin-bottom: 12px; }
+.or { display: flex; align-items: center; gap: 10px; margin: 16px 0; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.passkey-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .steps-list { padding-left: 20px; margin: 8px 0 14px; }
 .steps-list li + li { margin-top: 10px; }
 code.secret { display: inline-block; font-size: 1rem; letter-spacing: .08em; background: var(--soft); padding: 6px 10px; border-radius: 8px; margin-top: 6px; overflow-wrap: anywhere; }
@@ -417,7 +422,8 @@ code.secret { display: inline-block; font-size: 1rem; letter-spacing: .08em; bac
 .members { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
 .members li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .members .avatar { width: 24px; height: 24px; font-size: .7rem; }
-.invite-form { display: flex; gap: 8px; margin-top: 6px; }
+.group-invite { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.invite-form { display: flex; gap: 8px; }
 .invite-form input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 
 /* Demo: strook onder de kop */

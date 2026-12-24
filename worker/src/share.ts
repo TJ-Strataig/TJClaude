@@ -1,5 +1,5 @@
 import { getWine } from "./wines";
-import { TASTING } from "./tasting";
+import { METHOD_LABEL, methodOf, TASTING } from "./tasting";
 import { CSP_SHARE, Env, escapeHtml } from "./util";
 
 /** Voornamen bij de gebruikers-id's van deze fles (de interne id's komen niet op de openbare pagina). */
@@ -143,14 +143,15 @@ ${appLink ? `<a class="btn" href="${escapeHtml(appLink)}">Open in de wijnapp</a>
   });
 }
 
-/** Eén proefnotitie, per sectie van het proefformulier samengevat. */
+/** Eén proefnotitie, per sectie van de gebruikte methode samengevat. */
 function noteHtml(n: Record<string, any>, nameOf: (id: string) => string): string {
-  const sections = TASTING.map((sec) => {
+  const method = methodOf(n);
+  const sections = TASTING[method].map((sec) => {
     const parts: string[] = [];
     for (const f of sec.fields) {
       const v = n[f.key];
       if (f.kind === "aromas") {
-        if (Array.isArray(v) && v.length) parts.push(`aroma's: ${v.map((a: string) => escapeHtml(a)).join(", ")}`);
+        if (Array.isArray(v) && v.length) parts.push(`${escapeHtml(f.label.toLowerCase())}: ${v.map((a: string) => escapeHtml(a)).join(", ")}`);
       } else if (v) {
         parts.push(`${escapeHtml(f.label.toLowerCase())}: ${escapeHtml(v)}`);
       }
@@ -163,7 +164,7 @@ function noteHtml(n: Record<string, any>, nameOf: (id: string) => string): strin
   const who = [n.user_id, ...((n.co_tasters as string[]) ?? [])].map(nameOf);
   const guests = (n.guests as string[]) ?? [];
   const whoText = (who.length > 1 ? `${who.slice(0, -1).join(", ")} & ${who[who.length - 1]}` : who[0]) + (guests.length ? ` + ${guests.join(", ")}` : "");
-  return `<div class="note"><div class="who">${escapeHtml(whoText)}${n.rating != null ? ` <span class="stars">${stars(n.rating)}</span>` : ""}${n.tasted_on ? ` <span class="when">· geproefd ${escapeHtml(fmtDate(n.tasted_on))}</span>` : ""}</div>
+  return `<div class="note"><div class="who">${escapeHtml(whoText)}${n.rating != null ? ` <span class="stars">${stars(n.rating)}</span>` : ""}${n.tasted_on ? ` <span class="when">· geproefd ${escapeHtml(fmtDate(n.tasted_on))}</span>` : ""} <span class="when">· ${METHOD_LABEL[method]}</span></div>
 ${sections}${extra}
 ${n.text ? `<p>${escapeHtml(n.text).replace(/\n/g, "<br>")}</p>` : ""}${again}</div>`;
 }

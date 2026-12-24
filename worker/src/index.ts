@@ -10,7 +10,9 @@ import {
   accountState, adminAction, adminListUsers, adminSetLimits, changePassword, deleteOwnAccount, enableEmailForSession, enableEmailWithChallenge, enableTotpForSession, enableTotpWithChallenge, resendLoginCode, forgotPassword, loginPassword,
   register, resendVerification, resetPassword, setupTotpForSession, setupTotpWithChallenge, startUpgrade, verifyEmail, verifySecondFactor,
   adminUpgradeLink, upgradeWithLink,
+  addPasskeyForSession, authConfig, dismissPasskeyQuestion, passkeyLogin, passkeyLoginOptions, passkeyOptionsForSession, passkeySetupOptions, passkeySetupVerify, removePasskey,
 } from "./accounts";
+import { createGroupLink, groupLinkInfo, joinWithLink, revokeGroupLink } from "./groupLinks";
 import { mailReady } from "./mail";
 import { createGroup, deleteGroup, inviteToGroup, leaveGroup, mySpaces, removeMember, renameGroup, respondToInvite } from "./spaces";
 
@@ -73,7 +75,7 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
   if (method === "GET" && (m = path.match(/^\/s\/([\w-]+)$/))) return sharePage(env, url, m[1]);
 
   // ---- Accounts (openbaar): registreren, e-mail bevestigen, inloggen met wachtwoord + 2FA, wachtwoord vergeten ----
-  if (method === "GET" && path === "/api/auth/config") return json({ registration: mailReady(env), contact_email: env.CONTACT_EMAIL || null });
+  if (method === "GET" && path === "/api/auth/config") return json(authConfig(env));
   if (method === "POST" && path.startsWith("/api/auth/")) {
     const body = await readJson<Record<string, unknown>>(req);
     const background = (work: Promise<unknown>) => ctx.waitUntil(work);
@@ -87,8 +89,13 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
       case "/api/auth/2fa/enable": return json(await enableTotpWithChallenge(env, body));
       case "/api/auth/2fa/email": return json(await enableEmailWithChallenge(env, body));
       case "/api/auth/2fa/resend": return json(await resendLoginCode(env, body));
+      case "/api/auth/2fa/passkey/options": return json(await passkeySetupOptions(env, body));
+      case "/api/auth/2fa/passkey": return json(await passkeySetupVerify(env, body));
+      case "/api/auth/passkey/options": return json(await passkeyLoginOptions(env, ip));
+      case "/api/auth/passkey": return json(await passkeyLogin(env, body));
       case "/api/auth/forgot": return json(await forgotPassword(env, body, ip, background));
       case "/api/auth/reset": return json(await resetPassword(env, body));
+      case "/api/auth/group-link": return json(await groupLinkInfo(env, body));
       case "/api/auth/upgrade-link": return json(await upgradeWithLink(env, body, ip));
     }
   }
@@ -128,6 +135,10 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
       case "/api/account/2fa/setup": return json(await setupTotpForSession(env, user.id));
       case "/api/account/2fa/enable": return json(await enableTotpForSession(env, user.id, body));
       case "/api/account/2fa/email": return json(await enableEmailForSession(env, user.id, body));
+      case "/api/account/passkeys/options": return json(await passkeyOptionsForSession(env, user, body));
+      case "/api/account/passkeys": return json(await addPasskeyForSession(env, user.id, body));
+      case "/api/account/passkeys/delete": return json(await removePasskey(env, user, body));
+      case "/api/account/passkeys/not-now": return json(await dismissPasskeyQuestion(env, user.id));
       case "/api/account/password": return json(await changePassword(env, user.id, body));
       case "/api/account/delete": return json(await deleteOwnAccount(env, user.id, body));
     }
@@ -143,11 +154,11 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     return json({ error: "Stap eerst over op inloggen met e-mail, wachtwoord en 2FA", code: "upgrade_required" }, 403);
   }
 
-  // ---- Beheer: alleen de beheerder, en alleen met een inlog (wachtwoord + 2FA) van de afgelopen 24 uur ----
+  // ---- Beheer: alleen de beheerder, en alleen met een inlog (passkey, of wachtwoord + 2FA) van de afgelopen 24 uur ----
   if (path.startsWith("/api/admin/")) {
-    if (user.role !== "admin" || !user.mfa) throw new HttpError(403, "Alleen voor de beheerder, ingelogd met wachtwoord en 2FA.");
+    if (user.role !== "admin" || !user.mfa) throw new HttpError(403, "Alleen voor de beheerder, ingelogd met een passkey of met wachtwoord en 2FA.");
     if (Date.now() - user.auth_at > ADMIN_FRESH_MS) {
-      return json({ error: "Log voor beheer opnieuw in met je wachtwoord en 2FA-code (beheer kan tot 24 uur na het inloggen).", code: "reauth_required" }, 403);
+      return json({ error: "Log voor beheer opnieuw in (beheer kan tot 24 uur na het inloggen).", code: "reauth_required" }, 403);
     }
     if (method === "GET" && path === "/api/admin/users") return json(await adminListUsers(env));
     if (method === "POST" && (m = path.match(/^\/api\/admin\/users\/([\w-]+)\/(approve|reject|disable|enable|reset_2fa|delete)$/))) {
@@ -176,10 +187,13 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     if (method === "GET") return json(await mySpaces(env, user.id));
     if (method === "POST") return json(await createGroup(env, user, await readJson(req)));
   }
-  if ((m = path.match(/^\/api\/spaces\/([\w-]+)(?:\/(invite|accept|decline|leave))?$/))) {
+  if (method === "POST" && path === "/api/spaces/join") return json(await joinWithLink(env, user, await readJson(req)));
+  if ((m = path.match(/^\/api\/spaces\/([\w-]+)(?:\/(link|invite|accept|decline|leave))?$/))) {
     const [, spaceId, action] = m;
     if (method === "PUT" && !action) return json(await renameGroup(env, user, spaceId, await readJson(req)));
     if (method === "DELETE" && !action) return json(await deleteGroup(env, user, spaceId));
+    if (method === "POST" && action === "link") return json(await createGroupLink(env, user, spaceId));
+    if (method === "DELETE" && action === "link") return json(await revokeGroupLink(env, user, spaceId));
     if (method === "POST" && action === "invite") return json(await inviteToGroup(env, user, spaceId, await readJson(req)));
     if (method === "POST" && action === "accept") return json(await respondToInvite(env, user, spaceId, true));
     if (method === "POST" && action === "decline") return json(await respondToInvite(env, user, spaceId, false));

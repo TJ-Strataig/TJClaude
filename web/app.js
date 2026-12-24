@@ -1,5 +1,6 @@
 // Wijnproefnotities – mobiele webapp (vanilla JS, geen build-stap nodig)
-import { ALL_AROMAS, AROMA_GROUPS, TASTING, WINE_COLORS } from "./tasting.js";
+import { AROMA_GROUPS, aromasIn, METHOD_LABEL, TASTING, WINE_COLORS, WSET_AROMA_GROUPS, WSET_COLORS } from "./tasting.js";
+import { canCreateHere, createPasskey, deviceName, passkeysSupported, usePasskey } from "./passkeys.js";
 
 // Leeg = zelfde adres als de app (productie op Cloudflare Pages); anders een apart API-adres (lokaal ontwikkelen).
 const API = String(window.WIJN_CONFIG?.apiUrl || "").replace(/\/+$/, "");
@@ -67,6 +68,7 @@ const state = {
   token: store.get("wijn_token"),
   user: loadJson("wijn_user", null),
   meLoaded: false, // /api/me opnieuw geladen in deze sessie
+  askPasskey: false, // de eenmalige vraag om een passkey in te stellen moet nog worden getoond
   wines: null,
   filters: { ...EMPTY_FILTERS, ...loadJson("wijn_filters", {}) },
   draft: null,
@@ -197,8 +199,10 @@ function logout({ quiet = false } = {}) {
   state.cellar = null;
   state.cellarFlow = null;
   state.meLoaded = false;
+  state.askPasskey = false;
   store.set("wijn_token", null);
   store.set("wijn_user", null);
+  if (/^#\/uitnodiging\//.test(location.hash)) return route(); // sessie verlopen: de uitnodiging blijft in beeld
   if (quiet) { history.replaceState(null, "", "#/"); return; } // zonder opnieuw te routeren (de aanroeper toont zelf een scherm)
   if (location.hash && location.hash !== "#/") location.hash = "#/";
   else route();
@@ -386,7 +390,7 @@ function route() {
   closePicker();
   const rawHash = location.hash.replace(/^#\/?/, "");
   // Een link voor een echt account, geopend in het tabblad van de demo: eerst de demo uit.
-  if (DEMO && /^(bevestig|herstel|overstap|registreren|vergeten|wijnkelder-koppeling)\b/.test(rawHash)) return leaveDemo(location.hash);
+  if (DEMO && /^(bevestig|herstel|overstap|registreren|vergeten|uitnodiging|wijnkelder-koppeling)\b/.test(rawHash)) return leaveDemo(location.hash);
   if (rawHash.startsWith("wijnkelder-koppeling")) return renderCellarReturn(rawHash);
   const p0 = rawHash.split("/").filter(Boolean);
   if (p0[0] === "demo") return DEMO ? location.replace("#/") : renderDemoLogin();
@@ -398,15 +402,20 @@ function route() {
   if (!state.token) {
     if (p0[0] === "registreren") return renderRegister(p0[1]);
     if (p0[0] === "vergeten") return renderForgot();
+    if (p0[0] === "uitnodiging" && p0[1]) {
+      if (p0[2] === "inloggen") return renderLogin();
+      return p0[2] === "registreren" ? renderRegister(null, p0[1]) : renderInviteLink(p0[1]);
+    }
     return renderLogin();
   }
   if (!state.meLoaded) {
     render('<div class="loading" style="min-height:100dvh;align-items:center"><div class="spinner dark"></div></div>');
-    loadMe().then(() => route()).catch(() => {});
+    loadMe().then(checkPasskeyQuestion).then(() => route()).catch(() => {});
     return;
   }
   // Nog niet overgestapt (sessie van vóór het afschaffen van de pincode): eerst overstappen.
   if (state.user.account?.needs_upgrade && state.user.mail_ready) return renderUpgrade();
+  if (state.askPasskey) return renderPasskeyQuestion();
   const hash = location.hash.replace(/^#\/?/, "");
   const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "registreren" && parts[1]) {
@@ -423,6 +432,7 @@ function route() {
   }
   if (parts[0] === "profiel") return renderProfile();
   if (parts[0] === "groepen") return renderGroups();
+  if (parts[0] === "uitnodiging" && parts[1]) return renderInviteLink(parts[1]);
   if (parts[0] === "beheer") return renderAdmin();
   return renderList();
 }
@@ -911,11 +921,10 @@ function bindAcquisition(root) {
 
 const colorHex = (name) => {
   const k = norm(name);
-  for (const g of WINE_COLORS) for (const [c, hex] of g.colors) if (norm(c) === k) return hex;
+  for (const g of [...WINE_COLORS, ...WSET_COLORS]) for (const [c, hex] of g.colors) if (norm(c) === k) return hex;
   return null;
 };
 
-/** Proefnotitie volgens het proefformulier: Kleur, Geur, Smaak, Oordeel, plus persoonlijke velden. */
 /**
  * privacy: "wine" = eigen fles zonder notities van anderen (privé geldt voor fles én notitie),
  *          "note" = alleen deze notitie.
@@ -923,7 +932,7 @@ const colorHex = (name) => {
 function privacyField(n, privacy) {
   const label = privacy === "wine" ? "🔒 Alleen voor mij: deze fles en notitie zijn niet zichtbaar voor anderen" : "🔒 Alleen voor mij: deze notitie is niet zichtbaar voor anderen";
   return `<div class="privacy-box">
-    <label class="check"><input type="checkbox" name="is_private" ${n.is_private === 1 ? "checked" : ""}> <span>${label}</span></label>
+    <label class="check"><input type="checkbox" name="is_private" ${n.is_private ? "checked" : ""}> <span>${label}</span></label>
     <p class="small muted" style="margin:6px 0 0">Standaard is je proefnotitie zichtbaar voor alle gebruikers. Mede-proevers zien een privé-notitie ook. Privé-notities staan nooit op een openbare deelpagina.</p>
   </div>`;
 }
@@ -968,14 +977,42 @@ function bindTasters(root) {
   }));
 }
 
-function noteFields(n = {}, wineType = "", privacy = "note", tasters = null) {
+/** Methode van een notitie; notities van vóór de keuze zijn SDEN. */
+const methodOf = (n) => (n?.method === "wset" ? "wset" : "sden");
+
+/** Eerste stap van elke nieuwe proefnotitie: volgens welke methode? */
+function methodChoice() {
+  const option = (method, icon, text) => `<button type="button" class="card choice" data-method="${method}"><span class="choice-icon">${icon}</span><span><b>${METHOD_LABEL[method]}</b><br><span class="small muted">${text}</span></span></button>`;
+  return `<h2>Welke methode gebruik je?</h2>
+    <div class="stack" style="margin-top:8px">
+      ${option("sden", icons.list, "Het vertrouwde proefformulier: kleur, geur, smaak en oordeel, met het aromawiel.")}
+      ${option("wset", icons.bottle, "Niveau 3: uiterlijk, geur, smaak en conclusie, met een schaal van vijf stappen, primaire, secundaire en tertiaire aroma's en drinkrijpheid.")}
+    </div>
+    <p class="small muted">WSET is een merk van de Wine & Spirit Education Trust. Deze app is niet aan WSET verbonden.</p>`;
+}
+
+/** Wat al is ingevuld meenemen naar de gekozen methode; keuzes die daar niet bestaan vervallen. */
+function withMethod(note, method) {
+  const out = { ...note, method };
+  // Terug naar SDEN: de drie WSET-lijsten vormen samen de aroma's.
+  if (method === "sden") for (const part of ["nose", "palate"]) {
+    const all = ["primary", "secondary", "tertiary"].flatMap((k) => note[`${part}_${k}`] || []);
+    out[`${part}_aromas`] = [...new Set([...(note[`${part}_aromas`] || []), ...all])];
+  }
+  for (const f of TASTING[method].flatMap((sec) => sec.fields)) if (f.options && !f.options.includes(out[f.key])) out[f.key] = null;
+  return out;
+}
+
+/** Proefnotitie volgens SDEN of WSET, plus persoonlijke velden. */
+function noteFields(n = {}, wineType = "", privacy = "note", tasters = null, isNew = false) {
+  const method = methodOf(n);
   const sectionHtml = (sec) => `
     <section class="tsec" id="sec-${sec.key}">
       <h3 class="tsec-head">${sec.label}</h3>
       ${sec.fields.map((f) => {
         const label = `<span class="label">${f.label}${f.sub ? ` <i class="muted">(${f.sub})</i>` : ""}</span>`;
-        if (f.kind === "aromas") return `<div class="field">${label}${aromaField(f.key, n[f.key] || [], f.key === "palate_aromas")}</div>`;
-        if (f.kind === "color") return `<div class="field">${label}${colorField(f.key, n[f.key], wineType)}</div>`;
+        if (f.kind === "aromas") return `<div class="field">${label}${aromaField(f.key, n[f.key] || [])}</div>`;
+        if (f.kind === "color") return `<div class="field">${label}${colorField(f.key, n[f.key], wineType, method)}</div>`;
         const opts = f.options.map((o) => [o, f.hint?.[o] ? `${o} <i>(${f.hint[o]})</i>` : o]);
         return `<div class="field">${label}${chipRadios(f.key, opts, n[f.key])}</div>`;
       }).join("")}
@@ -983,11 +1020,13 @@ function noteFields(n = {}, wineType = "", privacy = "note", tasters = null) {
       ${field(`Toelichting ${sec.label.toLowerCase()} <i class="muted">(vrije tekst)</i>`, `<textarea name="${sec.note}" rows="2">${esc(n[sec.note] ?? "")}</textarea>`)}
     </section>`;
   return `<div class="stack">
-    <nav class="tnav" aria-label="Onderdelen">${TASTING.map((s2) => `<button type="button" data-jump="sec-${s2.key}">${s2.label}</button>`).join("")}</nav>
+    <input type="hidden" name="method" value="${method}">
+    <div class="method-row"><span>Methode: <b>${METHOD_LABEL[method]}</b></span>${isNew ? '<button type="button" class="linkbtn small" data-switch-method>Andere methode</button>' : ""}</div>
+    <nav class="tnav" aria-label="Onderdelen">${TASTING[method].map((s2) => `<button type="button" data-jump="sec-${s2.key}">${s2.label}</button>`).join("")}</nav>
     ${tasters ? tastersField(n, tasters) : ""}
     ${privacy === "none" || (tasters && !tasters.editable) ? "" : privacyField(n, privacy)}
     ${field("Geproefd op", `<input type="date" name="tasted_on" value="${esc(n.tasted_on ?? today())}">`)}
-    ${TASTING.map(sectionHtml).join("")}
+    ${TASTING[method].map(sectionHtml).join("")}
     <section class="tsec">
       <h3 class="tsec-head">Overig</h3>
       ${field("Past bij (eten)", textInput("food_pairing", n.food_pairing, 'placeholder="bv. lamsrack, oude kaas"'))}
@@ -998,19 +1037,19 @@ function noteFields(n = {}, wineType = "", privacy = "note", tasters = null) {
   </div>`;
 }
 
-function aromaField(name, values, isPalate) {
+function aromaField(name, values) {
   return `<div class="aromafield" data-name="${name}">
     <input type="hidden" name="${name}" data-json="1" value="${esc(JSON.stringify(values))}">
     <div class="tags aroma-tags"></div>
     <div class="btn-row" style="margin-top:8px">
-      <button type="button" class="btn" data-open-aromas>🎡 Aromawiel</button>
-      ${isPalate ? '<button type="button" class="btn" data-copy-nose>Zelfde als geur</button>' : ""}
+      <button type="button" class="btn" data-open-aromas>${name.endsWith("_aromas") ? "🎡 Aromawiel" : "Kies aroma's"}</button>
+      ${name.startsWith("palate_") ? '<button type="button" class="btn" data-copy-nose>Zelfde als geur</button>' : ""}
     </div>
   </div>`;
 }
 
-function colorField(name, value, wineType) {
-  return `<div class="colorfield" data-type="${esc(wineType || "")}">
+function colorField(name, value, wineType, method) {
+  return `<div class="colorfield" data-type="${esc(wineType || "")}" data-method="${method}">
     <div class="colorrow"><span class="swatch" aria-hidden="true"></span>
       <input type="text" name="${name}" value="${esc(value ?? "")}" placeholder="bv. robijnrood" autocapitalize="off">
       <button type="button" class="btn" data-open-colors>Kleurenkaart</button></div>
@@ -1035,9 +1074,9 @@ function initTastingWidgets(root) {
       }));
     };
     $("[data-open-aromas]", af).addEventListener("click", () =>
-      openAromaPicker(get(), af.dataset.name === "palate_aromas" ? "Aroma's bij smaak" : "Aroma's bij geur", (list) => { hidden.value = JSON.stringify(list); draw(); }));
+      openAromaPicker(get(), aromaTitle(af.dataset.name), WSET_AROMA_GROUPS[af.dataset.name.split("_")[1]] || AROMA_GROUPS, (list) => { hidden.value = JSON.stringify(list); draw(); }));
     $("[data-copy-nose]", af)?.addEventListener("click", () => {
-      const nose = root.querySelector('input[name="nose_aromas"]');
+      const nose = root.querySelector(`input[name="${af.dataset.name.replace("palate_", "nose_")}"]`);
       const list = JSON.parse(nose?.value || "[]");
       if (!list.length) return toast("Bij geur zijn nog geen aroma's gekozen");
       hidden.value = JSON.stringify([...new Set([...get(), ...list])]);
@@ -1054,15 +1093,21 @@ function initTastingWidgets(root) {
       sw.classList.toggle("empty", !hex);
     };
     input.addEventListener("input", draw);
-    $("[data-open-colors]", cf).addEventListener("click", () => openColorPicker(cf.dataset.type, input.value, (name) => { input.value = name; draw(); }));
+    $("[data-open-colors]", cf).addEventListener("click", () => openColorPicker(cf.dataset.method === "wset" ? WSET_COLORS : WINE_COLORS, cf.dataset.type, input.value, (name) => { input.value = name; draw(); }));
     draw();
   });
 }
 
 const aromaColor = (name) => {
   const k = norm(name);
-  for (const g of AROMA_GROUPS) for (const [, list] of g.subs) if (list.some((a) => norm(a) === k)) return g.color;
+  for (const g of [...AROMA_GROUPS, ...Object.values(WSET_AROMA_GROUPS).flat()]) for (const [, list] of g.subs) if (list.some((a) => norm(a) === k)) return g.color;
   return "#888";
+};
+
+const aromaTitle = (name) => {
+  const kind = { primary: "Primaire", secondary: "Secundaire", tertiary: "Tertiaire" }[name.split("_")[1]];
+  if (kind) return `${kind} ${name.startsWith("palate_") ? "smaken" : "aroma's"}`;
+  return name.startsWith("palate_") ? "Aroma's bij smaak" : "Aroma's bij geur";
 };
 
 let pickerEl = null;
@@ -1072,8 +1117,8 @@ function closePicker() {
   document.body.style.overflow = "";
 }
 
-/** Aromawiel als scherm-popup: categorie → subgroep → aroma's aantikken, plus zoeken en eigen aroma's. */
-function openAromaPicker(selected, title, onDone) {
+/** Aroma's kiezen (SDEN: aromawiel, WSET: per herkomst) als scherm-popup: categorie → subgroep → aroma's aantikken, plus zoeken en eigen aroma's. */
+function openAromaPicker(selected, title, groups, onDone) {
   let sel = [...selected];
   let active = 0;
   let q = "";
@@ -1086,7 +1131,7 @@ function openAromaPicker(selected, title, onDone) {
       <h2>${esc(title)}</h2><button type="button" class="btn primary" data-done>Klaar</button></div>
     <div class="picker-selected"></div>
     <label class="search" style="margin:8px 0">${icons.search}<input type="search" placeholder="Zoek een aroma…" data-q autocomplete="off"></label>
-    <div class="wheel-cats" role="tablist">${AROMA_GROUPS.map((g, i) => `<button type="button" role="tab" data-cat="${i}" style="--c:${g.color}">${g.name}</button>`).join("")}</div>
+    <div class="wheel-cats" role="tablist">${groups.map((g, i) => `<button type="button" role="tab" data-cat="${i}" style="--c:${g.color}">${g.name}</button>`).join("")}</div>
     <div class="picker-body"></div>
     <form class="picker-custom" data-custom><input type="text" placeholder="Eigen aroma toevoegen…" autocapitalize="off"><button class="btn" type="submit">Toevoegen</button></form>
   </div>`;
@@ -1102,11 +1147,11 @@ function openAromaPicker(selected, title, onDone) {
     $$(".wheel-cats button", pickerEl).forEach((b) => b.setAttribute("aria-selected", String(!q && Number(b.dataset.cat) === active)));
     const body = $(".picker-body", pickerEl);
     if (q) {
-      const hits = ALL_AROMAS.filter((a) => norm(a).includes(norm(q)));
+      const hits = aromasIn(groups).filter((a) => norm(a).includes(norm(q)));
       body.innerHTML = hits.length ? `<div class="aroma-grid">${hits.map((a) => chip(a, aromaColor(a))).join("")}</div>`
         : `<p class="muted small">Niets gevonden. Voeg "${esc(q)}" hieronder toe als eigen aroma.</p>`;
     } else {
-      const g = AROMA_GROUPS[active];
+      const g = groups[active];
       body.innerHTML = g.subs.map(([sub, list]) => `<div class="aroma-sub"><div class="aroma-subhead" style="--c:${g.color}">${esc(sub)}</div>
         <div class="aroma-grid">${list.map((a) => chip(a, g.color)).join("")}</div></div>`).join("");
     }
@@ -1136,8 +1181,8 @@ function openAromaPicker(selected, title, onDone) {
 }
 
 /** Kleurenkaart: tinten per wijntype; de groep die bij het type van de wijn past staat bovenaan. */
-function openColorPicker(wineType, current, onPick) {
-  const groups = [...WINE_COLORS].sort((a, b) => (b.types.includes(wineType) ? 1 : 0) - (a.types.includes(wineType) ? 1 : 0));
+function openColorPicker(colors, wineType, current, onPick) {
+  const groups = [...colors].sort((a, b) => (b.types.includes(wineType) ? 1 : 0) - (a.types.includes(wineType) ? 1 : 0));
   closePicker();
   pickerEl = document.createElement("div");
   pickerEl.className = "picker";
@@ -1181,7 +1226,8 @@ function acquisitionHtml(w) {
   return `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
 }
 function noteHtml(n) {
-  const sections = TASTING.map((sec) => {
+  const method = methodOf(n);
+  const sections = TASTING[method].map((sec) => {
     const rows = [];
     for (const f of sec.fields) {
       const v = n[f.key];
@@ -1197,7 +1243,7 @@ function noteHtml(n) {
   }).join("");
   const extra = [["Past bij", n.food_pairing], ["Gelegenheid", n.occasion]].filter(([, v]) => v);
   return `<div class="card note">
-    <div class="note-head"><span class="avatars">${noteMembers(n).map((u) => avatar(u)).join("")}</span><div class="who"><b>${esc(namesText(n))}</b>${noteMembers(n).length + (n.guests?.length || 0) > 1 ? ' <span class="lock-badge">👥 samen</span>' : ""}${n.is_private === 1 ? ' <span class="lock-badge">🔒 privé</span>' : ""}<div class="small muted">${n.tasted_on ? `Geproefd ${esc(fmtDate(n.tasted_on))}` : ""}</div></div>${starsHtml(n.rating)}</div>
+    <div class="note-head"><span class="avatars">${noteMembers(n).map((u) => avatar(u)).join("")}</span><div class="who"><b>${esc(namesText(n))}</b>${noteMembers(n).length + (n.guests?.length || 0) > 1 ? ' <span class="lock-badge">👥 samen</span>' : ""}${n.is_private === 1 ? ' <span class="lock-badge">🔒 privé</span>' : ""}<div class="small muted">${n.tasted_on ? `Geproefd ${esc(fmtDate(n.tasted_on))} · ` : ""}${METHOD_LABEL[method]}</div></div>${starsHtml(n.rating)}</div>
     ${sections}
     ${extra.map(([k, v]) => `<p><b>${k}:</b> ${esc(v)}</p>`).join("")}
     ${n.text ? `<p>${esc(n.text)}</p>` : ""}
@@ -1544,13 +1590,21 @@ function renderAdd() {
       renderAdd();
       window.scrollTo(0, 0);
     });
+  } else if (!d.note.method) {
+    render(shell({
+      title: "Proefnotitie", sub: true, active: "add", actions: cancel,
+      body: `${steps}<p class="muted" style="margin-top:0">${esc(wineTitleFull(d.wine))}</p>${methodChoice()}
+        <button type="button" class="btn block" id="back2" style="margin-top:16px">Vorige</button>`,
+    }));
+    $$("[data-method]").forEach((b) => b.addEventListener("click", () => { d.note = withMethod(d.note, b.dataset.method); renderAdd(); window.scrollTo(0, 0); }));
+    $("#back2").addEventListener("click", () => { d.step = 2; renderAdd(); });
   } else {
     render(shell({
       title: "Proefnotitie", sub: true, active: "add", actions: cancel,
       body: `${steps}<p class="muted" style="margin-top:0">${esc(wineTitleFull(d.wine))}</p>
       <form id="noteform">
         ${spacePicker(d.spaceId)}
-        ${noteFields(d.note, d.wine.wine_type, spaceById(d.spaceId)?.kind === "personal" ? "none" : "wine", { author: state.user.id, editable: true, blocked: [], candidates: spaceMembers(d.spaceId) })}
+        ${noteFields(d.note, d.wine.wine_type, spaceById(d.spaceId)?.kind === "personal" ? "none" : "wine", { author: state.user.id, editable: true, blocked: [], candidates: spaceMembers(d.spaceId) }, true)}
         <div class="section-title">Gekocht of gekregen</div>
         ${acquisitionFields(d.wine)}
         <div class="btn-row" style="margin-top:20px">
@@ -1571,6 +1625,7 @@ function renderAdd() {
       d.note = note;
     };
     d.keep = () => { split(); d.keep = null; };
+    $("[data-switch-method]", form).addEventListener("click", () => { const before = d.note; split(); d.note = { ...before, ...d.note, method: null }; renderAdd(); window.scrollTo(0, 0); });
     $("#back2").addEventListener("click", () => { split(); d.step = 2; renderAdd(); });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1678,11 +1733,17 @@ async function renderEditWine(id) {
   });
 }
 
-async function renderEditNote(id) {
+/** Notitie bewerken, of een nieuwe maken; `draft` = wat al is ingevuld voor een nieuwe notitie (zonder methode: eerst kiezen). */
+async function renderEditNote(id, draft = {}) {
   let w;
   try { w = await getWineCached(id); } catch (e) { return toast(e.message); }
   const me = state.user.id;
   const mine = myNote(w, me);
+  if (!mine && !draft.method) {
+    render(shell({ title: "Proefnotitie", back: `#/wijn/${id}`, nav: false, body: `<p class="muted" style="margin-top:0">${esc(wineTitleFull(w))}</p>${methodChoice()}` }));
+    $$("[data-method]").forEach((b) => b.addEventListener("click", () => { renderEditNote(id, withMethod(draft, b.dataset.method)); window.scrollTo(0, 0); }));
+    return;
+  }
   const author = mine?.user_id ?? me;
   const iAmAuthor = author === me;
   const blocked = w.notes.filter((x) => x !== mine).flatMap(noteMembers);
@@ -1691,13 +1752,14 @@ async function renderEditNote(id) {
   render(shell({
     title: mine ? "Notitie bewerken" : "Proefnotitie", back: `#/wijn/${id}`, nav: false,
     body: `<p class="muted" style="margin-top:0">${esc(wineTitleFull(w))}</p>
-    <form id="nf">${noteFields(mine || {}, w.wine_type, privacy, { author, editable: iAmAuthor, blocked, candidates: spaceMembers(w.space_id) })}
+    <form id="nf">${noteFields(mine || draft, w.wine_type, privacy, { author, editable: iAmAuthor, blocked, candidates: spaceMembers(w.space_id) }, !mine)}
       <button class="btn primary block" style="margin-top:20px" type="submit">Opslaan</button>
       ${mine ? `<button class="btn danger block" style="margin-top:10px" type="button" id="delnote">${delLabel}</button>` : ""}
     </form>`,
   }));
   const form = $("#nf");
   initWidgets(form);
+  $("[data-switch-method]", form)?.addEventListener("click", () => { renderEditNote(id, { ...draft, ...readForm(form), method: null }); window.scrollTo(0, 0); });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -2043,10 +2105,18 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---------- profiel ----------
+/** Kolommen van beide methoden: de gedeelde velden één keer, daarna wat alleen WSET heeft. */
+function tastingColumns() {
+  const cols = TASTING.sden.flatMap((sec) => [...sec.fields.map((f) => ({ ...f, title: `${sec.label}: ${f.label}` })), { key: sec.note, title: `${sec.label}: toelichting` }]);
+  for (const sec of TASTING.wset) for (const f of sec.fields) if (!cols.some((c) => c.key === f.key)) cols.push({ ...f, title: `WSET ${sec.label}: ${f.label}` });
+  return cols;
+}
+
 function csvExport() {
+  const tcols = tastingColumns();
   const wines = state.wines || [];
   const cols = ["Producent", "Naam", "Jaartal", "Type", "Land", "Regio", "Appellation", "Druiven", "Alcohol", "Herkomst", "Waar/van wie", "Prijs", "Per", "Datum", "Voorraad",
-    "Proever", "Geproefd op", "Score", ...TASTING.flatMap((sec) => [...sec.fields.map((f) => `${sec.label}: ${f.label}`), `${sec.label}: toelichting`]),
+    "Proever", "Geproefd op", "Score", "Methode", ...tcols.map((c) => c.title),
     "Past bij", "Gelegenheid", "Algemene indruk", "Nog eens kopen", "Privé", "Toegevoegd door", "Link"];
   const cell = (v) => {
     let s = v == null ? "" : String(v);
@@ -2062,7 +2132,7 @@ function csvExport() {
     const tail = [userName(w.created_by), shareUrl(w)];
     const notes = w.notes.length ? w.notes : [null];
     for (const n of notes) {
-      const tasting = TASTING.flatMap((sec) => [...sec.fields.map((f) => (f.kind === "aromas" ? (n?.[f.key] || []).join(", ") : n?.[f.key])), n?.[sec.note]]);
+      const tasting = [n ? METHOD_LABEL[methodOf(n)] : "", ...tcols.map((c) => (c.kind === "aromas" ? (n?.[c.key] || []).join(", ") : n?.[c.key]))];
       rows.push([...base, n ? namesText(n) : "", n?.tasted_on, n?.rating != null ? fmtRating(n.rating) : "", ...tasting,
         n?.food_pairing, n?.occasion, n?.text, n?.buy_again == null ? "" : n.buy_again ? "ja" : "nee", n?.is_private === 1 || w.is_private === 1 ? "ja" : "", ...tail]);
     }
@@ -2082,6 +2152,7 @@ async function renderProfile() {
     try { state.wines = await api("/api/wines"); } catch (e) { toast(e.message); }
   }
   try { await loadMe(); } catch { /* niet kritiek */ }
+  const canUsePasskeys = (await passkeyPlace()).here;
   const wines = state.wines || [];
   const me = state.user;
   if (!current()) return;
@@ -2101,7 +2172,7 @@ async function renderProfile() {
   render(shell({
     title: "Profiel", active: "profile",
     body: `<div class="card" style="display:flex;align-items:center;gap:14px">${avatar(me.id, "lg")}<div><h2>${esc(me.name)}</h2><div class="muted small">${DEMO ? "Bezoeker van de demo, alleen kijken" : "Ingelogd op dit apparaat"}</div></div></div>
-    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. ${pinUser ? "Inloggen met een pincode kan niet meer; vraag de beheerder om een overstaplink." : "Zonder je 2FA-code komt niemand binnen, maar was jij dat niet? Kies dan voor de zekerheid hieronder een nieuw wachtwoord."}</div>` : ""}
+    ${failedToday ? `<div class="notice warn" style="margin-top:12px">Er ${failedToday === 1 ? "is vandaag 1 mislukte inlogpoging" : `zijn vandaag ${failedToday} mislukte inlogpogingen`} op jouw account gedaan. ${pinUser ? "Inloggen met een pincode kan niet meer; vraag de beheerder om een overstaplink." : "Zonder je tweede stap (2FA) komt niemand binnen, maar was jij dat niet? Kies dan voor de zekerheid hieronder een nieuw wachtwoord."}</div>` : ""}
     ${state.user.invites?.length ? `<a class="notice" style="display:block;margin-top:12px;text-decoration:none;color:inherit" href="#/groepen">📩 Je hebt ${state.user.invites.length === 1 ? "een uitnodiging" : `${state.user.invites.length} uitnodigingen`} voor een groep. Bekijken →</a>` : ""}
     <div class="stack" style="margin-top:12px">
       <a class="btn block" href="#/groepen">👥 Groepen${mySpaceList().filter((s2) => s2.kind === "group").length ? ` (${mySpaceList().filter((s2) => s2.kind === "group").length})` : ""}</a>
@@ -2113,9 +2184,13 @@ async function renderProfile() {
     <div id="cellarsection"></div>
     ${pinUser ? `<div class="section-title">Account</div>
     <div class="notice">Inloggen met een pincode kan niet meer. Vraag de beheerder om een overstaplink: daarmee stel je je e-mailadres, wachtwoord en 2FA in.</div>` : `<div class="section-title">Account</div>
-    <div class="card small">${esc(acc.email || "")}<br>Tweestapsverificatie: ${MFA_NL[acc.mfa_method] || "uit"}${acc.mfa_method === "totp" ? ` · herstelcodes over: ${acc.recovery_codes_left ?? 0}` : ""}
-      ${acc.mfa_method === "email" ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="totp">Overstappen op authenticator-app</button></div>' : ""}
-      ${acc.mfa_method === "totp" && acc.email_mfa_allowed ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="email">Overstappen op code per e-mail</button></div>' : ""}
+    <div class="card small">${esc(acc.email || "")}<br>Tweestapsverificatie: ${MFA_NL[acc.mfa_method] || "uit"}${acc.mfa_method === "totp" || acc.mfa_method === "passkey" ? ` · herstelcodes over: ${acc.recovery_codes_left ?? 0}` : ""}
+      ${acc.mfa_method === "passkey" ? `<p class="small muted" style="margin:8px 0 0">Je logt in zonder wachtwoord. Je wachtwoord heb je nog nodig voor wijzigingen hieronder, en samen met een herstelcode als je apparaat kwijt is.</p>
+      ${(acc.passkeys || []).map((k) => `<div class="passkey-row"><div><b>${esc(k.label)}</b><div class="muted">Aangemaakt ${esc(fmtDate(k.created_at))}${k.last_used_at ? ` · laatst gebruikt ${esc(fmtDate(k.last_used_at))}` : ""}<br>${k.backed_up ? "Gesynchroniseerd met je andere apparaten" : "Alleen op dit apparaat of deze sleutel"}</div></div>
+        ${acc.passkeys.length > 1 ? `<button type="button" class="linkbtn small" data-passkeydel="${esc(k.id)}" data-name="${esc(k.label)}">Verwijderen</button>` : ""}</div>`).join("")}` : ""}
+      ${canUsePasskeys ? `<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="passkey">${acc.mfa_method === "passkey" ? "Nog een passkey toevoegen" : "Overstappen op een passkey"}</button></div>` : ""}
+      ${acc.mfa_method === "email" || acc.mfa_method === "passkey" ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="totp">Overstappen op authenticator-app</button></div>' : ""}
+      ${(acc.mfa_method === "totp" || acc.mfa_method === "passkey") && acc.email_mfa_allowed ? '<div style="margin-top:10px"><button type="button" class="btn" data-mfaswitch="email">Overstappen op code per e-mail</button></div>' : ""}
       <form class="stack hidden" id="mfaswitch" style="margin-top:10px">
         <p class="small" style="margin:0" id="mfaswitchtext"></p>
         ${field("Wachtwoord", '<input type="password" name="password" autocomplete="current-password" required>')}
@@ -2127,7 +2202,7 @@ async function renderProfile() {
       ${field("Nieuw wachtwoord", '<input type="password" name="next" minlength="12" autocomplete="new-password" required>', "Minimaal 12 tekens.")}
       ${field("Herhaal nieuw wachtwoord", '<input type="password" name="again" autocomplete="new-password" required>')}
       <button class="btn primary" type="submit">Wachtwoord wijzigen</button>
-      <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.</p>
+      <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.${acc.mfa_method === "passkey" ? " Je passkeys blijven werken: verwijder hierboven elke passkey die je niet kent." : ""}</p>
     </form>`}
     <div class="section-title">Gegevens</div>
     <div class="stack">
@@ -2161,12 +2236,42 @@ async function renderProfile() {
       messageScreen("Account verwijderd", "Je account en je gegevens zijn verwijderd. Je krijgt hierover nog een bevestiging per mail.");
     } catch (err) { toast(err.message); busyButton(btn, false); }
   });
+  const removePasskey = async (id, password, btn) => {
+    busyButton(btn, true);
+    try {
+      await api("/api/account/passkeys/delete", { method: "POST", body: { id, password } });
+      toast("Passkey verwijderd");
+      renderProfile();
+    } catch (err) { toast(err.message); busyButton(btn, false); }
+  };
+  $$("[data-passkeydel]").forEach((b) => b.addEventListener("click", () => {
+    if (!confirm(`De passkey "${b.dataset.name}" verwijderen? Je kunt er dan niet meer mee inloggen. Is het apparaat kwijt, kies dan daarna ook "Uitloggen op alle apparaten".`)) return;
+    if (justLoggedIn()) return removePasskey(b.dataset.passkeydel, undefined, b);
+    const f = $("#mfaswitch");
+    f.dataset.target = "passkeydel";
+    f.dataset.passkey = b.dataset.passkeydel;
+    $("#mfaswitchtext").textContent = `Bevestig met je wachtwoord. Daarna wordt de passkey "${b.dataset.name}" verwijderd.`;
+    f.classList.remove("hidden");
+    f.querySelector("input").focus();
+  }));
+  const toPasskey = async (password, btn) => {
+    busyButton(btn, true);
+    try {
+      const r = await addPasskey("/api/account/passkeys", { password });
+      if (r.stage === "added") { toast("Passkey toegevoegd"); renderProfile(); return; }
+      passkeyDone(r, "#/profiel");
+    } catch (err) { toast(err.message); busyButton(btn, false); }
+  };
   $$("[data-mfaswitch]").forEach((b) => b.addEventListener("click", () => {
     const f = $("#mfaswitch");
-    f.dataset.target = b.dataset.mfaswitch;
-    $("#mfaswitchtext").textContent = b.dataset.mfaswitch === "email"
-      ? "Bevestig met je wachtwoord. Daarna krijg je bij inloggen op een nieuw apparaat een code per e-mail in plaats van een code uit de app; je herstelcodes vervallen."
-      : "Bevestig met je wachtwoord. Daarna stel je de authenticator-app in.";
+    const target = b.dataset.mfaswitch;
+    if (target === "passkey" && justLoggedIn()) return toPasskey(undefined, b);
+    f.dataset.target = target;
+    const lost = acc.mfa_method === "passkey" ? "je passkeys en herstelcodes vervallen" : "je herstelcodes vervallen";
+    $("#mfaswitchtext").textContent = target === "email"
+      ? `Bevestig met je wachtwoord. Daarna log je in met je wachtwoord en een code per e-mail; ${lost}.`
+      : target === "passkey" ? "Bevestig met je wachtwoord. Daarna maak je de passkey aan."
+        : `Bevestig met je wachtwoord. Daarna stel je de authenticator-app in${acc.mfa_method === "passkey" ? "; je passkeys vervallen" : ""}.`;
     f.classList.remove("hidden");
     f.querySelector("input").focus();
   }));
@@ -2174,6 +2279,8 @@ async function renderProfile() {
     e.preventDefault();
     const f = e.target;
     const password = String(new FormData(f).get("password"));
+    if (f.dataset.target === "passkeydel") return removePasskey(f.dataset.passkey, password, f.querySelector("button[type=submit]"));
+    if (f.dataset.target === "passkey") return toPasskey(password, f.querySelector("button[type=submit]"));
     if (f.dataset.target === "email") {
       try {
         const r = await api("/api/account/2fa/email", { method: "POST", body: { password } });
@@ -2185,7 +2292,7 @@ async function renderProfile() {
     }
     renderTotpSetup({
       inShell: true,
-      intro: "Stel de authenticator-app in. Daarna vraagt Wijnproefnotities bij inloggen om een code uit die app in plaats van een code per e-mail.",
+      intro: "Stel de authenticator-app in. Daarna vraagt Wijnproefnotities bij inloggen om je wachtwoord en een code uit die app.",
       setup: () => api("/api/account/2fa/setup", { method: "POST", body: {} }),
       enable: (code) => api("/api/account/2fa/enable", { method: "POST", body: { code, password } }),
       onDone: (r) => showRecoveryCodes(r.recovery_codes, "De authenticator-app staat aan. Op je andere apparaten ben je uitgelogd.", () => {
@@ -2235,7 +2342,7 @@ const personalSpaceId = () => mySpaceList().find((s) => s.kind === "personal")?.
 /** Actieve leden van een omgeving (voor mede-proevers). */
 const spaceMembers = (spaceId) => (spaceById(spaceId)?.members || []).filter((m) => m.status === "active").map((m) => ({ id: m.id, name: m.name }));
 
-const MFA_NL = { totp: "authenticator-app", email: "code per e-mail" };
+const MFA_NL = { passkey: "passkey", totp: "authenticator-app", email: "code per e-mail" };
 const ENTRY_DEFAULTS = { day: 15, week: 30 }; // gelijk aan NEW_USER_DAY_LIMIT / NEW_USER_WEEK_LIMIT op de server
 /** "3 van 15", of "3 (onbeperkt)" als er geen limiet is. */
 const usedOf = (n, limit) => (limit == null ? `${n} (onbeperkt)` : `${n} van ${limit}`);
@@ -2267,9 +2374,126 @@ function messageScreen(title, text, linkHref = "#/", linkLabel = "Naar inloggen"
   });
 }
 
+/** Inloggen vanaf een uitnodigingslink (#/uitnodiging/<code>/inloggen): daarna terug naar die uitnodiging. */
+const inviteHash = () => location.hash.match(/^#\/uitnodiging\/\w+/)?.[0] || null;
+
+// ---------- passkeys ----------
+/** Een passkey hoort bij één adres. here = dit is dat adres en deze browser kan ermee overweg. */
+let passkeyPlacePromise = null;
+function passkeyPlace() {
+  if (DEMO || !passkeysSupported()) return Promise.resolve({ here: false, origin: null });
+  passkeyPlacePromise ??= api("/api/auth/config")
+    .then(({ passkey_origin: origin }) => ({ here: origin === location.origin, origin: origin || null }))
+    .catch(() => { passkeyPlacePromise = null; return { here: false, origin: null }; });
+  return passkeyPlacePromise;
+}
+
+/** Zo kort na het inloggen vraagt de server je wachtwoord niet nog eens (RECENT_LOGIN_MS, met een minuut marge). */
+const justLoggedIn = () => Date.now() - (state.user?.auth_at || 0) < 9 * 60_000;
+
+/** Passkey aanmaken op dit apparaat en opslaan bij het account. */
+async function addPasskey(path, extra = {}) {
+  const { challenge_id, options } = await api(`${path}/options`, { method: "POST", body: extra });
+  const response = await createPasskey(options);
+  return api(path, { method: "POST", body: { challenge: extra.challenge, challenge_id, response, label: deviceName() } });
+}
+
+/** Overgestapt op een passkey: sessie bijwerken, herstelcodes tonen en verder naar het gevraagde scherm. */
+function passkeyDone(r, hash) {
+  if (r.token) setSession(r.token, r.user);
+  state.askPasskey = false;
+  showRecoveryCodes(r.recovery_codes, r.token ? "Je passkey staat aan. Op je andere apparaten ben je uitgelogd." : r.message, () => {
+    if (!r.token) return messageScreen("Bijna klaar", r.message);
+    if (hash) history.replaceState(null, "", hash);
+    route();
+  });
+}
+
+/** Ingelogd: naar waar je was (bijv. Beheer na opnieuw inloggen), anders het overzicht. */
+function afterLogin(res) {
+  setSession(res.token, res.user);
+  const next = store.get("wijn_after_login");
+  store.set("wijn_after_login", null);
+  location.hash = inviteHash() || (next === "#/beheer" ? next : "#/");
+  route();
+}
+
+/** Knop om met een passkey in te loggen. Op een ander adres dan waar de passkeys bij horen: een verwijzing daarheen. */
+function passkeyLoginBlock() {
+  return passkeysSupported() ? '<div id="passkeylogin"><button type="button" class="btn block">🔑 Inloggen met een passkey</button><p class="small" role="alert" style="color:var(--danger);margin:6px 0 0"></p></div>' : "";
+}
+function bindPasskeyLogin() {
+  const box = $("#passkeylogin");
+  if (!box) return;
+  const btn = box.querySelector("button");
+  const error = box.querySelector("p");
+  passkeyPlace().then(({ here, origin }) => {
+    if (!here && origin) box.innerHTML = `<p class="small muted" style="margin:0">Inloggen met een passkey kan op <a href="${esc(origin)}">${esc(origin.replace(/^https?:\/\//, ""))}</a>.</p>`;
+  });
+  btn.addEventListener("click", async () => {
+    busyButton(btn, true);
+    error.textContent = "";
+    try {
+      const { challenge_id, options } = await api("/api/auth/passkey/options", { method: "POST", body: {} });
+      const response = await usePasskey(options);
+      afterLogin(await api("/api/auth/passkey", { method: "POST", body: { challenge_id, response } }));
+    } catch (err) {
+      if (/goedkeuring/.test(err.message)) return messageScreen("Bijna klaar", err.message);
+      error.textContent = err.message;
+      busyButton(btn, false);
+    }
+  });
+}
+
+/** Alleen vragen als het hier en nu ook kan: het juiste adres, en een apparaat dat zelf passkeys maakt. Anders een volgende keer. */
+async function checkPasskeyQuestion() {
+  state.askPasskey = !!state.user.account?.ask_passkey && (await passkeyPlace()).here && (await canCreateHere());
+}
+
+/** Eenmalige vraag aan wie nog met een code inlogt. */
+function renderPasskeyQuestion() {
+  const byApp = state.user.account.mfa_method === "totp";
+  render(authShell(`
+    <h2>Voortaan inloggen met een passkey?</h2>
+    <p style="margin-top:0">Dan log je in met Face ID, je vingerafdruk of de pincode van je apparaat. Dat is makkelijker en veiliger: je hebt geen wachtwoord en geen ${byApp ? "code uit je authenticator-app" : "code uit je mail"} meer nodig, en een passkey werkt niet op een nagemaakte site.</p>
+    <ul class="small" style="padding-left:20px">
+      <li>De passkey vervangt je huidige ${byApp ? "authenticator-app" : "code per e-mail"}.</li>
+      <li>Je krijgt herstelcodes voor als je apparaat kwijt is. Bewaar die goed.</li>
+      <li>Op je andere apparaten word je uitgelogd.</li>
+    </ul>
+    <form id="passkeyform" class="stack">
+      <div id="passkeypw" class="${justLoggedIn() ? "hidden" : ""}">${field("Bevestig met je wachtwoord", '<input type="password" name="password" autocomplete="current-password">')}</div>
+      ${authError()}
+      <button class="btn primary block" type="submit">Passkey instellen</button>
+      <button class="btn block" type="button" id="notnow">Nu niet</button>
+      <p class="small muted" style="margin:10px 0 0">We vragen dit één keer. Later instellen kan altijd onder Profiel → Account.</p>
+    </form>`));
+  $("#passkeyform").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button[type=submit]");
+    const password = String(new FormData(e.target).get("password")) || undefined;
+    showAuthError("");
+    busyButton(btn, true);
+    try {
+      passkeyDone(await addPasskey("/api/account/passkeys", { password }));
+    } catch (err) {
+      if (err.code === "password_required") $("#passkeypw").classList.remove("hidden");
+      showAuthError(err.message);
+      busyButton(btn, false);
+    }
+  });
+  $("#notnow").addEventListener("click", () => {
+    state.askPasskey = false;
+    api("/api/account/passkeys/not-now", { method: "POST", body: {} }).catch(() => { /* geen verbinding: dan een volgende keer nog eens */ });
+    route();
+  });
+}
+
 function renderLogin() {
+  const passkey = passkeyLoginBlock();
   render(authShell(`
     <h2>Inloggen</h2>
+    ${passkey && `${passkey}<p class="or small muted">of met je wachtwoord</p>`}
     <form id="loginform" class="stack" autocomplete="on">
       ${field("E-mailadres", '<input type="email" name="email" autocomplete="username" required>')}
       ${field("Wachtwoord", '<input type="password" name="password" autocomplete="current-password" required>')}
@@ -2280,6 +2504,7 @@ function renderLogin() {
       <a href="#/vergeten">Wachtwoord vergeten?</a><a href="#/registreren">Account aanmaken</a></p>
     <p class="small muted" style="margin:14px 0 0">Logde je vroeger in met een pincode? Dat kan niet meer. Vraag de beheerder om een overstaplink.</p>
     <p class="small muted" style="margin:14px 0 0"><a href="#/privacy">Privacy: wat we met je gegevens doen</a></p>`));
+  bindPasskeyLogin();
   const form = $("#loginform");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2291,7 +2516,7 @@ function renderLogin() {
       if (res.stage === "2fa") renderTotpPrompt(res.challenge, res.method);
       else if (res.stage === "setup_2fa") {
         const finish = (r) => {
-          if (r.token) { setSession(r.token, r.user); location.hash = "#/"; route(); } else messageScreen("Bijna klaar", r.message || "");
+          if (r.token) { setSession(r.token, r.user); location.hash = inviteHash() || "#/"; route(); } else messageScreen("Bijna klaar", r.message || "");
         };
         const app = () => renderTotpSetup({
           intro: "Stel de authenticator-app in: daarna heb je bij het inloggen ook een code uit die app nodig.",
@@ -2299,11 +2524,11 @@ function renderLogin() {
           enable: (code) => api("/api/auth/2fa/enable", { method: "POST", body: { challenge: res.challenge, code } }),
           onDone: (r) => showRecoveryCodes(r.recovery_codes, r.message || "", () => finish(r)),
         });
-        if (!res.email_allowed) app();
-        else renderMfaChoice({
+        renderMfaChoice({
           intro: "Je e-mailadres is bevestigd. Kies hoe je bij het inloggen op een nieuw apparaat bevestigt dat jij het bent (tweestapsverificatie).",
+          onPasskey: async () => passkeyDone(await addPasskey("/api/auth/2fa/passkey", { challenge: res.challenge }), inviteHash() || "#/"),
           onApp: app,
-          onEmail: async () => finish(await api("/api/auth/2fa/email", { method: "POST", body: { challenge: res.challenge } })),
+          onEmail: res.email_allowed && (async () => finish(await api("/api/auth/2fa/email", { method: "POST", body: { challenge: res.challenge } }))),
         });
       }
     } catch (err) {
@@ -2314,11 +2539,13 @@ function renderLogin() {
 }
 
 function renderTotpPrompt(challenge, method = "totp") {
-  let recovery = false;
+  const byPasskey = method === "passkey";
+  let recovery = byPasskey;
   const byMail = method === "email";
   const draw = () => {
     render(authShell(`
       <h2>Tweestapsverificatie</h2>
+      ${byPasskey ? `<p class="muted small" style="margin-top:0">Je account gebruikt een passkey.</p>${passkeyLoginBlock()}<p class="or small muted">of met een herstelcode</p>` : ""}
       <p class="muted small" style="margin-top:0">${byMail ? "We hebben een code van 6 cijfers naar je e-mailadres gestuurd. De code is 10 minuten geldig. Geen mail? Kijk ook in je spam." : recovery ? "Vul een van je herstelcodes in (bijvoorbeeld abcde-12345). Elke code werkt één keer." : "Open je authenticator-app en vul de 6 cijfers in die bij Wijnproefnotities staan."}</p>
       <form id="totpform" class="stack">
         ${recovery
@@ -2327,9 +2554,11 @@ function renderTotpPrompt(challenge, method = "totp") {
         ${authError()}
         <button class="btn primary block" type="submit">Inloggen</button>
       </form>
-      <p class="small" style="margin:14px 0 0;display:flex;justify-content:space-between;gap:10px"><button class="linkbtn small" id="togglerec">${byMail ? "Stuur een nieuwe code" : recovery ? "Toch een code uit de app gebruiken" : "Telefoon niet bij de hand? Herstelcode gebruiken"}</button><a href="#/">Annuleren</a></p>`));
-    $("#totpform input").focus();
-    $("#togglerec").addEventListener("click", async () => {
+      <p class="small" style="margin:14px 0 0;display:flex;justify-content:space-between;gap:10px">${byPasskey ? "<span>Ook geen herstelcode? Vraag de beheerder om je 2FA uit te zetten.</span>" : `<button class="linkbtn small" id="togglerec">${byMail ? "Stuur een nieuwe code" : recovery ? "Toch een code uit de app gebruiken" : "Telefoon niet bij de hand? Herstelcode gebruiken"}</button>`}<a href="#/" id="cancel2fa">Annuleren</a></p>`));
+    bindPasskeyLogin();
+    if (!byPasskey) $("#totpform input").focus();
+    $("#cancel2fa").addEventListener("click", (e) => { if ((location.hash || "#/") === "#/") { e.preventDefault(); route(); } });
+    $("#togglerec")?.addEventListener("click", async () => {
       if (!byMail) { recovery = !recovery; draw(); return; }
       try { toast((await api("/api/auth/2fa/resend", { method: "POST", body: { challenge } })).message); } catch (err) { showAuthError(err.message); }
     });
@@ -2340,12 +2569,8 @@ function renderTotpPrompt(challenge, method = "totp") {
       busyButton(btn, true);
       try {
         const res = await api("/api/auth/2fa", { method: "POST", body: { challenge, code: new FormData(form).get("code") } });
-        setSession(res.token, res.user);
-        // Terug naar waar je was (bijv. Beheer na opnieuw inloggen), anders het overzicht.
-        const next = store.get("wijn_after_login");
-        store.set("wijn_after_login", null);
-        location.hash = next === "#/beheer" ? next : "#/";
-        route();
+        afterLogin(res);
+        if (byPasskey) toast("Nieuw apparaat? Voeg onder Profiel een passkey toe.");
       } catch (err) {
         if (/goedkeuring/.test(err.message)) return messageScreen("Bijna klaar", err.message);
         showAuthError(err.message);
@@ -2356,23 +2581,31 @@ function renderTotpPrompt(challenge, method = "totp") {
   draw();
 }
 
-/** 2FA kiezen: code per e-mail (makkelijkst) of authenticator-app (veiligst). */
-function renderMfaChoice({ intro, onEmail, onApp, inShell = false }) {
+/** 2FA kiezen: passkey (als dat hier kan), code per e-mail (niet voor de beheerder) of authenticator-app. */
+async function renderMfaChoice({ intro, onPasskey, onEmail, onApp, inShell = false }) {
+  const current = routeGuard();
+  const { here } = await passkeyPlace();
+  if (!current()) return;
+  if (!here && !onEmail) return onApp();
   const inner = `
     <h2>Tweestapsverificatie</h2>
     <p class="small" style="margin-top:0">${esc(intro)}</p>
     <div class="stack">
-      <button type="button" class="btn primary block mfa-opt" id="mfaemail"><b>📧 Code per e-mail</b><span class="small">Makkelijkst. Log je in op een nieuw apparaat, dan krijg je een code in je mail.</span></button>
-      <button type="button" class="btn block mfa-opt" id="mfaapp"><b>📱 Authenticator-app</b><span class="small">Veiligst. Ook wie in je mailbox komt, kan dan niet inloggen. Je hebt een app als Google of Microsoft Authenticator nodig.</span></button>
+      ${here ? '<button type="button" class="btn primary block mfa-opt" id="mfapasskey"><b>🔑 Passkey</b><span class="small">Makkelijkst en veiligst. Je logt in met Face ID, je vingerafdruk of de pincode van je apparaat, zonder wachtwoord.</span></button>' : ""}
+      ${onEmail ? `<button type="button" class="btn ${here ? "" : "primary "}block mfa-opt" id="mfaemail"><b>📧 Code per e-mail</b><span class="small">Log je in op een nieuw apparaat, dan krijg je een code in je mail.</span></button>` : ""}
+      <button type="button" class="btn block mfa-opt" id="mfaapp"><b>📱 Authenticator-app</b><span class="small">Ook wie in je mailbox komt, kan dan niet inloggen. Je hebt een app als Google of Microsoft Authenticator nodig.</span></button>
       ${authError()}
     </div>`;
   render(inShell ? shell({ title: "2FA kiezen", nav: false, body: `<div class="card">${inner}</div>` }) : authShell(inner));
   $("#mfaapp").addEventListener("click", onApp);
-  $("#mfaemail").addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    try { await onEmail(); } catch (err) { showAuthError(err.message); btn.disabled = false; }
-  });
+  for (const [id, action] of [["#mfapasskey", onPasskey], ["#mfaemail", onEmail]]) {
+    $(id)?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      showAuthError("");
+      try { await action(); } catch (err) { showAuthError(err.message); btn.disabled = false; }
+    });
+  }
 }
 
 /** 2FA instellen: link naar de authenticator-app en de sleutel om over te nemen, daarna een eerste code. */
@@ -2416,7 +2649,7 @@ function showRecoveryCodes(codes, message, onContinue) {
   render(authShell(`
     <h2>Je herstelcodes</h2>
     ${message ? `<div class="notice" style="margin-bottom:12px">${esc(message)}</div>` : ""}
-    <p class="small" style="margin-top:0">Ben je je telefoon kwijt? Dan kun je met een van deze codes inloggen (elke code werkt één keer). Bewaar ze op een veilige plek, bijvoorbeeld in je wachtwoordmanager. Je ziet ze maar één keer.</p>
+    <p class="small" style="margin-top:0">Ben je je telefoon kwijt? Dan log je in met je wachtwoord en een van deze codes (elke code werkt één keer). Bewaar ze op een veilige plek, bijvoorbeeld in je wachtwoordmanager. Je ziet ze maar één keer.</p>
     <div class="codes">${codes.map((c) => `<code>${esc(c)}</code>`).join("")}</div>
     <button type="button" class="btn block" id="copycodes" style="margin-top:10px">Kopieer alle codes</button>
     <label class="check" style="margin-top:14px"><input type="checkbox" id="saved"> Ik heb deze codes veilig bewaard</label>
@@ -2426,8 +2659,8 @@ function showRecoveryCodes(codes, message, onContinue) {
   $("#cont").addEventListener("click", onContinue);
 }
 
-/** cellarCode: eenmalige code als de aanvraag uit een eigen wijnkelder komt (#/registreren/<code>). */
-async function renderRegister(cellarCode = null) {
+/** cellarCode: eenmalige code als de aanvraag uit een eigen wijnkelder komt (#/registreren/<code>). groupToken: aanmelden via een uitnodigingslink van een groep. */
+async function renderRegister(cellarCode = null, groupToken = null) {
   let cfg = { registration: false };
   try { cfg = await api("/api/auth/config"); } catch { /* geen verbinding */ }
   if (!cfg.registration) return messageScreen("Registreren kan nog niet", "Registreren is nog niet mogelijk. Probeer het later opnieuw.");
@@ -2435,6 +2668,7 @@ async function renderRegister(cellarCode = null) {
     <h2>Account aanmaken</h2>
     <p class="small muted" style="margin-top:0">Na het aanmaken bevestig je je e-mailadres, stel je tweestapsverificatie (2FA) in en wacht je op goedkeuring door de beheerder.</p>
     ${cellarCode ? '<div class="notice small" style="margin-bottom:12px">Je vraagt een eigen proefnotitieomgeving aan vanuit je wijnkelder. Na goedkeuring kun je die twee koppelen. Heb je hier al een account? Neem dan contact op met de beheerder.</div>' : ""}
+    ${groupToken ? '<div class="notice small" style="margin-bottom:12px">Na goedkeuring ben je meteen lid van de groep waarvoor je bent uitgenodigd.</div>' : ""}
     <form id="regform" class="stack" autocomplete="on">
       ${field("Voornaam", '<input type="text" name="first_name" maxlength="40" autocomplete="given-name" required>', "In de app zien anderen alleen je voornaam.")}
       ${field("Achternaam", '<input type="text" name="last_name" maxlength="60" autocomplete="family-name" required>', "Alleen zichtbaar voor de beheerder, om je aanmelding te kunnen goedkeuren.")}
@@ -2445,7 +2679,7 @@ async function renderRegister(cellarCode = null) {
       ${authError()}
       <button class="btn primary block" type="submit">Account aanmaken</button>
     </form>
-    <p class="small" style="margin:14px 0 0"><a href="#/">Ik heb al een account</a></p>`));
+    <p class="small" style="margin:14px 0 0"><a href="${groupToken ? `#/uitnodiging/${esc(groupToken)}/inloggen` : "#/"}">Ik heb al een account</a></p>`));
   const form = $("#regform");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2455,7 +2689,7 @@ async function renderRegister(cellarCode = null) {
     const btn = form.querySelector("button[type=submit]");
     busyButton(btn, true);
     try {
-      const res = await api("/api/auth/register", { method: "POST", body: { first_name: d.first_name, last_name: d.last_name, email: d.email, password: d.password, ...(cellarCode ? { cellar_code: cellarCode } : {}) } });
+      const res = await api("/api/auth/register", { method: "POST", body: { first_name: d.first_name, last_name: d.last_name, email: d.email, password: d.password, ...(cellarCode ? { cellar_code: cellarCode } : {}), ...(groupToken ? { group_token: groupToken } : {}) } });
       messageScreen("Kijk in je mail", `${res.message} Open de link in die mail om verder te gaan.`);
     } catch (err) {
       showAuthError(err.message);
@@ -2550,7 +2784,7 @@ function renderUpgradeLink(token) {
 /** Angela, Dorien, Tije: verplicht overstappen van pincode naar e-mail + wachtwoord + 2FA. */
 function renderUpgrade(forceForm = false) {
   const a = state.user.account || {};
-  const header = `<div class="notice" style="margin-bottom:14px">De app is uitgebreid met eigen accounts voor nieuwe gebruikers. Daarom stap je over van je pincode op inloggen met <b>e-mail, wachtwoord en een extra code (2FA): per e-mail of uit een app</b>. Dit doe je één keer; daarna werkt je pincode niet meer.</div>`;
+  const header = `<div class="notice" style="margin-bottom:14px">De app is uitgebreid met eigen accounts voor nieuwe gebruikers. Daarom stap je over van je pincode op inloggen met <b>e-mail, wachtwoord en een tweede stap (2FA): een passkey, een code per e-mail of een code uit een app</b>. Dit doe je één keer; daarna werkt je pincode niet meer.</div>`;
   const logoutLink = '<button class="linkbtn small" id="uplogout" style="margin-top:16px">Uitloggen</button>';
   if (forceForm || !a.has_password || !a.email) {
     render(shell({ title: "Overstappen (1/3)", nav: false, body: `${header}
@@ -2601,18 +2835,18 @@ function renderUpgrade(forceForm = false) {
         route();
       }),
     });
-    if (!a.email_mfa_allowed) { app(); return; }
     renderMfaChoice({
       inShell: true,
       intro: "Laatste stap (3/3): kies hoe je bij het inloggen op een nieuw apparaat bevestigt dat jij het bent.",
+      onPasskey: async () => passkeyDone(await addPasskey("/api/account/passkeys")),
       onApp: app,
-      onEmail: async () => {
+      onEmail: a.email_mfa_allowed && (async () => {
         const r = await api("/api/account/2fa/email", { method: "POST", body: {} });
         setSession(r.token, state.user);
         toast("Je bent overgestapt. Je pincode werkt niet meer.");
         location.hash = "#/";
         route();
-      },
+      }),
     });
     return;
   }
@@ -2624,6 +2858,51 @@ function applySpaces(res) {
   Object.assign(state.user, { spaces: res.spaces, invites: res.invites, people: res.people });
   store.set("wijn_user", JSON.stringify(state.user));
   state.wines = null;
+}
+
+const inviteText = (g) => `Ik nodig je uit voor de groep "${g.name}" in Wijnproefnotities. Open de link om lid te worden:`;
+/** Elk lid deelt de link; intrekken en uitnodigen op e-mailadres kan alleen de maker (owner). */
+function groupInvite(g, owner) {
+  const id = esc(g.id);
+  const link = g.link ? `
+      <p class="small muted" style="margin:4px 0 0">Wie de link opent, kan lid worden. Geldig tot en met ${esc(fmtDate(g.link.expires_at))}.</p>
+      <div class="btn-row"><a class="btn whatsapp" href="https://wa.me/?text=${esc(encodeURIComponent(`${inviteText(g)}\n${g.link.url}`))}" target="_blank" rel="noopener">${icons.whatsapp} WhatsApp</a>
+        <button type="button" class="btn" data-linkcopy="${id}">Link kopiëren</button></div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap">${navigator.share ? `<button type="button" class="linkbtn small" data-linkshare="${id}">Delen via een andere app</button>` : ""}${owner ? `<button type="button" class="linkbtn small" data-linkrevoke="${id}">Link intrekken</button>` : ""}</div>` : `
+      <p class="small muted" style="margin:4px 0 0">Stuur een link via WhatsApp of een andere app. Hij is 7 dagen geldig, ook voor mensen die nog geen account hebben.</p>
+      <button type="button" class="btn primary" data-linkcreate="${id}">Uitnodigingslink maken</button>`;
+  return `<div class="stack group-invite"><b>Uitnodigen</b>${link}${owner ? `
+      <form class="invite-form" data-invite="${id}"><input type="email" name="email" placeholder="Of op e-mailadres" aria-label="E-mailadres van een gebruiker" required><button class="btn" type="submit">Uitnodigen</button></form>
+      <p class="small muted" style="margin:6px 0 0">Op e-mailadres kan alleen bij wie al een goedgekeurd account heeft.</p>` : ""}</div>`;
+}
+
+/** Uitnodigingslink van een groep (#/uitnodiging/<code>): ingelogd lid worden, anders eerst inloggen of een account aanmaken. */
+async function renderInviteLink(token) {
+  const current = routeGuard();
+  render(authShell('<div class="loading"><div class="spinner dark"></div></div>'));
+  let g;
+  try { g = await api("/api/auth/group-link", { method: "POST", body: { token } }); } catch (err) {
+    if (current()) messageScreen(err.code === "link_invalid" ? "Deze link werkt niet meer" : "Dat lukte niet", err.message, "#/", state.token ? "Naar mijn proefnotities" : "Naar inloggen");
+    return;
+  }
+  if (!current()) return;
+  const base = `#/uitnodiging/${esc(token)}`;
+  render(authShell(`
+    <h2>Uitnodiging voor ${esc(g.name)}</h2>
+    <p>Je bent uitgenodigd voor deze groep van ${esc(g.owner_name)} in Wijnproefnotities. Leden zien elkaars flessen en notities in de groep en kunnen samen proeven. Wat je privé houdt, blijft privé.</p>
+    ${state.token ? `<div class="stack"><p class="small muted" style="margin:0">Je bent ingelogd als ${esc(state.user.name)}.</p>${authError()}
+      <button type="button" class="btn primary block" id="joingroup">Lid worden</button><a class="btn block" href="#/">Nu niet</a></div>`
+    : `<div class="stack"><a class="btn primary block" href="${base}/inloggen">Ik heb al een account</a><a class="btn block" href="${base}/registreren">Account aanmaken</a>
+      <p class="small muted" style="margin:10px 0 0">Een nieuw account wordt eerst goedgekeurd door de beheerder. Daarna ben je meteen lid.</p></div>`}`));
+  $("#joingroup")?.addEventListener("click", async (e) => {
+    busyButton(e.currentTarget, true);
+    try {
+      const res = await api("/api/spaces/join", { method: "POST", body: { token } });
+      applySpaces(res);
+      toast(`Je bent lid van ${res.joined}`);
+      location.hash = "#/groepen";
+    } catch (err) { showAuthError(err.message); busyButton($("#joingroup"), false); }
+  });
 }
 
 async function renderGroups() {
@@ -2647,9 +2926,8 @@ async function renderGroups() {
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><h3 style="margin:0">${esc(g.name)}</h3>${owner ? '<span class="lock-badge">maker</span>' : ""}</div>
         <ul class="members">${g.members.map((m) => `<li>${avatarNamed(m.id, m.name)} ${esc(m.name)}${m.status === "invited" ? ' <i class="muted small">(uitgenodigd)</i>' : ""}${m.role === "owner" ? ' <i class="muted small">(maker)</i>' : ""}
           ${owner && m.id !== me ? `<button class="linkbtn small" data-remove="${esc(g.id)}|${esc(m.id)}" aria-label="Verwijder ${esc(m.name)}">verwijderen</button>` : ""}</li>`).join("")}</ul>
-        ${owner ? `<form class="invite-form" data-invite="${esc(g.id)}"><input type="email" name="email" placeholder="E-mailadres van een gebruiker" required><button class="btn" type="submit">Uitnodigen</button></form>
-          <p class="small muted" style="margin:6px 0 0">Alleen goedgekeurde gebruikers van Wijnproefnotities kunnen worden uitgenodigd.</p>
-          <div class="btn-row" style="margin-top:10px"><button class="btn" data-rename="${esc(g.id)}">Naam wijzigen</button>${g.id !== "adt" ? `<button class="btn danger" data-delete="${esc(g.id)}">Groep verwijderen</button>` : ""}</div>`
+        ${groupInvite(g, owner)}
+        ${owner ? `<div class="btn-row" style="margin-top:10px"><button class="btn" data-rename="${esc(g.id)}">Naam wijzigen</button>${g.id !== "adt" ? `<button class="btn danger" data-delete="${esc(g.id)}">Groep verwijderen</button>` : ""}</div>`
           : `<button class="btn danger block" style="margin-top:10px" data-leave="${esc(g.id)}">Groep verlaten</button>`}
       </div>`;
     }).join("")}</div>` : '<p class="muted">Je zit nog niet in een groep.</p>'}
@@ -2663,7 +2941,7 @@ async function renderGroups() {
   $$("[data-accept]").forEach((b) => b.addEventListener("click", () => act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.accept)}/accept`, { method: "POST", body: {} }), "Je bent lid van de groep")));
   $$("[data-decline]").forEach((b) => b.addEventListener("click", () => act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.decline)}/decline`, { method: "POST", body: {} }))));
   $$("[data-leave]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm("Deze groep verlaten?\n\nJe eigen flessen waar alleen jij een notitie bij hebt, gaan mee naar je privé-omgeving. Flessen waar anderen ook bij hebben geproefd, en je notities bij flessen van anderen, blijven in de groep; verwijder die eerst als je dat niet wilt.\n\nDaarna zie je de flessen en notities van de groep niet meer.")) return;
+    if (!confirm(`Deze groep verlaten?\n\nJe eigen flessen waar alleen jij een notitie bij hebt, gaan mee naar je privé-omgeving. Flessen waar anderen ook bij hebben geproefd, en je notities bij flessen van anderen, blijven in de groep; verwijder die eerst als je dat niet wilt.\n\nDaarna zie je de flessen en notities van de groep niet meer.${spaceById(b.dataset.leave)?.link ? " De uitnodigingslink van de groep vervalt." : ""}`)) return;
     try {
       const res = await api(`/api/spaces/${encodeURIComponent(b.dataset.leave)}/leave`, { method: "POST", body: {} });
       applySpaces(res);
@@ -2673,13 +2951,25 @@ async function renderGroups() {
   }));
   $$("[data-remove]").forEach((b) => b.addEventListener("click", () => {
     const [sid, uid] = b.dataset.remove.split("|");
-    if (confirm(`${userName(uid) === "Onbekend" ? "Dit lid" : userName(uid)} uit de groep verwijderen? Flessen van dit lid waar alleen dit lid een notitie bij heeft, gaan mee naar diens privé-omgeving.`)) act(() => api(`/api/spaces/${encodeURIComponent(sid)}/members/${encodeURIComponent(uid)}`, { method: "DELETE" }));
+    if (confirm(`${userName(uid) === "Onbekend" ? "Dit lid" : userName(uid)} uit de groep verwijderen? Flessen van dit lid waar alleen dit lid een notitie bij heeft, gaan mee naar diens privé-omgeving.${spaceById(sid)?.link ? " De uitnodigingslink van de groep vervalt." : ""}`)) act(() => api(`/api/spaces/${encodeURIComponent(sid)}/members/${encodeURIComponent(uid)}`, { method: "DELETE" }));
   }));
   $$("[data-rename]").forEach((b) => b.addEventListener("click", () => {
     const name = prompt("Nieuwe naam van de groep", spaceById(b.dataset.rename)?.name || "");
     if (name) act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.rename)}`, { method: "PUT", body: { name } }));
   }));
   $$("[data-delete]").forEach((b) => b.addEventListener("click", () => { if (confirm("Deze groep verwijderen? Dit kan alleen als er geen flessen meer in staan.")) act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.delete)}`, { method: "DELETE" }), "Groep verwijderd"); }));
+  $$("[data-linkcreate]").forEach((b) => b.addEventListener("click", () => act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.linkcreate)}/link`, { method: "POST", body: {} }))));
+  $$("[data-linkcopy]").forEach((b) => b.addEventListener("click", async () => {
+    const { url } = spaceById(b.dataset.linkcopy).link;
+    toast((await copyText(url)) ? "Link gekopieerd" : url);
+  }));
+  $$("[data-linkshare]").forEach((b) => b.addEventListener("click", () => {
+    const g = spaceById(b.dataset.linkshare);
+    navigator.share({ title: "Wijnproefnotities", text: inviteText(g), url: g.link.url }).catch(() => {});
+  }));
+  $$("[data-linkrevoke]").forEach((b) => b.addEventListener("click", () => {
+    if (confirm("De uitnodigingslink intrekken? Wie hem al heeft, kan er dan niets meer mee, en wie zich via de link heeft aangemeld maar nog niet is goedgekeurd, wordt geen lid van de groep. Je kunt daarna een nieuwe link maken.")) act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.linkrevoke)}/link`, { method: "DELETE" }), "Link ingetrokken");
+  }));
   $$("[data-invite]").forEach((f) => f.addEventListener("submit", (e) => {
     e.preventDefault();
     act(() => api(`/api/spaces/${encodeURIComponent(f.dataset.invite)}/invite`, { method: "POST", body: { email: new FormData(f).get("email") } }), "Uitnodiging verstuurd");
@@ -2747,6 +3037,7 @@ async function renderAdmin() {
         <div class="small muted" style="overflow-wrap:anywhere">${esc(u.email || "nog geen e-mailadres")} · ${esc(STATUS_NL[u.status] || u.status)} · 2FA: ${MFA_NL[u.mfa_method] || "uit"}</div>
         <div class="small muted">Aangemeld ${u.created_at ? esc(fmtDate(u.created_at)) : "—"}</div></div></div>
       ${u.cellar_request ? `<div class="notice small" style="margin-top:8px">Aangevraagd vanuit de eigen wijnkelder van <b>${esc(u.cellar_request)}</b></div>` : ""}
+      ${u.group_request ? `<div class="notice small" style="margin-top:8px">Uitgenodigd voor de groep <b>${esc(u.group_request)}</b> van <b>${esc(u.group_request_by)}</b>; wordt na goedkeuring lid</div>` : ""}
       ${limitsBlock(u)}
       ${cellarBlock(u)}
       ${btns.length || upgradeBtn ? `<div class="btn-row" style="margin-top:10px">${upgradeBtn}${btns.map(([a, l, c]) => `<button class="btn ${c}" data-act="${a}" data-id="${esc(u.id)}" data-name="${esc(u.name)}" data-cellar="${esc(u.cellar_request || "")}">${l}</button>`).join("")}</div>` : ""}
@@ -2983,16 +3274,17 @@ async function renderPrivacy() {
   if (!current()) return;
   const sec = (title, html) => `<h3 style="margin:18px 0 6px">${title}</h3>${html}`;
   const body = `
-    <p class="muted small" style="margin-top:0">Laatst bijgewerkt: 23 december 2026</p>
+    <p class="muted small" style="margin-top:0">Laatst bijgewerkt: 24 december 2026</p>
     <p>Wijnproefnotities is een kleinschalige, niet-commerciële app voor het bijhouden van wijnproefnotities, beheerd door Tije (de beheerder). Hier lees je welke gegevens de app gebruikt en waarom.</p>
     ${sec("Welke gegevens", `<ul>
-      <li><b>Je account</b>: voornaam, achternaam, e-mailadres, je wachtwoord (alleen als onomkeerbare hash) en je tweestapsverificatie (het geheim van de authenticator-app versleuteld; codes per e-mail en herstelcodes alleen als hash).</li>
+      <li><b>Je account</b>: voornaam, achternaam, e-mailadres, je wachtwoord (alleen als onomkeerbare hash) en je tweestapsverificatie (het geheim van de authenticator-app versleuteld; codes per e-mail en herstelcodes alleen als hash). Gebruik je een passkey, dan bewaart de app alleen de publieke sleutel, het soort apparaat en wanneer je hem het laatst gebruikte. Je vingerafdruk of gezichtsherkenning blijft op je apparaat.</li>
       <li><b>Wat je zelf invult</b>: flessen, proefnotities, foto's van etiketten, mede-proevers en namen van gasten, en eventueel waar je een wijn kocht en voor welke prijs.</li>
       <li><b>Beveiliging</b>: per dag het aantal (foute) inlogpogingen, mails en uitnodigingen, deels per netwerk (je IP-adres; bij IPv6 ingekort). Deze tellers worden na 30 dagen gewist.</li>
     </ul><p>De app houdt geen bezoekersstatistieken bij en gebruikt geen advertenties of volgcookies. Op je apparaat bewaart de app alleen je inlogsessie en je instellingen.</p>`)}
     ${sec("Wie wat ziet", `<ul>
       <li>Je <b>privé-omgeving</b> zie alleen jij.</li>
       <li>In een <b>groep</b> zien alle leden de flessen en notities van de groep; notities die je privé zet niet.</li>
+      <li>Een <b>uitnodigingslink</b> voor een groep toont aan wie hem heeft de naam van de groep en de voornaam van de maker, geen leden of flessen. Meld je je via zo'n link aan, dan bewaart de app tot de goedkeuring voor welke groep dat was.</li>
       <li>Een <b>openbare deellink</b> (alleen aan te zetten door wie de fles toevoegde) is zichtbaar voor iedereen die de link heeft: de fles en de gedeelde notities, met voornamen; privé-notities nooit.</li>
       <li>Anderen zien alleen je <b>voornaam</b>. De beheerder ziet ook je achternaam, e-mailadres, de status van je account en hoeveel notities je maakt, maar niet de inhoud van je privé-omgeving.</li>
     </ul>`)}

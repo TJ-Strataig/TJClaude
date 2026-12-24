@@ -1,9 +1,13 @@
 /**
- * Accounts met e-mail + wachtwoord + 2FA: een code uit een authenticator-app (TOTP) of een code per e-mail.
- * De beheerder gebruikt altijd de app.
+ * Accounts met e-mail + wachtwoord + 2FA: een passkey, een code uit een authenticator-app (TOTP) of een code per e-mail.
+ * De beheerder gebruikt nooit de e-mailcode.
+ *
+ * Met een passkey log je in één stap in, zonder wachtwoord (zie passkeys.ts). De passkey vervangt de code; wachtwoord +
+ * herstelcode blijft over voor als je apparaat kwijt is.
  *
  * Nieuwe gebruiker: registreren → e-mail bevestigen → inloggen → 2FA kiezen en instellen → wachten op
  * goedkeuring door de beheerder (Tije) → actief, met een eigen privé-omgeving.
+ * Kwam de aanmelding via een uitnodigingslink van een groep, dan wordt het account na goedkeuring lid van die groep.
  * Kwam de aanmelding uit een eigen wijnkelder, dan mag het account na goedkeuring met precies die wijnkelder koppelen.
  * Angela, Dorien, Tije: inloggen met pincode → overstappen (e-mail + wachtwoord, e-mail bevestigen, 2FA) → de pincode
  * werkt daarna niet meer. De beheerder krijgt een mail als iemand de overstap afrondt.
@@ -15,11 +19,13 @@
  * bij een gewijzigd wachtwoord of gewijzigde 2FA krijg je een mail.
  */
 import { claimCellarRequest, decideCellarRequest, getCellarRequest } from "./cellar";
-import { createToken, signPayload, takeDailySlot, releaseDailySlot, verifyPayload, OnBlocked, unblockTime } from "./auth";
+import { createToken, signPayload, takeDailySlot, releaseDailySlot, verifyPayload, OnBlocked, SessionUser, unblockTime } from "./auth";
 import { decryptText, encryptText, hashPassword, randomToken, sha1Hex, timingSafeEqual, tokenHash, verifyPassword } from "./crypto";
+import { completeGroupRequest, findGroupLink, getGroupRequest, saveGroupRequest } from "./groupLinks";
 import { appLink, mailReady, notifyAdmin, sendMail } from "./mail";
 import { ensurePersonalSpace } from "./spaces";
 import { eraseAccount } from "./erase";
+import { creationOptions, listPasskeys, loginOptions, passkeyOrigin, verifyCreation, verifyLogin } from "./passkeys";
 import { newTotpSecret, otpauthUri, verifyTotp } from "./totp";
 import { Env, HttpError, randomId, utcDay } from "./util";
 
@@ -32,6 +38,8 @@ const ACCOUNT_FAILED_LIMIT = 50; // foute wachtwoorden per account per dag, alle
 const CONFIRM_FAILED_LIMIT = 10; // foute wachtwoorden per dag bij bevestigen met je wachtwoord terwijl je bent ingelogd
 const TOTP_FAILED_LIMIT = 10; // foute 2FA-codes per account per dag
 const IP_LOGIN_LIMIT = 50; // inlogpogingen per netwerk per dag (alle accounts samen)
+const IP_PASSKEY_LIMIT = 200; // inlogpogingen met een passkey per netwerk per dag (een passkey is niet te raden; dit remt alleen misbruik)
+const RECENT_LOGIN_MS = 10 * 60_000; // zo kort na het inloggen is je wachtwoord niet nog eens nodig om een passkey toe te voegen
 const IP_MAIL_LIMIT = 10; // registraties / mails per netwerk per dag
 const RECOVERY_CODES = 10;
 const EMAIL_CODE_TTL = 10 * 60_000; // inlogcode per e-mail: 10 minuten geldig
@@ -47,7 +55,8 @@ interface AccountRow {
   totp_secret_enc: string | null;
   totp_enabled: number;
   totp_last_step: number;
-  mfa_method: "totp" | "email" | null;
+  mfa_method: "totp" | "email" | "passkey" | null;
+  passkey_asked_at: number | null;
   last_name: string | null;
   recovery_codes: string;
   status: string;
@@ -191,6 +200,9 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
   const password = await checkPassword(body.password, { email, name, lastName });
   const generic = { ok: true, message: "Gelukt. Als dit e-mailadres nog niet bij ons bekend was, ontvang je een mail met een bevestigingslink." };
 
+  // Een verlopen link meldt zich hier, vóór er een account is; anders ontbreekt de groep zonder dat iemand het merkt.
+  const group = body.group_token ? await findGroupLink(env, body.group_token) : null;
+
   // Vóór de controle op een bestaand adres: anders verraadt de stand in de wijnkelder of het adres al bekend was.
   const request = body.cellar_code ? await claimCellarRequest(env, body.cellar_code) : null;
 
@@ -208,15 +220,16 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
      VALUES (?, ?, ?, ?, 0, ?, 'pending_email', 'user', 0, ?, 1)`,
   )
     .bind(id, name, lastName, email, passwordHash, Date.now());
-  await env.DB.batch(request
-    ? [
-      insert,
+  await env.DB.batch([
+    insert,
+    ...(group ? [saveGroupRequest(env, id, group.id)] : []),
+    ...(request ? [
       // Een nieuwe aanvraag vanuit dezelfde wijnkelder (bv. na een typfout in het e-mailadres) vervangt de vorige.
       env.DB.prepare("DELETE FROM cellar_requests WHERE cellar_user_id = ?").bind(request.cellar_user_id),
       env.DB.prepare("INSERT INTO cellar_requests (user_id, cellar_user_id, cellar_user_name, created_at) VALUES (?, ?, ?, ?)")
         .bind(id, request.cellar_user_id, request.cellar_user_name, Date.now()),
-    ]
-    : [insert]);
+    ] : []),
+  ]);
   mailInBackground(background, sendVerifyMail(env, { id, name, email }));
   return generic;
 }
@@ -302,14 +315,14 @@ export async function loginPassword(env: Env, body: Record<string, unknown>, ip:
     await sendLoginCode(env, u);
     return { stage: "2fa", method: "email", challenge: await challengeFor(env, u, "2fa") };
   }
-  return { stage: "2fa", method: "totp", challenge: await challengeFor(env, u, "2fa") };
+  return { stage: "2fa", method: u.mfa_method, challenge: await challengeFor(env, u, "2fa") };
 }
 
 const PENDING_MESSAGE = "Je aanmelding wacht nog op goedkeuring door de beheerder. Je krijgt een mail zodra je account actief is.";
 
 // ---------- 2FA per e-mail ----------
 
-/** De beheerder gebruikt altijd de authenticator-app; voor e-mailcodes moet e-mail werken. */
+/** De beheerder gebruikt een passkey of de authenticator-app; voor e-mailcodes moet e-mail werken. */
 const emailMfaAllowed = (env: Env, u: AccountRow) => u.role !== "admin" && mailReady(env);
 
 /** 6 cijfers, gelijk verdeeld (rejection sampling: 4.294.000.000 is een veelvoud van 10^6 onder 2^32). */
@@ -365,7 +378,7 @@ async function checkEmailCode(env: Env, u: AccountRow, code: string): Promise<bo
 /** Nieuwe code sturen tijdens het inloggen. */
 export async function resendLoginCode(env: Env, body: Record<string, unknown>) {
   const u = await readChallenge(env, body.challenge, "2fa");
-  if (u.mfa_method !== "email") throw new HttpError(400, "Dit account gebruikt een authenticator-app.");
+  if (u.mfa_method !== "email") throw new HttpError(400, "Dit account gebruikt geen code per e-mail.");
   await sendLoginCode(env, u);
   return { ok: true, message: "Er is een nieuwe code naar je e-mailadres gestuurd." };
 }
@@ -399,24 +412,115 @@ async function enableTotp(env: Env, u: AccountRow, code: unknown) {
   const step = await verifyTotp(secret, String(code ?? "").replace(/\s/g, ""), 0);
   if (step === null) throw new HttpError(400, "Deze code klopt niet. Controleer of de tijd op je telefoon goed staat en probeer de nieuwe code.");
   const codes = await newRecoveryCodes(env, u.id);
-  await env.DB.prepare("UPDATE users SET totp_enabled = 1, totp_last_step = ?, mfa_method = 'totp' WHERE id = ?").bind(step, u.id).run();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET totp_enabled = 1, totp_last_step = ?, mfa_method = 'totp' WHERE id = ?").bind(step, u.id),
+    dropPasskeys(env, u.id),
+  ]);
   return { ...(await finishMfaSetup(env, u)), recovery_codes: codes };
 }
 
 /** 2FA per e-mail aanzetten. Het e-mailadres is al bevestigd, dus de mailbox is bewezen van deze gebruiker. */
 async function enableEmailMfa(env: Env, u: AccountRow) {
   if (!emailMfaAllowed(env, u)) {
-    throw new HttpError(400, u.role === "admin" ? "Als beheerder gebruik je altijd een authenticator-app." : "Een code per e-mail kan nu niet: e-mail is niet ingesteld.");
+    throw new HttpError(400, u.role === "admin" ? "Als beheerder gebruik je een passkey of een authenticator-app." : "Een code per e-mail kan nu niet: e-mail is niet ingesteld.");
   }
   if (!u.email_verified) throw new HttpError(400, "Bevestig eerst je e-mailadres.");
   if (u.mfa_method === "email") throw new HttpError(409, "2FA per e-mail staat al aan.");
-  await env.DB.prepare(
-    "UPDATE users SET mfa_method = 'email', totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = 0, recovery_codes = '[]' WHERE id = ?",
-  )
-    .bind(u.id)
-    .run();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET mfa_method = 'email', totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = 0, recovery_codes = '[]' WHERE id = ?").bind(u.id),
+    dropPasskeys(env, u.id),
+  ]);
   return finishMfaSetup(env, u);
 }
+
+// ---------- passkeys ----------
+
+/** Een nieuw wachtwoord houdt een vreemde passkey niet tegen; die moet uit de lijst onder Profiel. */
+const PASSKEY_WARNING = "Was jij dit niet? Verwijder dan meteen onder Profiel elke passkey die je niet kent, kies daar Uitloggen op alle apparaten, neem een nieuw wachtwoord en laat het de beheerder weten.";
+const PASSKEYS_STAY = "Je passkeys blijven werken. Staat er onder Profiel een passkey die je niet kent? Verwijder die dan.";
+
+/** Er is steeds één methode actief: wie teruggaat naar een code, of van wie 2FA wordt uitgezet, raakt de passkeys kwijt. */
+const dropPasskeys = (env: Env, userId: string) => env.DB.prepare("DELETE FROM passkeys WHERE user_id = ?").bind(userId);
+
+/**
+ * Een nieuwe passkey opslaan. De eerste vervangt de code (uit de app of per e-mail): er komen nieuwe herstelcodes en alle
+ * andere sessies vervallen. Een volgende komt er gewoon bij.
+ */
+async function savePasskey(env: Env, u: AccountRow, body: Record<string, unknown>) {
+  if (!u.email_verified || !u.password_hash) throw new HttpError(400, "Bevestig eerst je e-mailadres.");
+  const insert = await verifyCreation(env, u.id, body);
+  if (u.mfa_method === "passkey") {
+    await insert.run();
+    await securityMail(env, u, "Er is een passkey toegevoegd", ["Er is een extra passkey toegevoegd aan je account. Daarmee kan zonder wachtwoord worden ingelogd."],
+      PASSKEY_WARNING);
+    return { stage: "added", passkeys: await listPasskeys(env, u.id) };
+  }
+  await env.DB.batch([
+    insert,
+    env.DB.prepare("UPDATE users SET mfa_method = 'passkey', totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = 0 WHERE id = ?").bind(u.id),
+  ]);
+  const codes = await newRecoveryCodes(env, u.id);
+  return { ...(await finishMfaSetup(env, u)), recovery_codes: codes };
+}
+
+export async function passkeySetupOptions(env: Env, body: Record<string, unknown>) {
+  return creationOptions(env, await readChallenge(env, body.challenge, "setup"));
+}
+
+export async function passkeySetupVerify(env: Env, body: Record<string, unknown>) {
+  return savePasskey(env, await readChallenge(env, body.challenge, "setup"), body);
+}
+
+/** Ingelogd een passkey toevoegen. Met je wachtwoord, tenzij je net bent ingelogd: een gestolen sessie is dus niet genoeg. */
+export async function passkeyOptionsForSession(env: Env, session: SessionUser, body: Record<string, unknown>) {
+  const u = (await loadById(env, session.id))!;
+  if (!u.email_verified || !u.password_hash) throw new HttpError(400, "Bevestig eerst je e-mailadres.");
+  if (u.mfa_method) await confirmUnlessRecent(env, session, u, body.password);
+  return creationOptions(env, u);
+}
+
+async function confirmUnlessRecent(env: Env, session: SessionUser, u: AccountRow, password: unknown) {
+  if (session.mfa && Date.now() - session.auth_at < RECENT_LOGIN_MS) return;
+  if (!password) throw new HttpError(400, "Bevestig eerst met je wachtwoord.", "password_required");
+  await confirmPassword(env, u, password);
+}
+
+export async function addPasskeyForSession(env: Env, userId: string, body: Record<string, unknown>) {
+  return savePasskey(env, (await loadById(env, userId))!, body);
+}
+
+/** Een passkey verwijderen: net als toevoegen met je wachtwoord, tenzij je net bent ingelogd. */
+export async function removePasskey(env: Env, session: SessionUser, body: Record<string, unknown>) {
+  const userId = session.id;
+  const u = (await loadById(env, userId))!;
+  await confirmUnlessRecent(env, session, u, body.password);
+  // In één stap, zodat er ook bij gelijktijdige verzoeken altijd een passkey overblijft.
+  const res = await env.DB.prepare("DELETE FROM passkeys WHERE id = ?1 AND user_id = ?2 AND (SELECT COUNT(*) FROM passkeys WHERE user_id = ?2) > 1")
+    .bind(String(body.id ?? ""), userId)
+    .run();
+  if (!res.meta.changes) throw new HttpError(400, "Je laatste passkey kun je niet verwijderen. Voeg eerst een andere toe, of stap over op een andere manier van inloggen.");
+  await securityMail(env, u, "Er is een passkey verwijderd", ["Er is een passkey verwijderd van je account. Daarmee kan niet meer worden ingelogd."], PASSKEY_WARNING);
+  return { passkeys: await listPasskeys(env, userId) };
+}
+
+/** De eenmalige vraag is beantwoord met "Nu niet". */
+export async function dismissPasskeyQuestion(env: Env, userId: string) {
+  await env.DB.prepare("UPDATE users SET passkey_asked_at = ? WHERE id = ?").bind(Date.now(), userId).run();
+  return { ok: true };
+}
+
+export async function passkeyLoginOptions(env: Env, ip: string) {
+  await limitIp(env, "ip_passkey", ip, IP_PASSKEY_LIMIT);
+  return loginOptions(env);
+}
+
+export async function passkeyLogin(env: Env, body: Record<string, unknown>) {
+  const u = await loadById(env, await verifyLogin(env, body));
+  if (!u || u.mfa_method !== "passkey") throw new HttpError(401, "Deze passkey is niet (meer) bekend. Log in met je e-mailadres en wachtwoord.");
+  return finishLogin(env, u, "met je passkey");
+}
+
+const MFA_NL = { totp: "authenticator-app", email: "code per e-mail", passkey: "passkey" };
 
 /** Na het instellen of wisselen van 2FA: alle sessies vervallen (bij de overstap ook de pincode); nieuwe aanmelding → wachten op goedkeuring. */
 async function finishMfaSetup(env: Env, u: AccountRow) {
@@ -425,17 +529,18 @@ async function finishMfaSetup(env: Env, u: AccountRow) {
   const finishesSwitch = u.legacy === 1 && !!pinRow?.pin_hash; // overstap van pincode naar e-mail + wachtwoord + 2FA
   await env.DB.prepare(
     `UPDATE users SET status = CASE WHEN status = 'pending_2fa' THEN 'pending_approval' ELSE status END,
-       pin_hash = NULL, pin_salt = NULL, session_version = session_version + 1 WHERE id = ?`,
+       pin_hash = NULL, pin_salt = NULL, passkey_asked_at = COALESCE(passkey_asked_at, ?), session_version = session_version + 1 WHERE id = ?`,
   )
-    .bind(u.id)
+    .bind(Date.now(), u.id)
     .run();
   await env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(u.id).run();
   if (becomesPending) {
     const fullName = [u.name, u.last_name].filter(Boolean).join(" ");
-    const request = await getCellarRequest(env, u.id);
+    const [request, group] = await Promise.all([getCellarRequest(env, u.id), getGroupRequest(env, u.id)]);
     await notifyAdmin(env, `Wijnproefnotities: nieuwe aanmelding van ${fullName}`, [
       `${fullName} (${u.email}) heeft zich aangemeld, het e-mailadres bevestigd en 2FA ingesteld.`,
       ...(request ? [`Aangevraagd vanuit de eigen wijnkelder van ${request.cellar_user_name}. Bij goedkeuring mag dit account met die wijnkelder koppelen.`] : []),
+      ...(group ? [`Uitgenodigd voor de groep "${group.name}" van ${group.owner_name}. Bij goedkeuring wordt dit account daar lid van.`] : []),
       "",
       `Keur de aanmelding goed of af in de app: ${appLink(env, "beheer")}`,
     ].join("\n"));
@@ -446,14 +551,14 @@ async function finishMfaSetup(env: Env, u: AccountRow) {
     // Beveiliging: wie de pincode van iemand kent, zou de overstap met een eigen e-mailadres kunnen doen.
     // Daarom krijgt de beheerder bij elke afgeronde overstap een mail, zodat die het kan nagaan.
     await notifyAdmin(env, `Wijnproefnotities: ${u.name} is overgestapt`, [
-      `${u.name} is overgestapt van de pincode naar inloggen met e-mail, wachtwoord en 2FA (${fresh.mfa_method === "email" ? "code per e-mail" : "authenticator-app"}).`,
+      `${u.name} is overgestapt van de pincode naar inloggen met e-mail, wachtwoord en 2FA (${MFA_NL[fresh.mfa_method!]}).`,
       `E-mailadres: ${fresh.email}`,
       "",
       `Klopt dit niet (was het niet ${u.name}, of is dit niet het e-mailadres van ${u.name})? Blokkeer het account dan meteen in de app: ${appLink(env, "beheer")}`,
     ].join("\n"));
   }
   await securityMail(env, u, "Je tweestapsverificatie is gewijzigd", [
-    `Je tweestapsverificatie (2FA) staat nu op: ${fresh.mfa_method === "email" ? "code per e-mail" : "authenticator-app"}. Op je andere apparaten ben je uitgelogd.`,
+    `Je tweestapsverificatie (2FA) staat nu op: ${MFA_NL[fresh.mfa_method!]}. Op je andere apparaten ben je uitgelogd.`,
   ]);
   return { stage: "done", token: await createToken(env, fresh, true), user: { id: u.id, name: u.name } };
 }
@@ -498,7 +603,7 @@ export async function verifySecondFactor(env: Env, body: Record<string, unknown>
   let ok = false;
   if (u.mfa_method === "email") {
     ok = await checkEmailCode(env, u, code);
-  } else if (/^\d{6}$/.test(code) && u.totp_secret_enc) {
+  } else if (u.mfa_method === "totp" && /^\d{6}$/.test(code) && u.totp_secret_enc) {
     const step = await verifyTotp(await decryptText(env, "totp-secret", u.totp_secret_enc), code, u.totp_last_step);
     if (step !== null) {
       // Atomisch: dezelfde code kan maar één keer gebruikt worden, ook bij gelijktijdige pogingen.
@@ -521,17 +626,23 @@ export async function verifySecondFactor(env: Env, body: Record<string, unknown>
     throw new HttpError(401, u.mfa_method === "email" ? "Deze code klopt niet of is verlopen. Vraag zo nodig een nieuwe code aan." : "Deze code klopt niet.");
   }
   await releaseDailySlot(env, "totp", u.id);
+  return finishLogin(env, u, u.mfa_method === "totp" ? "met je wachtwoord en 2FA-code" : "met je wachtwoord en een herstelcode");
+}
+
+/** Laatste stap van elke manier van inloggen: is het account actief? Dan een sessie, en een melding per mail. */
+async function finishLogin(env: Env, u: AccountRow, how: string) {
   if (u.status === "pending_approval") throw new HttpError(403, PENDING_MESSAGE);
   if (u.status !== "active") throw new HttpError(403, "Dit account is niet (meer) actief.");
-  // Melding bij inloggen met de app (bij de e-mailcode is de mail met de code zelf al de melding).
-  if (u.mfa_method === "totp" && u.email && mailReady(env)) {
+  // Melding per mail (bij de e-mailcode is de mail met de code zelf al de melding).
+  if (u.mfa_method !== "email" && u.email && mailReady(env)) {
     const when = new Date().toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "long", timeStyle: "short" });
     await sendMail(env, u.email, "Er is ingelogd op je Wijnproefnotities-account", [
       `Hallo ${u.name},`,
       "",
-      `Op ${when} is er ingelogd op je account met je wachtwoord en 2FA-code.`,
+      `Op ${when} is er ingelogd op je account ${how}.`,
       "",
-      "Was jij dit niet? Kies dan meteen een nieuw wachtwoord via 'Wachtwoord vergeten?' op het inlogscherm en laat de beheerder je 2FA opnieuw instellen.",
+      u.mfa_method === "passkey" ? PASSKEY_WARNING
+        : "Was jij dit niet? Kies dan meteen een nieuw wachtwoord via 'Wachtwoord vergeten?' op het inlogscherm en laat de beheerder je 2FA opnieuw instellen.",
     ].join("\n")).catch((e) => console.error("Inlogmelding mislukt", e));
   }
   return { token: await createToken(env, u, true), user: { id: u.id, name: u.name } };
@@ -547,7 +658,7 @@ async function sendResetMail(env: Env, userId: string, name: string, email: stri
     "Kies een nieuw wachtwoord via deze link (1 uur geldig):",
     appLink(env, `herstel/${token}`),
     "",
-    "Je 2FA-code (uit de app of per mail) blijft daarna nodig om in te loggen.",
+    "Je tweede stap (2FA-code, passkey of herstelcode) blijft daarna nodig om in te loggen.",
     "Heb je dit niet zelf aangevraagd? Dan kun je deze mail negeren; je wachtwoord blijft ongewijzigd.",
   ].join("\n"));
 }
@@ -575,11 +686,15 @@ export async function resetPassword(env: Env, body: Record<string, unknown>) {
     .run();
   await securityMail(env, u, "Je wachtwoord is gewijzigd", [
     "Je wachtwoord is gewijzigd via 'Wachtwoord vergeten?'. Op al je apparaten ben je uitgelogd.",
-  ]);
-  return { ok: true, message: "Je wachtwoord is gewijzigd. Log in met je nieuwe wachtwoord en je 2FA-code." };
+    ...(u.mfa_method === "passkey" ? [PASSKEYS_STAY] : []),
+  ], u.mfa_method === "passkey" ? PASSKEY_WARNING : true);
+  return { ok: true, message: "Je wachtwoord is gewijzigd. Log in met je passkey, of met je nieuwe wachtwoord en je 2FA-code." };
 }
 
 // ---------- ingelogd: eigen account ----------
+
+/** Openbare instellingen voor het inlogscherm. */
+export const authConfig = (env: Env) => ({ registration: mailReady(env), contact_email: env.CONTACT_EMAIL || null, passkey_origin: passkeyOrigin(env) });
 
 export async function accountState(env: Env, userId: string) {
   const u = (await loadById(env, userId))!;
@@ -591,6 +706,9 @@ export async function accountState(env: Env, userId: string) {
     email_mfa_allowed: emailMfaAllowed(env, u),
     recovery_codes_left: JSON.parse(u.recovery_codes || "[]").length,
     needs_upgrade: needsUpgrade(u),
+    passkeys: u.mfa_method === "passkey" ? await listPasskeys(env, u.id) : [],
+    // Eenmalige vraag aan wie nog een code gebruikt: voortaan met een passkey inloggen?
+    ask_passkey: (u.mfa_method === "email" || u.mfa_method === "totp") && !u.passkey_asked_at,
   };
 }
 
@@ -697,7 +815,10 @@ export async function changePassword(env: Env, userId: string, body: Record<stri
   await env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
     .bind(await hashPassword(env, pw), u.id)
     .run();
-  await securityMail(env, u, "Je wachtwoord is gewijzigd", ["Je wachtwoord is gewijzigd in de app. Op je andere apparaten ben je uitgelogd."]);
+  await securityMail(env, u, "Je wachtwoord is gewijzigd", [
+    "Je wachtwoord is gewijzigd in de app. Op je andere apparaten ben je uitgelogd.",
+    ...(u.mfa_method === "passkey" ? [PASSKEYS_STAY] : []),
+  ], u.mfa_method === "passkey" ? PASSKEY_WARNING : true);
   return { token: await createToken(env, (await loadById(env, u.id))!, true) };
 }
 
@@ -719,6 +840,8 @@ export async function adminListUsers(env: Env) {
   const rows = await env.DB.prepare(
     `SELECT id, name, last_name, email, email_verified, mfa_method, status, role, legacy, created_at, approved_at, entry_day_limit, entry_week_limit,
        (SELECT r.cellar_user_name FROM cellar_requests r WHERE r.user_id = users.id) AS cellar_request,
+       (SELECT s.name FROM group_link_requests g JOIN spaces s ON s.id = g.space_id WHERE g.user_id = users.id) AS group_request,
+       (SELECT o.name FROM group_link_requests g JOIN spaces s ON s.id = g.space_id JOIN users o ON o.id = s.owner_id WHERE g.user_id = users.id) AS group_request_by,
        (legacy = 1 AND NOT (password_hash IS NOT NULL AND mfa_method IS NOT NULL)) AS needs_upgrade
      FROM users ORDER BY created_at DESC`,
   ).all<Record<string, unknown> & { id: string }>();
@@ -762,12 +885,14 @@ export async function adminAction(env: Env, admin: { id: string }, targetId: str
         await activate.run();
       }
       await ensurePersonalSpace(env, u.id);
+      const joined = await completeGroupRequest(env, u.id);
       if (u.email) {
         await sendMail(env, u.email, "Je Wijnproefnotities-account is goedgekeurd", [
           `Hallo ${u.name},`,
           "",
-          "Je account is goedgekeurd. Je kunt nu inloggen met je e-mailadres, wachtwoord en 2FA-code:",
+          "Je account is goedgekeurd. Je kunt nu inloggen:",
           appLink(env, ""),
+          ...(joined ? ["", `Je bent meteen lid van de groep "${joined}".`] : []),
           ...(request ? ["", "Koppel daarna je wijnkelder: kies Profiel → Koppel met wijnkelder en bevestig met je eigen passkey."] : []),
         ].join("\n")).catch((e) => console.error("Goedkeuringsmail mislukt", e));
       }
@@ -796,12 +921,13 @@ export async function adminAction(env: Env, admin: { id: string }, targetId: str
     }
     case "reset_2fa": {
       // Telefoon kwijt: 2FA uit; bij de volgende login stelt de gebruiker 2FA opnieuw in. Alle sessies vervallen.
-      await env.DB.prepare(
-        "UPDATE users SET mfa_method = NULL, totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = 0, recovery_codes = '[]', session_version = session_version + 1 WHERE id = ?",
-      )
-        .bind(u.id)
-        .run();
-      await env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(u.id).run();
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE users SET mfa_method = NULL, totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = 0, recovery_codes = '[]', session_version = session_version + 1 WHERE id = ?",
+        ).bind(u.id),
+        dropPasskeys(env, u.id),
+        env.DB.prepare("DELETE FROM email_codes WHERE user_id = ?").bind(u.id),
+      ]);
       await securityMail(env, u, "Je tweestapsverificatie is uitgezet door de beheerder", [
         "De beheerder heeft je tweestapsverificatie (2FA) uitgezet, bijvoorbeeld omdat je je telefoon kwijt bent. Je bent op al je apparaten uitgelogd.",
         "Bij de volgende keer inloggen stel je 2FA opnieuw in.",
