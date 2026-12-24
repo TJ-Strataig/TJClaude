@@ -258,6 +258,29 @@ function blobToBase64(blob) {
     r.readAsDataURL(blob);
   });
 }
+/**
+ * Flessen uit de wijnkelder komen binnen met alleen de grote foto. Maak voor je eigen flessen op de achtergrond een kleine
+ * voor de lijst; een paar per keer, de rest volgt bij een volgend bezoek. Lukt het niet, dan blijft de grote foto staan.
+ */
+const thumbsTried = new Set();
+let thumbsBusy = false;
+async function addMissingThumbs(max = 10) {
+  if (DEMO || thumbsBusy || !state.wines) return;
+  const todo = state.wines.filter((w) => w.created_by === state.user?.id && w.photo_url && w.thumb_url === w.photo_url && !thumbsTried.has(w.photo_url)).slice(0, max);
+  thumbsBusy = true;
+  try {
+    for (const w of todo) {
+      thumbsTried.add(w.photo_url);
+      const res = await fetch(photoSrc(w.photo_url));
+      if (!res.ok) continue;
+      const { img, url } = await loadImg(await res.blob());
+      const form = new FormData();
+      try { form.append("thumb", await toJpeg(img, 640, 0.78), "thumb.jpg"); } finally { URL.revokeObjectURL(url); }
+      form.append("for", w.photo_url);
+      upsertLocal(await api(`/api/wines/${encodeURIComponent(w.id)}/thumb`, { method: "POST", form }));
+    }
+  } catch { /* volgende keer opnieuw */ } finally { thumbsBusy = false; }
+}
 const photoFileName = (w) => `${norm(wineTitleFull(w)).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "wijn"}.jpg`;
 async function prefetchPhoto(w) {
   if (DEMO || !w.photo_url || state.photoFiles.has(w.id)) return;
@@ -544,6 +567,7 @@ async function renderList() {
   try {
     state.wines = await api("/api/wines");
     if ($("#results")) updateResults();
+    addMissingThumbs();
   } catch (e) {
     if ($("#results") && !state.wines) $("#results").innerHTML = `<div class="empty">${esc(e.message)}</div>`;
     else toast(e.message);
@@ -924,7 +948,7 @@ function tastersField(n, tasters) {
   if (!tasters.editable) {
     return `<div class="tasters-box"><div class="label">Geproefd door</div>
       <p style="margin:4px 0 0">${esc(namesText(n))}</p>
-      <p class="small muted" style="margin:6px 0 0">Dit is een gezamenlijke notitie die ${esc(userName(author))} heeft aangemaakt. Je kunt de inhoud mee bewerken; alleen ${esc(userName(author))} past aan wie er bij horen.</p></div>`;
+      <p class="small muted" style="margin:6px 0 0">Dit is een gezamenlijke notitie die ${esc(userName(author))} heeft aangemaakt. Je kunt de inhoud mee bewerken; alleen ${esc(userName(author))} past aan wie er bij horen en of de notitie privé is.</p></div>`;
   }
   return `<div class="tasters-box">
     <div class="label">Geproefd door</div>
@@ -1000,7 +1024,7 @@ function noteFields(n = {}, wineType = "", privacy = "note", tasters = null, isN
     <div class="method-row"><span>Methode: <b>${METHOD_LABEL[method]}</b></span>${isNew ? '<button type="button" class="linkbtn small" data-switch-method>Andere methode</button>' : ""}</div>
     <nav class="tnav" aria-label="Onderdelen">${TASTING[method].map((s2) => `<button type="button" data-jump="sec-${s2.key}">${s2.label}</button>`).join("")}</nav>
     ${tasters ? tastersField(n, tasters) : ""}
-    ${privacy === "none" ? "" : privacyField(n, privacy)}
+    ${privacy === "none" || (tasters && !tasters.editable) ? "" : privacyField(n, privacy)}
     ${field("Geproefd op", `<input type="date" name="tasted_on" value="${esc(n.tasted_on ?? today())}">`)}
     ${TASTING[method].map(sectionHtml).join("")}
     <section class="tsec">
@@ -2178,7 +2202,7 @@ async function renderProfile() {
       ${field("Nieuw wachtwoord", '<input type="password" name="next" minlength="12" autocomplete="new-password" required>', "Minimaal 12 tekens.")}
       ${field("Herhaal nieuw wachtwoord", '<input type="password" name="again" autocomplete="new-password" required>')}
       <button class="btn primary" type="submit">Wachtwoord wijzigen</button>
-      <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.</p>
+      <p class="small muted" style="margin:0">Na wijzigen word je op je andere apparaten uitgelogd.${acc.mfa_method === "passkey" ? " Je passkeys blijven werken: verwijder hierboven elke passkey die je niet kent." : ""}</p>
     </form>`}
     <div class="section-title">Gegevens</div>
     <div class="stack">
@@ -2212,13 +2236,23 @@ async function renderProfile() {
       messageScreen("Account verwijderd", "Je account en je gegevens zijn verwijderd. Je krijgt hierover nog een bevestiging per mail.");
     } catch (err) { toast(err.message); busyButton(btn, false); }
   });
-  $$("[data-passkeydel]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm(`De passkey "${b.dataset.name}" verwijderen? Je kunt er dan niet meer mee inloggen. Is het apparaat kwijt, kies dan daarna ook "Uitloggen op alle apparaten".`)) return;
+  const removePasskey = async (id, password, btn) => {
+    busyButton(btn, true);
     try {
-      await api("/api/account/passkeys/delete", { method: "POST", body: { id: b.dataset.passkeydel } });
+      await api("/api/account/passkeys/delete", { method: "POST", body: { id, password } });
       toast("Passkey verwijderd");
       renderProfile();
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message); busyButton(btn, false); }
+  };
+  $$("[data-passkeydel]").forEach((b) => b.addEventListener("click", () => {
+    if (!confirm(`De passkey "${b.dataset.name}" verwijderen? Je kunt er dan niet meer mee inloggen. Is het apparaat kwijt, kies dan daarna ook "Uitloggen op alle apparaten".`)) return;
+    if (justLoggedIn()) return removePasskey(b.dataset.passkeydel, undefined, b);
+    const f = $("#mfaswitch");
+    f.dataset.target = "passkeydel";
+    f.dataset.passkey = b.dataset.passkeydel;
+    $("#mfaswitchtext").textContent = `Bevestig met je wachtwoord. Daarna wordt de passkey "${b.dataset.name}" verwijderd.`;
+    f.classList.remove("hidden");
+    f.querySelector("input").focus();
   }));
   const toPasskey = async (password, btn) => {
     busyButton(btn, true);
@@ -2245,6 +2279,7 @@ async function renderProfile() {
     e.preventDefault();
     const f = e.target;
     const password = String(new FormData(f).get("password"));
+    if (f.dataset.target === "passkeydel") return removePasskey(f.dataset.passkey, password, f.querySelector("button[type=submit]"));
     if (f.dataset.target === "passkey") return toPasskey(password, f.querySelector("button[type=submit]"));
     if (f.dataset.target === "email") {
       try {
@@ -2906,7 +2941,7 @@ async function renderGroups() {
   $$("[data-accept]").forEach((b) => b.addEventListener("click", () => act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.accept)}/accept`, { method: "POST", body: {} }), "Je bent lid van de groep")));
   $$("[data-decline]").forEach((b) => b.addEventListener("click", () => act(() => api(`/api/spaces/${encodeURIComponent(b.dataset.decline)}/decline`, { method: "POST", body: {} }))));
   $$("[data-leave]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm("Deze groep verlaten?\n\nJe eigen flessen waar alleen jij een notitie bij hebt, gaan mee naar je privé-omgeving. Flessen waar anderen ook bij hebben geproefd, en je notities bij flessen van anderen, blijven in de groep; verwijder die eerst als je dat niet wilt.\n\nDaarna zie je de flessen en notities van de groep niet meer.")) return;
+    if (!confirm(`Deze groep verlaten?\n\nJe eigen flessen waar alleen jij een notitie bij hebt, gaan mee naar je privé-omgeving. Flessen waar anderen ook bij hebben geproefd, en je notities bij flessen van anderen, blijven in de groep; verwijder die eerst als je dat niet wilt.\n\nDaarna zie je de flessen en notities van de groep niet meer.${spaceById(b.dataset.leave)?.link ? " De uitnodigingslink van de groep vervalt." : ""}`)) return;
     try {
       const res = await api(`/api/spaces/${encodeURIComponent(b.dataset.leave)}/leave`, { method: "POST", body: {} });
       applySpaces(res);
@@ -3260,7 +3295,7 @@ async function renderPrivacy() {
       <li><b>Anthropic (Claude)</b>: alleen als je een etiket laat herkennen, gaan die foto's naar Anthropic voor de herkenning.</li>
       <li><b>Have I Been Pwned</b>: bij het kiezen van een wachtwoord gaan alleen de eerste 5 tekens van een hash ervan de deur uit, om te controleren of het wachtwoord in een bekend datalek staat; niet je wachtwoord en niet je e-mailadres.</li>
     </ul><p>Cloudflare, Resend en Anthropic zijn gevestigd in de Verenigde Staten; gegevens kunnen dus ook buiten de EU worden verwerkt. Foutmeldingen kunnen korte tijd in de logboeken van Cloudflare staan.</p>`)}
-    ${sec("Hoe lang", "<p>Zolang je account bestaat. Verwijder je je account, dan worden je gegevens direct uit de database en de foto-opslag gewist; zie hieronder wat er met gedeelde flessen gebeurt. Bevestigingslinks en inlogcodes vervallen na uiterlijk 24 uur.</p>")}
+    ${sec("Hoe lang", "<p>Zolang je account bestaat. Verwijder je je account, dan worden je gegevens direct uit de database en de foto-opslag gewist; zie hieronder wat er met gedeelde flessen gebeurt. Bevestigingslinks en inlogcodes vervallen na uiterlijk 24 uur. Een aanmelding waarvan het e-mailadres nooit is bevestigd, wordt na 30 dagen gewist.</p>")}
     ${sec("Jouw rechten", `<ul>
       <li><b>Inzien en meenemen</b>: Profiel → Exporteer alles naar CSV, of vraag het de beheerder.</li>
       <li><b>Corrigeren</b>: je flessen en notities pas je zelf aan; voor je naam of e-mailadres vraag je de beheerder.</li>

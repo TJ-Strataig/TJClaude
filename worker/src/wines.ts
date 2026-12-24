@@ -166,7 +166,8 @@ function publicNote(row: Record<string, unknown>) {
 export async function listWines(env: Env, viewer: string) {
   const [wines, notes] = await env.DB.batch([
     env.DB.prepare(`SELECT w.* FROM wines w WHERE ${WINE_VISIBLE} ORDER BY w.created_at DESC`).bind(viewer),
-    env.DB.prepare(`SELECT n.* FROM notes n WHERE ${NOTE_VISIBLE} ORDER BY n.created_at ASC`).bind(viewer),
+    // Via de zichtbare flessen, zodat de notities van alle andere gebruikers niet worden gelezen.
+    env.DB.prepare(`SELECT n.* FROM wines w JOIN notes n ON n.wine_id = w.id WHERE ${WINE_VISIBLE} AND ${NOTE_VISIBLE} ORDER BY n.created_at ASC`).bind(viewer),
   ]);
   const byWine = new Map<string, unknown[]>();
   for (const n of notes.results as Record<string, unknown>[]) {
@@ -293,6 +294,21 @@ export async function updateWine(env: Env, user: SessionUser, id: string, body: 
   return getWine(env, id, user.id);
 }
 
+/**
+ * Kleine foto toevoegen bij een fles die alleen een grote heeft (uit de wijnkelder); de app van de maker verkleint hem.
+ * `for` = de foto waar hij bij hoort: is die intussen vervangen, dan gebeurt er niets.
+ */
+export async function addThumb(env: Env, user: SessionUser, id: string, req: Request) {
+  const row = await requireOwnWine(env, user, id);
+  const form = await req.formData();
+  if (!row.photo_key || row.thumb_key || form.get("for") !== `/photo/${row.photo_key}`) return getWine(env, id, user.id);
+  const key = await storePhoto(env, form.get("thumb"), "thumbs", id);
+  if (!key) throw new HttpError(400, "Geen foto ontvangen");
+  const res = await env.DB.prepare("UPDATE wines SET thumb_key = ? WHERE id = ? AND photo_key = ? AND thumb_key IS NULL").bind(key, id, row.photo_key).run();
+  if (!res.meta.changes) await env.PHOTOS.delete(key);
+  return getWine(env, id, user.id);
+}
+
 /** Voorkant (`photo` + `thumb`) en/of achterkant (`back_photo`) vervangen; `remove_back=1` verwijdert de achterkant. */
 export async function replacePhoto(env: Env, user: SessionUser, id: string, req: Request) {
   const row = await requireOwnWine(env, user, id);
@@ -383,7 +399,7 @@ async function findMyNote(env: Env, userId: string, wineId: string) {
 
 /**
  * Proefnotitie aanmaken of bijwerken. Bestaat er al een notitie waar je bij hoort (als maker of mede-proever),
- * dan wordt die bijgewerkt. Alleen de maker past de lijst met proevers (co_tasters, guests) aan.
+ * dan wordt die bijgewerkt. Alleen de maker past de lijst met proevers (co_tasters, guests) en de privé-instelling aan.
  */
 export async function upsertNote(env: Env, user: SessionUser, wineId: string, body: Record<string, unknown>) {
   const wine = await env.DB.prepare(`SELECT w.id, w.created_by, w.is_private, w.space_id FROM wines w WHERE w.id = ?2 AND ${WINE_VISIBLE}`)
@@ -398,8 +414,10 @@ export async function upsertNote(env: Env, user: SessionUser, wineId: string, bo
   const now = Date.now();
   const author = current?.user_id ?? user.id;
   if (current && current.user_id !== user.id) {
-    delete data.co_tasters; // mede-proevers bewerken de inhoud, niet wie er bij de notitie horen
+    // Mede-proevers bewerken de inhoud, niet wie er bij de notitie horen en ook niet of die privé is.
+    delete data.co_tasters;
     delete data.guests;
+    delete data.is_private;
   }
   if ("co_tasters" in data) data.co_tasters = await checkCoTasters(env, author, data.co_tasters, wineId, current?.id ?? null, wine.space_id);
   if (!current) await takeEntrySlot(env, user);
