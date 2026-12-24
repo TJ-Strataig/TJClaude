@@ -149,7 +149,7 @@ Angela en Tije koppelen met jullie gedeelde wijnkelder (vaste accounts `angela`,
 
 ## Koppeling met de wijnkelder
 
-Proefnotities maak je voortaan hier, ook voor wijnen uit de wijnkelder van Angela en Tije (https://tj-strataig.github.io/wijnkelder/). De wijnkelder houdt alleen de voorraad bij.
+Proefnotities maak je voortaan hier, ook voor wijnen uit de wijnkelder van Angela en Tije (https://wijnkelder.wijnproefnotities.app/). De wijnkelder houdt alleen de voorraad bij.
 
 - **Wie mag koppelen:** de accounts in `CELLAR_USERS` (`angela,tije` in `worker/wrangler.toml`) met de gedeelde wijnkelder, en gebruikers aan wie de beheerder een eigen wijnkelder gaf (tabel `cellar_grants`, migratie `0011`). Anderen zien geen wijnkelderknoppen en krijgen op alle wijnkelderroutes een 403.
 - **Eigen wijnkelder geven (alleen beheerder):** *Profiel → Beheer*, bij een actieve gebruiker *eigen wijnkelder geven*. De server vraagt met de wijnkelder-koppeling van de beheerder (`/api/link/admin/invites`) een uitnodiging aan voor een volledig eigen, lege wijnkelder die aan dit account is gebonden, en mailt de link (48 uur geldig, eenmalig) naar de gebruiker; de beheerder ziet de link ook. De gebruiker maakt in de wijnkelder een passkey aan en koppelt daarna via *Profiel → Koppel met wijnkelder*. Bij het koppelen geeft de wijnkelder terug voor welk account de uitnodiging was; alleen dat account kan koppelen (geen voornaamcontrole nodig). Daarna werkt alles zoals bij Angela en Tije, maar met de eigen kelder. *Toegang intrekken* verbreekt de koppeling en voorkomt opnieuw koppelen; de wijnkelder zelf schakel je uit in de wijnkelder (*Beheer → Eigen wijnkelders*). Vereist: de beheerder is zelf gekoppeld en de wijnkelder-API ondersteunt eigen wijnkelders.

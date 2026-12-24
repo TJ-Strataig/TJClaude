@@ -23,7 +23,7 @@ NEW_USER_AI_DAILY_LIMIT = "5"
 # het wijnkelderaccount moet dezelfde voornaam hebben. Anderen alleen met een eigen wijnkelder van de beheerder (cellar_grants).
 CELLAR_USERS = "angela,tije"
 CELLAR_API_URL = "https://wijnkelder-api.rotman-tije.workers.dev"
-CELLAR_APP_URL = "https://tj-strataig.github.io/wijnkelder/"
+CELLAR_APP_URL = "https://wijnkelder.wijnproefnotities.app/"
 
 # Elke nacht om 03:17 UTC: proefnotities bij kelderwijnen nog eens naar de wijnkelder (zie src/cellar.ts).
 [triggers]
