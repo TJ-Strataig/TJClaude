@@ -2,6 +2,8 @@
 
 Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor Angela, Dorien en Tije; nieuwe gebruikers kunnen zich aanmelden en krijgen na goedkeuring door Tije een eigen, privé omgeving.
 
+**Verder werken aan de code, met Claude Code, Codex of zelf?** Lees eerst [AGENTS.md](AGENTS.md) (werkwijze, architectuur, database, uitrol) en [docs/besluiten.md](docs/besluiten.md) (keuzes en open punten).
+
 **Wat kan de app?**
 
 - **Inloggen:** met een passkey (Face ID, vingerafdruk of de pincode van je apparaat, zonder wachtwoord), of met e-mailadres, een sterk wachtwoord en 2FA: een code per e-mail of uit een authenticator-app. Inloggen met een pincode kan niet meer; wie nog niet is overgestapt, krijgt van de beheerder een overstaplink (zie *Overstaplink*).
@@ -175,11 +177,11 @@ Proefnotities maak je voortaan hier, ook voor wijnen uit de wijnkelder van Angel
 
 ## Hoe het in elkaar zit
 
-De app staat op **https://wijnnotities.pages.dev**. Ook de deellinks (`https://wijnnotities.pages.dev/s/…`) en de foto's staan op dat adres.
+De app staat op **https://wijnproefnotities.app** (GitHub-variabele `APP_URL`). Ook de deellinks (`https://wijnproefnotities.app/s/…`) en de foto's staan op dat adres. Het oude adres `https://wijnnotities.pages.dev` blijft werken.
 
 ```
 web/      De webapp (HTML/CSS/JS)                         ┐
-pages/    Cloudflare Pages-project "wijnnotities":        ├→ https://wijnnotities.pages.dev
+pages/    Cloudflare Pages-project "wijnnotities":        ├→ https://wijnproefnotities.app
             stuurt /api, /photo en /s door naar de Worker ┘
 worker/   API, database, foto's, AI en deelpagina's       → Cloudflare Worker "wijnapp-api"
             ├─ D1  (SQLite-database: gebruikers, wijnen, notities)
@@ -188,7 +190,7 @@ worker/   API, database, foto's, AI en deelpagina's       → Cloudflare Worker 
 redirect/ Doorverwijzing van het oude GitHub Pages-adres naar het nieuwe adres
 ```
 
-Alles wordt automatisch vanuit deze GitHub-repository uitgerold via GitHub Actions zodra er iets op `main` verandert. Het Pages-project wordt bij de eerste uitrol vanzelf aangemaakt.
+De app wordt automatisch uitgerold via GitHub Actions zodra er op `main` iets verandert in `worker/`, `web/`, `pages/` of het uitrolscript. Alleen documentatie wijzigen rolt niets uit. Het Pages-project wordt bij de eerste uitrol vanzelf aangemaakt.
 
 ### Kosten
 
@@ -253,7 +255,7 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 
 1. Zet de code op `main`, bijvoorbeeld door een pull request te mergen. De workflow **Uitrollen naar Cloudflare** draait dan vanzelf.
 2. Controleer onder **Actions** of hij groen is.
-3. Open **https://wijnnotities.pages.dev** op je telefoon en zet de app op je beginscherm:
+3. Open het adres van de app (nu **https://wijnproefnotities.app**) op je telefoon en zet de app op je beginscherm:
    - iPhone: Safari → Deel → *Zet op beginscherm*
    - Android: Chrome-menu → *Toevoegen aan startscherm*
 
