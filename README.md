@@ -253,7 +253,9 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 
 ### 4. Uitrollen
 
-1. Zet de code op `main`, bijvoorbeeld door een pull request te mergen. De workflow **Uitrollen naar Cloudflare** draait dan vanzelf.
+Bij elke pull request naar `main` draait **Typecontrole** in GitHub Actions. Met Node 22 voert de workflow in `worker/` eerst `npm ci` en daarna `npx tsc --noEmit` uit, zonder repositorygeheimen of uitrol.
+
+1. Voeg de pull request na goedkeuring samen. Bij wijzigingen in `worker/`, `web/`, `pages/` of `.github/workflows/deploy.yml` start **Uitrollen naar Cloudflare** automatisch.
 2. Controleer onder **Actions** of hij groen is.
 3. Open het adres van de app (nu **https://wijnproefnotities.app**) op je telefoon en zet de app op je beginscherm:
    - iPhone: Safari → Deel → *Zet op beginscherm*

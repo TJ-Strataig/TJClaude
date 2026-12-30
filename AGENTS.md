@@ -98,7 +98,7 @@ npm ci
 npx tsc --noEmit
 ```
 
-Er zijn geen automatische tests, en op een pull request draait geen controle: de typecontrole draait pas bij de uitrol. Voer hem dus zelf uit. Controleer gewijzigd gedrag lokaal in de browser (README, *Lokaal ontwikkelen*), op telefoonbreedte en in licht en donker, en schrijf in de pull request wat je hebt bekeken.
+Op elke pull request naar `main` voert `.github/workflows/checks.yml` dezelfde stappen uit zonder repositorygeheimen of uitrol. Draai ze ook lokaal. De uitrol herhaalt de typecontrole. Er zijn geen automatische gedragstests. Controleer gewijzigd gedrag lokaal in de browser (README, *Lokaal ontwikkelen*), op telefoonbreedte en in licht en donker, en schrijf in de pull request wat je hebt bekeken.
 
 ## Database
 
