@@ -79,7 +79,7 @@ Zelfde techniek als in de wijnkelder (WebAuthn, `worker/src/passkeys.ts`, `web/p
 - **Apparaat kwijt:** log in met je wachtwoord en een herstelcode, of laat de beheerder 2FA uitzetten.
 - **Passkey verwijderen** kan in Profiel met je wachtwoord, of zonder als je minder dan 10 minuten geleden inlogde. De laatste blijft staan. Een nieuw wachtwoord verwijdert geen passkeys: verwijder een passkey die je niet kent dus zelf.
 - **Terug naar een code** kan in Profiel met je wachtwoord; je passkeys vervallen dan.
-- **Een passkey hoort bij het domein van `APP_URL`.** Verandert dat domein, dan werken bestaande passkeys niet meer en heeft iedereen een herstelcode nodig. Op het oude adres `wijnnotities.pages.dev` verwijst het inlogscherm naar het juiste adres.
+- **Een passkey hoort bij het domein van `APP_URL`.** Verandert dat domein, dan werken bestaande passkeys niet meer en heeft iedereen een herstelcode nodig. Op het oude adres `wijnnotities.pages.dev` verwijst het inlogscherm naar het juiste adres. Staat de app nog vanaf het oude adres op het beginscherm, dan legt de app uit hoe je hem opnieuw toevoegt (een link zou een browservenster binnen de app openen).
 
 ### Overstappen (Angela, Dorien en Tije)
 

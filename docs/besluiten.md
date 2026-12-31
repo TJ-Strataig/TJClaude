@@ -13,7 +13,7 @@ Voor Claude Code en Codex. Kort houden: één regel per punt, met datum en pull 
 
 ## Geparkeerd
 
-- **#34**, uitleg voor wie de app nog vanaf het oude adres op het beginscherm heeft: niet samenvoegen tot Tije erom vraagt (24-12-2026).
+Geen.
 
 ## Open punten
 
