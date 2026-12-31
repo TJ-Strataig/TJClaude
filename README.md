@@ -50,7 +50,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
   - Een openbare deellink staat alleen aan voor flessen waarvoor je dat bewust aanzet (**Deellink aanzetten** in de wijn); dat kan alleen wie de fles heeft toegevoegd. Bestaande flessen van Angela, Dorien en Tije en nieuwe flessen in hun groep staan standaard aan, zoals voorheen.
   - Het totaaloverzicht blijft achter de login.
 - **Demo:** de beheerder kan een openbare demo met verzonnen wijnen openzetten, voor een aantal dagen en met een pincode (zie *Demo*).
-- **Overig:** exporteren naar CSV (Excel), wachtwoord wijzigen, account verwijderen, een privacyverklaring (`#/privacy`), donkere modus, en op het beginscherm te zetten als app.
+- **Overig:** een actuele CSV-export van zichtbare wijnen en proefnotities (zonder fotobestanden), wachtwoord wijzigen, account verwijderen, een privacyverklaring (`#/privacy`), donkere modus, en op het beginscherm te zetten als app.
 - **Wijnkelder (Angela en Tije, en wie van de beheerder een eigen wijnkelder kreeg):** zie *Koppeling met de wijnkelder* hieronder. Proef een fles uit jullie wijnkelder, met de gegevens en etiketfoto uit de kelder, en verplaats daarna de gedronken fles(sen) naar de historie van de wijnkelder. Je proefnotitie komt vanzelf ook in de wijnkelder (historie en smaakprofiel).
 
 ## Accounts, omgevingen en groepen
