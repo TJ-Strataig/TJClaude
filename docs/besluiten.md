@@ -17,4 +17,4 @@ Voor Claude Code en Codex. Kort houden: één regel per punt, met datum en pull 
 
 ## Open punten
 
-- Cloudflare, *Browser Cache TTL* op *Respect Existing Headers* (door Tije). Tot dan kan wie de app vlak na een uitrol opent, tot 4 uur een oud script houden.
+Geen.
