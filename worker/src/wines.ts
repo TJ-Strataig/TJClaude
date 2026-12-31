@@ -392,9 +392,21 @@ async function checkCoTasters(env: Env, authorId: string, raw: unknown, wineId: 
 
 /** De notitie van deze gebruiker bij deze wijn: als maker of als mede-proever. */
 async function findMyNote(env: Env, userId: string, wineId: string) {
-  return env.DB.prepare(`SELECT n.id, n.user_id, n.co_tasters, n.method FROM notes n WHERE n.wine_id = ?2 AND ${NOTE_MEMBER("n")} LIMIT 1`)
+  return env.DB.prepare(`SELECT n.id, n.user_id, n.co_tasters, n.method, n.updated_at FROM notes n WHERE n.wine_id = ?2 AND ${NOTE_MEMBER("n")} LIMIT 1`)
     .bind(userId, wineId)
-    .first<{ id: string; user_id: string; co_tasters: string; method: string }>();
+    .first<{ id: string; user_id: string; co_tasters: string; method: string; updated_at: number }>();
+}
+
+function noteConflict(): never {
+  throw new HttpError(409, "Deze notitie is intussen gewijzigd of verwijderd. Controleer de laatste versie.", "note_conflict");
+}
+
+function checkNoteVersion(current: { id: string; updated_at: number } | null, body: Record<string, unknown>) {
+  const expected = current ? `${current.id}:${current.updated_at}` : null;
+  if (body.version === undefined) {
+    throw new HttpError(409, "Je gebruikt een oude versie van de app. Kopieer je invoer en herlaad de pagina.");
+  }
+  if (body.version !== expected) noteConflict();
 }
 
 /**
@@ -407,11 +419,12 @@ export async function upsertNote(env: Env, user: SessionUser, wineId: string, bo
     .first<{ id: string; created_by: string; is_private: number; space_id: string }>();
   if (!wine) throw new HttpError(404, "Wijn niet gevonden");
   const current = await findMyNote(env, user.id, wineId);
+  checkNoteVersion(current, body);
   if (current && body.method && body.method !== current.method) {
     throw new HttpError(409, "Er is al een proefnotitie met de andere methode bij deze fles. Ververs de app en bewerk die notitie.");
   }
   const data = clean({ ...body, method: current?.method ?? body.method }, NOTE_FIELDS);
-  const now = Date.now();
+  const now = Math.max(Date.now(), (current?.updated_at ?? 0) + 1);
   const author = current?.user_id ?? user.id;
   if (current && current.user_id !== user.id) {
     // Mede-proevers bewerken de inhoud, niet wie er bij de notitie horen en ook niet of die privé is.
@@ -420,36 +433,47 @@ export async function upsertNote(env: Env, user: SessionUser, wineId: string, bo
     delete data.is_private;
   }
   if ("co_tasters" in data) data.co_tasters = await checkCoTasters(env, author, data.co_tasters, wineId, current?.id ?? null, wine.space_id);
-  if (!current) await takeEntrySlot(env, user);
+  const id = current?.id ?? crypto.randomUUID();
   if (current) {
-    const u = updateSql("notes", { ...data, updated_at: now }, current.id);
-    await env.DB.prepare(u.sql).bind(...u.values).run();
+    const u = updateSql("notes", { ...data, updated_at: now }, id);
+    const result = await env.DB.prepare(u.sql + " AND updated_at = ?").bind(...u.values, current.updated_at).run();
+    if (!result.meta.changes) noteConflict();
   } else {
-    const n = insertSql("notes", { ...data, id: crypto.randomUUID(), wine_id: wineId, user_id: user.id, created_at: now, updated_at: now });
-    await env.DB.prepare(n.sql).bind(...n.values).run();
-  }
-  // Is dit de fles van de maker van de notitie en staat er geen notitie van iemand anders bij? Dan volgt de fles de privacy van de notitie.
-  if (wine.created_by === author && "is_private" in data) {
-    const others = await env.DB.prepare("SELECT COUNT(*) AS c FROM notes WHERE wine_id = ? AND user_id <> ?").bind(wineId, author).first<{ c: number }>();
-    if (!others?.c) {
-      await env.DB.prepare("UPDATE wines SET is_private = ?, updated_at = ? WHERE id = ?").bind(data.is_private, now, wineId).run();
+    await takeEntrySlot(env, user);
+    const fields = { ...data, id, wine_id: wineId, user_id: user.id, created_at: now, updated_at: now };
+    // Iemand kan intussen dezelfde notitie hebben aangemaakt of ons als mede-proever hebben toegevoegd.
+    const result = await env.DB.prepare(
+      `INSERT INTO notes (${Object.keys(fields).join(", ")}) SELECT ${Object.keys(fields).map(() => "?").join(", ")}
+       WHERE NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = ? AND ${NOTE_MEMBER("n", "?")})`,
+    ).bind(...Object.values(fields), wineId, user.id, user.id).run();
+    if (!result.meta.changes) {
+      if (!user.legacy) await releaseDailySlot(env, "entry", user.id);
+      noteConflict();
     }
+  }
+  // Alleen de nog actuele notitie mag de zichtbaarheid van de eigen fles bijwerken.
+  if (wine.created_by === author && "is_private" in data) {
+    await env.DB.prepare(
+      `UPDATE wines SET is_private = ?, updated_at = ? WHERE id = ?
+       AND EXISTS (SELECT 1 FROM notes WHERE id = ? AND updated_at = ?)
+       AND NOT EXISTS (SELECT 1 FROM notes WHERE wine_id = ? AND user_id <> ?)`,
+    ).bind(data.is_private, now, wineId, id, now, wineId, author).run();
   }
   return getWine(env, wineId, user.id);
 }
 
 /** Maker: notitie verwijderen. Mede-proever: jezelf uit de notitie halen. */
-export async function deleteNote(env: Env, user: SessionUser, wineId: string) {
+export async function deleteNote(env: Env, user: SessionUser, wineId: string, body: Record<string, unknown>) {
   const current = await findMyNote(env, user.id, wineId);
-  if (current && current.user_id === user.id) {
-    await env.DB.prepare("DELETE FROM notes WHERE id = ?").bind(current.id).run();
-  } else if (current) {
-    let list: string[] = [];
-    try { list = JSON.parse(current.co_tasters || "[]"); } catch { list = []; }
-    await env.DB.prepare("UPDATE notes SET co_tasters = ?, updated_at = ? WHERE id = ?")
-      .bind(JSON.stringify(list.filter((x) => x !== user.id)), Date.now(), current.id)
-      .run();
-  }
+  checkNoteVersion(current, body);
+  if (!current) noteConflict();
+  const { id, updated_at } = current;
+  const stmt = current.user_id === user.id
+    ? env.DB.prepare("DELETE FROM notes WHERE id = ? AND updated_at = ?").bind(id, updated_at)
+    : env.DB.prepare("UPDATE notes SET co_tasters = ?, updated_at = ? WHERE id = ? AND updated_at = ?")
+        .bind(JSON.stringify((JSON.parse(current.co_tasters || "[]") as string[]).filter(x => x !== user.id)),
+          Math.max(Date.now(), updated_at + 1), id, updated_at);
+  if (!(await stmt.run()).meta.changes) noteConflict();
   return getWine(env, wineId, user.id);
 }
 

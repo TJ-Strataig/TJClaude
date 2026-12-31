@@ -253,7 +253,7 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 
 ### 4. Uitrollen
 
-Bij elke pull request naar `main` draait **Typecontrole** in GitHub Actions. Met Node 22 voert de workflow in `worker/` eerst `npm ci` en daarna `npx tsc --noEmit` uit, zonder repositorygeheimen of uitrol.
+Bij elke pull request naar `main` draait **Typecontrole** in GitHub Actions. Met Node 22 (vanaf 22.15) voert de workflow in `worker/` achtereenvolgens `npm ci`, `npx tsc --noEmit` en de gedragstests met `npm test` uit, zonder repositorygeheimen of uitrol.
 
 1. Voeg de pull request na goedkeuring samen. Bij wijzigingen in `worker/`, `web/`, `pages/` of `.github/workflows/deploy.yml` start **Uitrollen naar Cloudflare** automatisch.
 2. Controleer onder **Actions** of hij groen is.

@@ -284,7 +284,7 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
     // Fles uit de wijnkelder? Dan ook wie vóór de wijziging proever was (die kan er net uit zijn gehaald).
     const cellarWine = await cellarWineOf(env, m[1]);
     const before = cellarWine ? await noteTasters(env, m[1]) : [];
-    const res = method === "PUT" ? await upsertNote(env, user, m[1], await readJson(req)) : await deleteNote(env, user, m[1]);
+    const res = method === "PUT" ? await upsertNote(env, user, m[1], await readJson(req)) : await deleteNote(env, user, m[1], req.body ? await readJson(req) : {});
     // De notitie gaat (op de achtergrond) ook naar de wijnkelder, voor elke proever van deze fles.
     if (cellarWine) ctx.waitUntil(syncAllCellarNotes(env, [...before, ...(await noteTasters(env, m[1]))]));
     return json(res);
