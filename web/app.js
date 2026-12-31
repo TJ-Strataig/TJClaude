@@ -411,7 +411,16 @@ function route() {
   }
   if (!state.meLoaded) {
     render('<div class="loading" style="min-height:100dvh;align-items:center"><div class="spinner dark"></div></div>');
-    loadMe().then(checkPasskeyQuestion).then(() => route()).catch(() => {});
+    const current = routeGuard();
+    loadMe().then(checkPasskeyQuestion).then(() => {
+      if (current()) route();
+    }).catch(() => {
+      if (!current() || !state.token) return;
+      render(shell({ title: "Profiel laden", nav: false, body: `
+        <p role="alert">Je profiel kon niet worden geladen. Controleer je verbinding en probeer het opnieuw.</p>
+        <button class="btn primary block" id="retry-profile">Opnieuw proberen</button>` }));
+      $("#retry-profile").onclick = route;
+    });
     return;
   }
   // Nog niet overgestapt (sessie van vóór het afschaffen van de pincode): eerst overstappen.

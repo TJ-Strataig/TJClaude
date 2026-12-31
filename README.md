@@ -7,6 +7,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 **Wat kan de app?**
 
 - **Inloggen:** met een passkey (Face ID, vingerafdruk of de pincode van je apparaat, zonder wachtwoord), of met e-mailadres, een sterk wachtwoord en 2FA: een code per e-mail of uit een authenticator-app. Inloggen met een pincode kan niet meer; wie nog niet is overgestapt, krijgt van de beheerder een overstaplink (zie *Overstaplink*).
+- **Opstarten:** lukt het tijdelijk niet om je profiel op te halen, kies dan **Opnieuw proberen**. Bij een verlopen sessie log je opnieuw in.
 - **Wijn toevoegen in drie stappen:**
   1. Foto van de voorkant maken of kiezen, en optioneel ook van het achteretiket.
   2. De AI (Claude) herkent de wijn op basis van één of beide foto's, en jij controleert het resultaat en keurt het goed.
