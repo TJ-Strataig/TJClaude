@@ -257,7 +257,7 @@ Bij elke pull request naar `main` draait **Typecontrole** in GitHub Actions. Met
 
 1. Voeg de pull request na goedkeuring samen. Bij wijzigingen in `worker/`, `web/`, `pages/` of `.github/workflows/deploy.yml` start **Uitrollen naar Cloudflare** automatisch.
 2. Controleer onder **Actions** of hij groen is.
-3. Open het adres van de app (nu **https://wijnproefnotities.app**) op je telefoon en zet de app op je beginscherm. Je herkent Wijnproefnotities aan het wijnglas met de schrijfveer:
+3. Open het adres van de app (nu **https://wijnproefnotities.app**) op je telefoon en zet de app op je beginscherm (wijnglas met schrijfveer):
    - iPhone: Safari → Deel → *Zet op beginscherm*
    - Android: Chrome-menu → *Toevoegen aan startscherm*
 

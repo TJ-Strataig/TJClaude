@@ -1,17 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Zelfde familie als het logo van de wijnkelder: het glas, met een score en notitieregels in plaats van flessen -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <defs>
-    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="60" y1="60" x2="600" y2="1090"><stop stop-color="#fff0c4"/><stop offset="1" stop-color="#f0bf7c"/></linearGradient>
-    <linearGradient id="f" gradientUnits="userSpaceOnUse" x1="680" y1="0" x2="1330" y2="0"><stop stop-color="#fff0c4"/><stop offset=".6" stop-color="#f0bf7c"/><stop offset="1" stop-color="#f0bf7c" stop-opacity=".25"/></linearGradient>
-    <linearGradient id="w" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff5a62"/><stop offset="1" stop-color="#d3182f"/></linearGradient>
-    <linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8a0a22"/><stop offset=".5" stop-color="#56020f"/><stop offset="1" stop-color="#3a0009"/></linearGradient>
+    <linearGradient id="inkt" gradientUnits="userSpaceOnUse" x1="62" y1="35" x2="165" y2="215">
+      <stop stop-color="#ffe6ad"/>
+      <stop offset=".43" stop-color="#fff3cf"/>
+      <stop offset="1" stop-color="#e5af62"/>
+    </linearGradient>
+    <linearGradient id="wijn" x2="0" y2="1">
+      <stop stop-color="#ff716a"/>
+      <stop offset="1" stop-color="#ce1944"/>
+    </linearGradient>
+    <radialGradient id="achtergrond" cx=".2" cy="0" r="1.15">
+      <stop stop-color="#b82750"/>
+      <stop offset=".62" stop-color="#761033"/>
+      <stop offset="1" stop-color="#430821"/>
+    </radialGradient>
   </defs>
-  <rect width="512" height="512" fill="url(#b)"/>
-  <g transform="translate(72.2 100.6) scale(0.2751)">
-  <path fill="url(#w)" d="M100 358H566C570 505 470 612 333 612S92 505 100 358Z"/>
-  <path fill="none" stroke="url(#g)" stroke-width="36" stroke-linejoin="round" d="M142 54H518C560 185 588 285 588 385C588 530 480 645 330 645S70 530 70 385C70 285 98 185 142 54Z"/>
-  <path fill="url(#g)" d="M240 640H420C365 680 351 725 351 800V930C351 1010 385 1040 470 1060C520 1072 556 1080 556 1100H104C104 1080 140 1072 190 1060C275 1040 309 1010 309 930V800C309 725 295 680 240 640Z"/>
-  <path fill="url(#f)" stroke="url(#f)" stroke-width="20" stroke-linejoin="round" d="M815 110L848 189L934 196L868 252L888 336L815 291L742 336L762 252L696 196L782 189Z"/>
-  <path fill="none" stroke="url(#f)" stroke-width="46" stroke-linecap="round" d="M725 490H1290M725 690H1180M725 890H1290"/>
+  <path fill="url(#achtergrond)" d="M0 0H256V256H0Z"/>
+  <g fill="url(#inkt)" transform="translate(0 5)">
+  <!-- Kelk en voet -->
+  <path d="M66 54H140L133 64H73C66 89 58 110 68 129C76 145 93 152 108 152C136 152 158 132 154 108L164 104C173 129 154 151 130 159C115 164 113 169 113 185C113 201 116 205 138 209L146 211V216H70V211L78 209C100 205 103 201 103 185C103 169 101 164 86 159C42 143 50 102 58 78Z"/>
+  <!-- Wijn met een golvende spiegel -->
+  <path fill="url(#wijn)" d="M72 103C97 91 120 124 146 110C145 156 66 155 72 103Z"/>
+  <!-- Schrijfveer -->
+  <path d="M102 131C120 96 151 63 187 42C160 55 142 71 127 89C140 47 175 32 220 29C204 42 204 62 187 73L170 79L182 78C175 91 161 95 143 97C135 98 117 117 102 131Z"/>
+  <path d="M45 32Q48 45 58 48Q48 51 45 64Q42 51 32 48Q42 45 45 32Z"/>
   </g>
 </svg>
