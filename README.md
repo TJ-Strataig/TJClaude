@@ -50,7 +50,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
   - Een openbare deellink staat alleen aan voor flessen waarvoor je dat bewust aanzet (**Deellink aanzetten** in de wijn); dat kan alleen wie de fles heeft toegevoegd. Bestaande flessen van Angela, Dorien en Tije en nieuwe flessen in hun groep staan standaard aan, zoals voorheen.
   - Het totaaloverzicht blijft achter de login.
 - **Demo:** de beheerder kan een openbare demo met verzonnen wijnen openzetten, voor een aantal dagen en met een pincode (zie *Demo*).
-- **Overig:** exporteren naar CSV (Excel), wachtwoord wijzigen, account verwijderen, een privacyverklaring (`#/privacy`), donkere modus, en op het beginscherm te zetten als app.
+- **Overig:** een actuele CSV-export van zichtbare wijnen en proefnotities (zonder fotobestanden), wachtwoord wijzigen, account verwijderen, een privacyverklaring (`#/privacy`), donkere modus, en op het beginscherm te zetten als app.
 - **Wijnkelder (Angela en Tije, en wie van de beheerder een eigen wijnkelder kreeg):** zie *Koppeling met de wijnkelder* hieronder. Proef een fles uit jullie wijnkelder, met de gegevens en etiketfoto uit de kelder, en verplaats daarna de gedronken fles(sen) naar de historie van de wijnkelder. Je proefnotitie komt vanzelf ook in de wijnkelder (historie en smaakprofiel).
 
 ## Accounts, omgevingen en groepen
@@ -97,7 +97,7 @@ Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en 
   - De maker kan de groep hernoemen, leden verwijderen en de groep verwijderen zolang er geen flessen in staan. Leden kunnen een groep verlaten.
   - Max. 20 uitnodigingen per e-mail per gebruiker per dag (elke uitnodiging is een mail; zo kan niemand het mailtegoed opmaken).
   - **Vertrekken of verwijderd worden:** je eigen flessen waar alleen jij een notitie bij hebt, gaan mee naar je privé-omgeving (zonder openbare deellink). Flessen waar anderen ook bij hebben geproefd, en je notities bij flessen van anderen, blijven in de groep.
-  - Binnen een groep kan een notitie nog steeds **🔒 Alleen voor mij** zijn.
+  - Bij gelijktijdig bewerken van een notitie krijgt de tweede schrijver een melding en blijft de eigen invoer in beeld. Binnen een groep kan een notitie nog steeds **🔒 Alleen voor mij** zijn.
 - **Verplaatsen:** de maker van een fles kan die naar een andere omgeving verplaatsen, als alle proevers van die fles daar lid zijn.
 - **Filter:** bovenaan de lijst kies je *Alles*, *Privé* of een groep.
 - Notities uit andere omgevingen zijn nooit zichtbaar: de server geeft alleen flessen uit omgevingen waarvan je actief lid bent.

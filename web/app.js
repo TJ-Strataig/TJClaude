@@ -1,3 +1,4 @@
+import { makeCsv } from "./csv.js";
 // Wijnproefnotities – mobiele webapp (vanilla JS, geen build-stap nodig)
 import { AROMA_GROUPS, aromasIn, METHOD_LABEL, TASTING, WINE_COLORS, WSET_AROMA_GROUPS, WSET_COLORS } from "./tasting.js";
 import { canCreateHere, createPasskey, deviceName, passkeysSupported, usePasskey } from "./passkeys.js";
@@ -1754,19 +1755,44 @@ async function renderEditNote(id, draft = {}) {
   render(shell({
     title: mine ? "Notitie bewerken" : "Proefnotitie", back: `#/wijn/${id}`, nav: false,
     body: `<p class="muted" style="margin-top:0">${esc(wineTitleFull(w))}</p>
-    <form id="nf">${noteFields(mine || draft, w.wine_type, privacy, { author, editable: iAmAuthor, blocked, candidates: spaceMembers(w.space_id) }, !mine)}
+    <form id="nf"><div id="note-conflict" class="notice warn" role="alert" hidden></div>${noteFields(mine || draft, w.wine_type, privacy, { author, editable: iAmAuthor, blocked, candidates: spaceMembers(w.space_id) }, !mine)}
       <button class="btn primary block" style="margin-top:20px" type="submit">Opslaan</button>
       ${mine ? `<button class="btn danger block" style="margin-top:10px" type="button" id="delnote">${delLabel}</button>` : ""}
     </form>`,
   }));
   const form = $("#nf");
   initWidgets(form);
+  const version = mine ? `${mine.id}:${mine.updated_at}` : null;
+  async function handleConflict(err) {
+    if (err.code !== "note_conflict") return toast(err.message);
+    const box = $("#note-conflict", form);
+    box.hidden = false;
+    box.textContent = "Niet opgeslagen. Je invoer blijft hieronder staan. Kopieer wat je wilt behouden voordat je de laatste versie opent.";
+    box.scrollIntoView({ block: "center" });
+    try {
+      const fresh = await api(`/api/wines/${encodeURIComponent(id)}`);
+      const latest = myNote(fresh, me);
+      box.insertAdjacentHTML("beforeend", latest
+        ? `<details><summary>Opgeslagen versie vergelijken</summary>${noteHtml(latest)}</details>`
+        : "<p>Je hebt geen notitie meer bij deze wijn.</p>");
+      const reload = document.createElement("button");
+      reload.type = "button";
+      reload.className = "btn block";
+      reload.textContent = "Laatste versie openen";
+      reload.onclick = () => {
+        if (!confirm("Je eigen, niet-opgeslagen invoer laten vervallen?")) return;
+        upsertLocal(fresh);
+        renderEditNote(id);
+      };
+      box.append(reload);
+    } catch (e) { toast(e.message); }
+  }
   $("[data-switch-method]", form)?.addEventListener("click", () => { renderEditNote(id, { ...draft, ...readForm(form), method: null }); window.scrollTo(0, 0); });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       const data = readForm(form);
-      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "PUT", body: data });
+      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "PUT", body: { ...data, version } });
       upsertLocal(fresh);
       toast("Notitie opgeslagen");
       if (state.cellarFlow?.wineId === id) {
@@ -1774,12 +1800,12 @@ async function renderEditNote(id, draft = {}) {
         state.cellarFlow = null;
       }
       location.hash = `#/wijn/${id}`;
-    } catch (err) { toast(err.message); }
+    } catch (err) { await handleConflict(err); }
   });
   $("#delnote")?.addEventListener("click", async () => {
     if (!confirm(iAmAuthor ? "Deze proefnotitie verwijderen?" : "Jezelf uit deze gezamenlijke notitie halen?")) return;
     try {
-      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "DELETE" });
+      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "DELETE", body: { version } });
       if (!fresh) {
         // de fles was privé en is nu niet meer zichtbaar voor jou
         state.wines = state.wines?.filter((x) => x.id !== id) ?? null;
@@ -1788,7 +1814,7 @@ async function renderEditNote(id, draft = {}) {
       }
       upsertLocal(fresh);
       location.hash = `#/wijn/${id}`;
-    } catch (err) { toast(err.message); }
+    } catch (err) { await handleConflict(err); }
   });
 }
 
@@ -2107,45 +2133,30 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---------- profiel ----------
-/** Kolommen van beide methoden: de gedeelde velden één keer, daarna wat alleen WSET heeft. */
-function tastingColumns() {
-  const cols = TASTING.sden.flatMap((sec) => [...sec.fields.map((f) => ({ ...f, title: `${sec.label}: ${f.label}` })), { key: sec.note, title: `${sec.label}: toelichting` }]);
-  for (const sec of TASTING.wset) for (const f of sec.fields) if (!cols.some((c) => c.key === f.key)) cols.push({ ...f, title: `WSET ${sec.label}: ${f.label}` });
-  return cols;
-}
-
-function csvExport() {
-  const tcols = tastingColumns();
-  const wines = state.wines || [];
-  const cols = ["Producent", "Naam", "Jaartal", "Type", "Land", "Regio", "Appellation", "Druiven", "Alcohol", "Herkomst", "Waar/van wie", "Prijs", "Per", "Datum", "Voorraad",
-    "Proever", "Geproefd op", "Score", "Methode", ...tcols.map((c) => c.title),
-    "Past bij", "Gelegenheid", "Algemene indruk", "Nog eens kopen", "Privé", "Toegevoegd door", "Link"];
-  const cell = (v) => {
-    let s = v == null ? "" : String(v);
-    // Tegen formule-injectie (Excel, Numbers, Google Sheets): tekst die met =, +, -, @, tab of CR begint wordt als
-    // tekst gemarkeerd met een apostrof, zodat bijv. "=HYPERLINK(...)" uit een notitie nooit als formule wordt uitgevoerd.
-    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-    return /[";\n\r\t']/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const rows = [];
-  for (const w of wines) {
-    const base = [w.producer, w.name, w.vintage, w.wine_type, w.country, w.region, w.appellation, (w.grapes || []).join(", "), w.alcohol, ACQ[w.acquisition] || "", w.source,
-      w.price != null ? String(w.price).replace(".", ",") : "", w.price_unit, w.acquired_on, w.stock];
-    const tail = [userName(w.created_by), shareUrl(w)];
-    const notes = w.notes.length ? w.notes : [null];
-    for (const n of notes) {
-      const tasting = [n ? METHOD_LABEL[methodOf(n)] : "", ...tcols.map((c) => (c.kind === "aromas" ? (n?.[c.key] || []).join(", ") : n?.[c.key]))];
-      rows.push([...base, n ? namesText(n) : "", n?.tasted_on, n?.rating != null ? fmtRating(n.rating) : "", ...tasting,
-        n?.food_pairing, n?.occasion, n?.text, n?.buy_again == null ? "" : n.buy_again ? "ja" : "nee", n?.is_private === 1 || w.is_private === 1 ? "ja" : "", ...tail]);
-    }
+async function csvExport(event) {
+  const button = event.currentTarget;
+  const status = $("#csvstatus");
+  const token = state.token;
+  button.disabled = true;
+  status.textContent = "Actuele wijnlijst ophalen…";
+  try {
+    const { csv, wines, notes } = await makeCsv(() => api("/api/wines"), {
+      TASTING, METHOD_LABEL, methodOf, namesText, fmtRating, userName, shareUrl, ACQ,
+      space: (id) => spaceLabel(spaceById(id)),
+    });
+    if (!button.isConnected || state.token !== token) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `wijnproefnotities-${today()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    status.textContent = `Download gestart. Wijnen: ${wines}. Proefnotities: ${notes}. Controleer het bestand voordat je gegevens verwijdert.`;
+  } catch (err) {
+    status.textContent = `Geen bestand gemaakt. ${err.message}`;
+  } finally {
+    button.disabled = false;
   }
-  const csv = "﻿" + [cols, ...rows].map((r) => r.map(cell).join(";")).join("\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  a.download = `wijnproefnotities-${today()}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
 async function renderProfile() {
@@ -2208,7 +2219,8 @@ async function renderProfile() {
     </form>`}
     <div class="section-title">Gegevens</div>
     <div class="stack">
-      <button class="btn block" id="csv">Exporteer alles naar CSV (Excel)</button>
+      <button class="btn block" id="csv">Exporteer wijnen en proefnotities naar CSV (Excel)</button>
+      <p id="csvstatus" class="small" role="status">Zichtbare wijnen en proefnotities uit alle omgevingen, zonder foto’s. Geen volledige back-up.</p>
       <button class="btn danger block" id="logout">${DEMO ? "Demo verlaten" : "Uitloggen"}</button>
       <button class="btn danger block" id="logoutall">Uitloggen op alle apparaten</button>
       <p class="small muted" style="margin:0">Gebruik dit als je een telefoon kwijt bent: alle apparaten waarop je bent ingelogd, ook dit apparaat, worden uitgelogd.</p>
@@ -2216,7 +2228,7 @@ async function renderProfile() {
     </div>
     ${state.user.role === "admin" || pinUser ? "" : `<div class="section-title">Account verwijderen</div>
     <div class="card stack">
-      <p class="small" style="margin:0">Je account en je gegevens worden definitief verwijderd: je privé-omgeving met alle flessen, notities en foto's, en je notities in groepen. Flessen die je in een groep toevoegde en waar anderen ook een notitie bij hebben, blijven voor hen bestaan. Groepen die je maakte gaan over naar een ander lid. Exporteer eerst naar CSV als je iets wilt bewaren.</p>
+      <p class="small" style="margin:0">Je account en je gegevens worden definitief verwijderd: je privé-omgeving met alle flessen, notities en foto's, en je notities in groepen. Flessen die je in een groep toevoegde en waar anderen ook een notitie bij hebben, blijven voor hen bestaan. Groepen die je maakte gaan over naar een ander lid. Controleer je CSV-bestand en bewaar foto’s apart voordat je je account verwijdert.</p>
       <button class="btn danger block" id="delopen">Account verwijderen…</button>
       <form class="stack hidden" id="delform">
         ${field("Bevestig met je wachtwoord", '<input type="password" name="password" autocomplete="current-password" required>')}
@@ -3316,7 +3328,7 @@ async function renderPrivacy() {
     </ul><p>Cloudflare, Resend en Anthropic zijn gevestigd in de Verenigde Staten; gegevens kunnen dus ook buiten de EU worden verwerkt. Foutmeldingen kunnen korte tijd in de logboeken van Cloudflare staan.</p>`)}
     ${sec("Hoe lang", "<p>Zolang je account bestaat. Verwijder je je account, dan worden je gegevens direct uit de database en de foto-opslag gewist; zie hieronder wat er met gedeelde flessen gebeurt. Bevestigingslinks en inlogcodes vervallen na uiterlijk 24 uur. Een aanmelding waarvan het e-mailadres nooit is bevestigd, wordt na 30 dagen gewist.</p>")}
     ${sec("Jouw rechten", `<ul>
-      <li><b>Inzien en meenemen</b>: Profiel → Exporteer alles naar CSV, of vraag het de beheerder.</li>
+      <li><b>Inzien en meenemen</b>: Profiel → Exporteer wijnen en proefnotities naar CSV, of vraag het de beheerder.</li>
       <li><b>Corrigeren</b>: je flessen en notities pas je zelf aan; voor je naam of e-mailadres vraag je de beheerder.</li>
       <li><b>Verwijderen</b>: Profiel → Account verwijderen. Je privé-omgeving en al je notities worden gewist. Flessen die je in een groep toevoegde en waar anderen ook een notitie bij hebben, blijven voor hen bestaan (zonder jouw notities); groepen die je maakte gaan over naar een ander lid.</li>
       <li><b>Klacht</b>: niet tevreden? Je kunt een klacht indienen bij de Autoriteit Persoonsgegevens.</li>

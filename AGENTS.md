@@ -125,6 +125,6 @@ Samenvoegen naar `main` start `.github/workflows/deploy.yml` als er iets wijzigt
 ## Valkuilen
 
 - `web/tasting.js` en `worker/src/tasting.ts` beschrijven hetzelfde formulier (SDEN en WSET). Houd ze gelijk.
-- De uitrol zet `?v=<commit>` achter `styles.css`, `config.js`, `app.js`, `tasting.js` en `passkeys.js`. Voeg je een los script toe, pas dan ook die stap in `deploy.yml` aan, anders ziet niet iedereen de nieuwe versie.
+- De uitrol zet `?v=<commit>` achter `styles.css`, `config.js`, `app.js`, `tasting.js`, `csv.js` en `passkeys.js`. Voeg je een los script toe, pas dan ook die stap in `deploy.yml` aan, anders ziet niet iedereen de nieuwe versie.
 - Nieuwe API-routes zijn in de demo dicht. Hoort een scherm in de demo, voeg de leesroute dan toe in `handleDemo` in `worker/src/demo.ts`.
 - De server bepaalt wie iets mag zien: alleen actieve leden van de omgeving, en privé-notities alleen de maker. Controleer dat bij elke nieuwe route.
