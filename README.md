@@ -12,6 +12,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
   1. Foto van de voorkant maken of kiezen, en optioneel ook van het achteretiket.
   2. De AI (Claude) herkent de wijn op basis van één of beide foto's, en jij controleert het resultaat en keurt het goed.
   3. Proefnotitie invullen.
+- **Etiketfoto’s:** bij gelijktijdige vervanging blijft de eerste opgeslagen wijziging behouden. Herlaad de wijn voordat je het opnieuw probeert. De app ruimt ongebruikte bestanden op en probeert dit bij een tijdelijke opslagstoring ’s nachts opnieuw.
 - **Wat de AI invult:** producent, naam, jaartal, type, land, regio, appellation, classificatie, druiven, alcohol, flesformaat, drinkvenster en een korte achtergrond. Alles blijft aanpasbaar.
 - **Eerst de methode kiezen:** bij elke nieuwe proefnotitie kies je **SDEN** (het proefformulier) of **WSET** (niveau 3). De methode staat bij de notitie, op de deelpagina en in de CSV-export. Een opgeslagen notitie houdt zijn methode; notities van vóór deze keuze zijn SDEN. De indeling staat in `web/tasting.js` en `worker/src/tasting.ts` (houd ze gelijk).
 - **WSET (niveau 3):**
