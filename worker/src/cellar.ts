@@ -752,23 +752,33 @@ export function noteForCellar(n: NoteRow, viewer: string, names: Map<string, str
 export async function syncCellarNotes(env: Env, userId: string) {
   if (!(await cellarAllowed(env, userId))) return null;
   if (!(await getLink(env, userId))) return null;
-  const rows = (
-    await env.DB.prepare(
-      `SELECT n.*, w.cellar_wine_id FROM notes n JOIN wines w ON w.id = n.wine_id
-       WHERE w.cellar_wine_id IS NOT NULL AND n.is_private = 0 AND ${NOTE_MEMBER("n")} ORDER BY n.created_at`,
-    )
-      .bind(userId)
-      .all<NoteRow>()
-  ).results;
-  const names = new Map(
-    (await env.DB.prepare("SELECT id, name FROM users").all<{ id: string; name: string }>()).results.map((u) => [u.id, u.name]),
-  );
+  const { revision, tastings } = await cellarSnapshot(env, userId);
   return cellarCall<{ received: number; added: number; updated: number; removed: number }>(env, userId, "/api/link/tastings/sync", {
     method: "POST",
     headers: { "content-type": "application/json" },
     // Bewust leeg (laatste notitie verwijderd of privé gemaakt): zonder confirm_empty weigert de wijnkelder een lege lijst.
-    body: JSON.stringify({ tastings: rows.map((n) => noteForCellar(n, userId, names)), ...(rows.length ? {} : { confirm_empty: true }) }),
+    body: JSON.stringify({ revision, tastings, ...(tastings.length ? {} : { confirm_empty: true }) }),
   });
+}
+
+/** Lees de lijst en ken het volgnummer toe binnen dezelfde D1-transactie.
+ * Ook een lege lijst krijgt een nummer, zodat verwijderde notities wegblijven. */
+export async function cellarSnapshot(env: Env, userId: string) {
+  const [counter, notes, people] = await env.DB.batch([
+    env.DB.prepare("UPDATE cellar_sync_counter SET revision = revision + 1 WHERE id = 1 RETURNING revision"),
+    env.DB.prepare(
+      `SELECT n.*, w.cellar_wine_id FROM notes n JOIN wines w ON w.id = n.wine_id
+       WHERE w.cellar_wine_id IS NOT NULL AND n.is_private = 0 AND ${NOTE_MEMBER("n")} ORDER BY n.created_at`,
+    ).bind(userId),
+    env.DB.prepare("SELECT id, name FROM users"),
+  ]);
+  const revision = (counter.results[0] as { revision?: number } | undefined)?.revision;
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1) {
+    throw new Error("Volgnummer voor de wijnkelder ontbreekt");
+  }
+  const names = new Map((people.results as { id: string; name: string }[]).map((u) => [u.id, u.name]));
+  const tastings = (notes.results as NoteRow[]).map((n) => noteForCellar(n, userId, names));
+  return { revision, tastings };
 }
 
 /** Makers en mede-proevers van de notities bij deze fles: hun wijnkelder moet een wijziging krijgen. */
