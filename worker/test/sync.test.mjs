@@ -17,3 +17,17 @@ test('volgnummers lopen ook op bij dezelfde milliseconde, een lege lijst en een 
   await assert.rejects(cellarSnapshot({ DB }, 'a'), /Volgnummer/);
   DB.raw.close();
 });
+
+test('kleine lijsten blijven JSON, grote lijsten krijgen volledige genummerde delen', async () => {
+  const { snapshotRequest } = await import('../src/cellar.ts');
+  assert.equal(JSON.parse(snapshotRequest(1, []).body).confirm_empty, true);
+  const notes = Array.from({ length: 2001 }, (_, id) => ({ id: String(id), text: 'Rôti' }));
+  const req = snapshotRequest(5, notes);
+  assert.equal(req.headers['content-type'], 'application/x-ndjson');
+  const [header, ...parts] = (await new Response(req.body).text()).trimEnd().split('\n').map(JSON.parse);
+  assert.deepEqual(header, { revision: 5, count: 2001 });
+  assert.equal(parts.length, 21);
+  parts.forEach((p, i) => assert.equal(p.offset, i * 100));
+  assert.deepEqual(parts.flatMap(p => p.notes), notes);
+  assert.throws(() => snapshotRequest(6, notes.concat(notes)));
+});

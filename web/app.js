@@ -2090,6 +2090,7 @@ async function drawCellarProfile() {
   }
   box.innerHTML = `<div class="section-title">Wijnkelder</div>
     <div class="card stack">
+      ${st.sync_failed ? '<p class="notice warn" role="alert">De laatste overdracht van proefnotities is mislukt. De wijnkelder kan achterlopen. Vannacht probeert de app het opnieuw.</p>' : ""}
       <p style="margin:0">Gekoppeld met de wijnkelder als <b>${esc(st.cellar_user_name)}</b>.</p>
       <p class="small muted" style="margin:0">Proefnotities bij flessen uit de wijnkelder gaan automatisch naar de wijnkelder: in de historie bij de gedronken fles en in het smaakprofiel. Wijzigen of verwijderen hier gaat daar mee. Privé-notities blijven alleen hier.</p>
       <button class="btn primary" type="button" id="csyncprofile">${icons.sync} Synchroniseer met wijnkelder</button>
