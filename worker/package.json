@@ -7,6 +7,7 @@
     "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply wijnapp --local",
     "db:migrate:remote": "wrangler d1 migrations apply wijnapp --remote",
+    "test": "node --test test/*.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

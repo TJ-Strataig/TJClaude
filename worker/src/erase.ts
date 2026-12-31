@@ -76,9 +76,9 @@ export async function eraseAccount(env: Env, userId: string): Promise<void> {
   stmts.push(
     env.DB.prepare("DELETE FROM notes WHERE user_id = ?").bind(userId),
     env.DB.prepare(
-      `UPDATE notes SET co_tasters = (SELECT json_group_array(value) FROM json_each(notes.co_tasters) WHERE value <> ?1)
+      `UPDATE notes SET updated_at = MAX(updated_at + 1, ?2), co_tasters = (SELECT json_group_array(value) FROM json_each(notes.co_tasters) WHERE value <> ?1)
        WHERE EXISTS (SELECT 1 FROM json_each(notes.co_tasters) WHERE value = ?1)`,
-    ).bind(userId),
+    ).bind(userId, Date.now()),
     env.DB.prepare("UPDATE space_members SET invited_by = NULL WHERE invited_by = ?").bind(userId),
     env.DB.prepare("DELETE FROM space_members WHERE user_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM group_links WHERE created_by = ?").bind(userId), // een ander lid kan een nieuwe maken

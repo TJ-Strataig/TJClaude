@@ -1754,19 +1754,44 @@ async function renderEditNote(id, draft = {}) {
   render(shell({
     title: mine ? "Notitie bewerken" : "Proefnotitie", back: `#/wijn/${id}`, nav: false,
     body: `<p class="muted" style="margin-top:0">${esc(wineTitleFull(w))}</p>
-    <form id="nf">${noteFields(mine || draft, w.wine_type, privacy, { author, editable: iAmAuthor, blocked, candidates: spaceMembers(w.space_id) }, !mine)}
+    <form id="nf"><div id="note-conflict" class="notice warn" role="alert" hidden></div>${noteFields(mine || draft, w.wine_type, privacy, { author, editable: iAmAuthor, blocked, candidates: spaceMembers(w.space_id) }, !mine)}
       <button class="btn primary block" style="margin-top:20px" type="submit">Opslaan</button>
       ${mine ? `<button class="btn danger block" style="margin-top:10px" type="button" id="delnote">${delLabel}</button>` : ""}
     </form>`,
   }));
   const form = $("#nf");
   initWidgets(form);
+  const version = mine ? `${mine.id}:${mine.updated_at}` : null;
+  async function handleConflict(err) {
+    if (err.code !== "note_conflict") return toast(err.message);
+    const box = $("#note-conflict", form);
+    box.hidden = false;
+    box.textContent = "Niet opgeslagen. Je invoer blijft hieronder staan. Kopieer wat je wilt behouden voordat je de laatste versie opent.";
+    box.scrollIntoView({ block: "center" });
+    try {
+      const fresh = await api(`/api/wines/${encodeURIComponent(id)}`);
+      const latest = myNote(fresh, me);
+      box.insertAdjacentHTML("beforeend", latest
+        ? `<details><summary>Opgeslagen versie vergelijken</summary>${noteHtml(latest)}</details>`
+        : "<p>Je hebt geen notitie meer bij deze wijn.</p>");
+      const reload = document.createElement("button");
+      reload.type = "button";
+      reload.className = "btn block";
+      reload.textContent = "Laatste versie openen";
+      reload.onclick = () => {
+        if (!confirm("Je eigen, niet-opgeslagen invoer laten vervallen?")) return;
+        upsertLocal(fresh);
+        renderEditNote(id);
+      };
+      box.append(reload);
+    } catch (e) { toast(e.message); }
+  }
   $("[data-switch-method]", form)?.addEventListener("click", () => { renderEditNote(id, { ...draft, ...readForm(form), method: null }); window.scrollTo(0, 0); });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       const data = readForm(form);
-      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "PUT", body: data });
+      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "PUT", body: { ...data, version } });
       upsertLocal(fresh);
       toast("Notitie opgeslagen");
       if (state.cellarFlow?.wineId === id) {
@@ -1774,12 +1799,12 @@ async function renderEditNote(id, draft = {}) {
         state.cellarFlow = null;
       }
       location.hash = `#/wijn/${id}`;
-    } catch (err) { toast(err.message); }
+    } catch (err) { await handleConflict(err); }
   });
   $("#delnote")?.addEventListener("click", async () => {
     if (!confirm(iAmAuthor ? "Deze proefnotitie verwijderen?" : "Jezelf uit deze gezamenlijke notitie halen?")) return;
     try {
-      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "DELETE" });
+      const fresh = await api(`/api/wines/${encodeURIComponent(id)}/note`, { method: "DELETE", body: { version } });
       if (!fresh) {
         // de fles was privé en is nu niet meer zichtbaar voor jou
         state.wines = state.wines?.filter((x) => x.id !== id) ?? null;
@@ -1788,7 +1813,7 @@ async function renderEditNote(id, draft = {}) {
       }
       upsertLocal(fresh);
       location.hash = `#/wijn/${id}`;
-    } catch (err) { toast(err.message); }
+    } catch (err) { await handleConflict(err); }
   });
 }
 
