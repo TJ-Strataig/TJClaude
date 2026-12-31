@@ -253,25 +253,25 @@ export async function createWine(env: Env, user: SessionUser, req: Request) {
   if (!space) throw new HttpError(403, "Je kunt alleen flessen toevoegen aan je eigen omgeving of een groep waar je lid van bent.");
   const note = payload.note ? clean(payload.note, NOTE_FIELDS) : null;
   if (note && "co_tasters" in note) note.co_tasters = await checkCoTasters(env, user.id, note.co_tasters, null, null, space.id);
-  await takeEntrySlot(env, user);
-
   const id = crypto.randomUUID();
   const now = Date.now();
-  const photoKey = await storePhoto(env, form.get("photo"), "photos", id);
-  const thumbKey = await storePhoto(env, form.get("thumb"), "thumbs", id);
-  const backKey = await storePhoto(env, form.get("back_photo"), "photos", id);
+  await withEntrySlot(env, user, "wines", id, async () => {
+    const photoKey = await storePhoto(env, form.get("photo"), "photos", id);
+    const thumbKey = await storePhoto(env, form.get("thumb"), "thumbs", id);
+    const backKey = await storePhoto(env, form.get("back_photo"), "photos", id);
 
-  const stmts = [];
-  const w = insertSql("wines", {
-    ...wine, is_private: note?.is_private === 1 ? 1 : 0, space_id: space.id, public_share: space.default_public ? 1 : 0, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey, back_photo_key: backKey,
-    ai_data: payload.ai ? JSON.stringify(payload.ai).slice(0, 20000) : null,
+    const stmts = [];
+    const w = insertSql("wines", {
+      ...wine, is_private: note?.is_private === 1 ? 1 : 0, space_id: space.id, public_share: space.default_public ? 1 : 0, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey, back_photo_key: backKey,
+      ai_data: payload.ai ? JSON.stringify(payload.ai).slice(0, 20000) : null,
+    });
+    stmts.push(env.DB.prepare(w.sql).bind(...w.values));
+    if (note) {
+      const n = insertSql("notes", { ...note, id: crypto.randomUUID(), wine_id: id, user_id: user.id, created_at: now, updated_at: now });
+      stmts.push(env.DB.prepare(n.sql).bind(...n.values));
+    }
+    await env.DB.batch(stmts);
   });
-  stmts.push(env.DB.prepare(w.sql).bind(...w.values));
-  if (note) {
-    const n = insertSql("notes", { ...note, id: crypto.randomUUID(), wine_id: id, user_id: user.id, created_at: now, updated_at: now });
-    stmts.push(env.DB.prepare(n.sql).bind(...n.values));
-  }
-  await env.DB.batch(stmts);
   return getWine(env, id, user.id);
 }
 
@@ -439,17 +439,15 @@ export async function upsertNote(env: Env, user: SessionUser, wineId: string, bo
     const result = await env.DB.prepare(u.sql + " AND updated_at = ?").bind(...u.values, current.updated_at).run();
     if (!result.meta.changes) noteConflict();
   } else {
-    await takeEntrySlot(env, user);
-    const fields = { ...data, id, wine_id: wineId, user_id: user.id, created_at: now, updated_at: now };
-    // Iemand kan intussen dezelfde notitie hebben aangemaakt of ons als mede-proever hebben toegevoegd.
-    const result = await env.DB.prepare(
-      `INSERT INTO notes (${Object.keys(fields).join(", ")}) SELECT ${Object.keys(fields).map(() => "?").join(", ")}
-       WHERE NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = ? AND ${NOTE_MEMBER("n", "?")})`,
-    ).bind(...Object.values(fields), wineId, user.id, user.id).run();
-    if (!result.meta.changes) {
-      if (!user.legacy) await releaseDailySlot(env, "entry", user.id);
-      noteConflict();
-    }
+    await withEntrySlot(env, user, "notes", id, async () => {
+      const fields = { ...data, id, wine_id: wineId, user_id: user.id, created_at: now, updated_at: now };
+      // Iemand kan intussen dezelfde notitie hebben aangemaakt of ons als mede-proever hebben toegevoegd.
+      const result = await env.DB.prepare(
+        `INSERT INTO notes (${Object.keys(fields).join(", ")}) SELECT ${Object.keys(fields).map(() => "?").join(", ")}
+         WHERE NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = ? AND ${NOTE_MEMBER("n", "?")})`,
+      ).bind(...Object.values(fields), wineId, user.id, user.id).run();
+      if (!result.meta.changes) noteConflict();
+    });
   }
   // Alleen de nog actuele notitie mag de zichtbaarheid van de eigen fles bijwerken.
   if (wine.created_by === author && "is_private" in data) {
@@ -501,23 +499,33 @@ export async function entryLimits(env: Env, user: SessionUser): Promise<{ day: n
 
 const NO_ENTRIES = "Je kunt op dit moment geen proefnotities toevoegen. Vraag de beheerder als je denkt dat dit niet klopt.";
 
-export async function takeEntrySlot(env: Env, user: SessionUser) {
+/** Reserveer tot de schrijfactie klaar is. Een latere leesfout maakt de invoer niet ongedaan. */
+async function withEntrySlot(env: Env, user: SessionUser, table: "wines" | "notes", id: string, save: () => Promise<void>) {
   const lim = await entryLimits(env, user);
-  if (!lim) return;
+  if (!lim) return save();
   if (lim.day === 0 || lim.week === 0) throw new HttpError(429, NO_ENTRIES);
-  // Ook zonder daglimiet tellen (voor de weeklimiet en het overzicht van de beheerder).
-  const today = await takeDailySlot(env, "entry", user.id, lim.day ?? 1_000_000_000);
+  const now = Date.now();
+  const day = utcDay(now);
+  const today = await takeDailySlot(env, "entry", user.id, lim.day ?? 1_000_000_000, day);
   if (today === null) throw new HttpError(429, `Je kunt maximaal ${lim.day} proefnotities per dag toevoegen. Morgen kan het weer.`);
-  if (lim.week === null) return;
-  const days = Array.from({ length: 7 }, (_, i) => utcDay(Date.now() - i * 86400_000));
-  const week = await env.DB.prepare(
-    `SELECT COALESCE(SUM(count), 0) AS c FROM daily_counters WHERE kind = 'entry' AND user_id = ? AND day IN (${days.map(() => "?").join(",")})`,
-  )
-    .bind(user.id, ...days)
-    .first<{ c: number }>();
-  if ((week?.c ?? 0) > lim.week) {
-    await releaseDailySlot(env, "entry", user.id);
-    throw new HttpError(429, `Je kunt maximaal ${lim.week} proefnotities per 7 dagen toevoegen.`);
+  try {
+    if (lim.week !== null) {
+      const days = Array.from({ length: 7 }, (_, i) => utcDay(now - i * 86400_000));
+      const week = await env.DB.prepare(
+        `SELECT COALESCE(SUM(count), 0) AS c FROM daily_counters WHERE kind = 'entry' AND user_id = ? AND day IN (${days.map(() => "?").join(",")})`,
+      )
+        .bind(user.id, ...days)
+        .first<{ c: number }>();
+      if ((week?.c ?? 0) > lim.week) {
+        throw new HttpError(429, `Je kunt maximaal ${lim.week} proefnotities per 7 dagen toevoegen.`);
+      }
+    }
+    await save();
+  } catch (error) {
+    // De database kan de opdracht al hebben verwerkt als het antwoord wegvalt.
+    const stored = await env.DB.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).bind(id).first();
+    if (!stored) await releaseDailySlot(env, "entry", user.id, day);
+    throw error;
   }
 }
 

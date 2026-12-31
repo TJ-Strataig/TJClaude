@@ -107,7 +107,7 @@ Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en 
 
 | Wat | Nieuwe gebruikers | Angela, Dorien, Tije |
 |---|---|---|
-| Nieuwe proefnotities (incl. nieuwe flessen) | standaard 15 per dag, 30 per 7 dagen; per gebruiker aan te passen in **Beheer** | altijd onbeperkt |
+| Nieuwe proefnotities (incl. nieuwe flessen, mislukte opslag telt niet mee) | standaard 15 per dag, 30 per 7 dagen; per gebruiker aan te passen in **Beheer** | altijd onbeperkt |
 | AI-herkenningen | 5 per dag (`NEW_USER_AI_DAILY_LIMIT`) | 50 per dag (`AI_DAILY_LIMIT`) |
 
 Een dag is een UTC-dag (tot 01:00 of 02:00 Nederlandse tijd); de week is de afgelopen 7 dagen. Onder **Profiel** ziet iedereen het eigen gebruik.

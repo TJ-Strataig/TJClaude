@@ -46,20 +46,20 @@ export function clientKey(ip: string | null): string {
 }
 
 /** Atomisch een dagteller ophogen, maar alleen zolang die onder de limiet blijft. Geeft de nieuwe stand, of null bij overschrijding. */
-export async function takeDailySlot(env: Env, kind: string, userId: string, limit: number): Promise<number | null> {
+export async function takeDailySlot(env: Env, kind: string, userId: string, limit: number, day = utcDay()): Promise<number | null> {
   const row = await env.DB.prepare(
     `INSERT INTO daily_counters (kind, user_id, day, count) VALUES (?1, ?2, ?3, 1)
      ON CONFLICT (kind, user_id, day) DO UPDATE SET count = count + 1 WHERE count < ?4
      RETURNING count`,
   )
-    .bind(kind, userId, utcDay(), limit)
+    .bind(kind, userId, day, limit)
     .first<{ count: number }>();
   return row ? row.count : null;
 }
 
-export async function releaseDailySlot(env: Env, kind: string, userId: string): Promise<void> {
+export async function releaseDailySlot(env: Env, kind: string, userId: string, day = utcDay()): Promise<void> {
   await env.DB.prepare("UPDATE daily_counters SET count = MAX(count - 1, 0) WHERE kind = ? AND user_id = ? AND day = ?")
-    .bind(kind, userId, utcDay())
+    .bind(kind, userId, day)
     .run();
 }
 
