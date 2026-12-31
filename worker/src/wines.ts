@@ -207,25 +207,58 @@ function detectImageType(b: Uint8Array): "image/jpeg" | "image/png" | "image/web
 
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
-async function storePhoto(env: Env, file: unknown, prefix: string, wineId: string): Promise<string | null> {
+async function storePhoto(env: Env, file: unknown, prefix: string, wineId: string, uploads?: string[]): Promise<string | null> {
   if (!file || typeof file === "string") return null;
   const blob = file as File;
   if (blob.size === 0) return null;
   if (blob.size > MAX_PHOTO_BYTES) throw new HttpError(413, "Foto is te groot (max 8 MB)");
-  const key = await storePhotoBytes(env, new Uint8Array(await blob.arrayBuffer()), prefix, wineId);
+  const key = await storePhotoBytes(env, new Uint8Array(await blob.arrayBuffer()), prefix, wineId, uploads);
   if (!key) throw new HttpError(400, "Dit bestand is geen geldige JPEG-, PNG- of WebP-foto");
   return key;
 }
 
 /** Foto opslaan op basis van de inhoud; null als het geen JPEG, PNG of WebP is (bijv. HEIC) of te groot is. */
-export async function storePhotoBytes(env: Env, bytes: Uint8Array, prefix: string, wineId: string): Promise<string | null> {
+export async function storePhotoBytes(env: Env, bytes: Uint8Array, prefix: string, wineId: string, uploads?: string[]): Promise<string | null> {
   if (bytes.length === 0 || bytes.length > MAX_PHOTO_BYTES) return null;
   const type = detectImageType(bytes);
   if (!type) return null;
   const ext = type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg";
   const key = `${prefix}/${wineId}-${randomId(6)}.${ext}`;
+  uploads?.push(key);
   await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: type } });
   return key;
+}
+
+async function discardPhotos(env: Env, keys: string[]) {
+  if (!keys.length) return;
+  try {
+    await env.PHOTOS.delete(keys);
+  } catch {
+    // De nachtelijke opruimtaak probeert het opnieuw als R2 tijdelijk niet bereikbaar is.
+    await env.DB.prepare("INSERT OR IGNORE INTO removed_photos (key) SELECT value FROM json_each(?)")
+      .bind(JSON.stringify(keys)).run();
+  }
+}
+
+/** Bij een verloren antwoord kan de schrijfactie al geslaagd zijn.
+ * Vergelijk dan de betrokken sleutels met de werkelijk opgeslagen foto's. */
+async function withWinePhotos(env: Env, id: string, create: boolean,
+  save: (uploads: string[], replaced: string[]) => Promise<void>) {
+  const uploads: string[] = [], replaced: string[] = [];
+  try {
+    await save(uploads, replaced);
+  } catch (error) {
+    if (uploads.length || replaced.length) {
+      const row = await env.DB.prepare("SELECT photo_key, thumb_key, back_photo_key FROM wines WHERE id = ?")
+        .bind(id).first<Record<string, string | null>>();
+      if (!create || !row) {
+        const current = new Set(Object.values(row ?? {}));
+        await discardPhotos(env, [...uploads, ...replaced].filter(key => !current.has(key)));
+      }
+    }
+    throw error;
+  }
+  await discardPhotos(env, replaced);
 }
 
 export function insertSql(table: string, data: Record<string, unknown>) {
@@ -253,25 +286,25 @@ export async function createWine(env: Env, user: SessionUser, req: Request) {
   if (!space) throw new HttpError(403, "Je kunt alleen flessen toevoegen aan je eigen omgeving of een groep waar je lid van bent.");
   const note = payload.note ? clean(payload.note, NOTE_FIELDS) : null;
   if (note && "co_tasters" in note) note.co_tasters = await checkCoTasters(env, user.id, note.co_tasters, null, null, space.id);
-  await takeEntrySlot(env, user);
-
   const id = crypto.randomUUID();
   const now = Date.now();
-  const photoKey = await storePhoto(env, form.get("photo"), "photos", id);
-  const thumbKey = await storePhoto(env, form.get("thumb"), "thumbs", id);
-  const backKey = await storePhoto(env, form.get("back_photo"), "photos", id);
+  await withEntrySlot(env, user, "wines", id, () => withWinePhotos(env, id, true, async (uploads) => {
+    const photoKey = await storePhoto(env, form.get("photo"), "photos", id, uploads);
+    const thumbKey = await storePhoto(env, form.get("thumb"), "thumbs", id, uploads);
+    const backKey = await storePhoto(env, form.get("back_photo"), "photos", id, uploads);
 
-  const stmts = [];
-  const w = insertSql("wines", {
-    ...wine, is_private: note?.is_private === 1 ? 1 : 0, space_id: space.id, public_share: space.default_public ? 1 : 0, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey, back_photo_key: backKey,
-    ai_data: payload.ai ? JSON.stringify(payload.ai).slice(0, 20000) : null,
-  });
-  stmts.push(env.DB.prepare(w.sql).bind(...w.values));
-  if (note) {
-    const n = insertSql("notes", { ...note, id: crypto.randomUUID(), wine_id: id, user_id: user.id, created_at: now, updated_at: now });
-    stmts.push(env.DB.prepare(n.sql).bind(...n.values));
-  }
-  await env.DB.batch(stmts);
+    const stmts = [];
+    const w = insertSql("wines", {
+      ...wine, is_private: note?.is_private === 1 ? 1 : 0, space_id: space.id, public_share: space.default_public ? 1 : 0, id, created_by: user.id, created_at: now, updated_at: now, photo_key: photoKey, thumb_key: thumbKey, back_photo_key: backKey,
+      ai_data: payload.ai ? JSON.stringify(payload.ai).slice(0, 20000) : null,
+    });
+    stmts.push(env.DB.prepare(w.sql).bind(...w.values));
+    if (note) {
+      const n = insertSql("notes", { ...note, id: crypto.randomUUID(), wine_id: id, user_id: user.id, created_at: now, updated_at: now });
+      stmts.push(env.DB.prepare(n.sql).bind(...n.values));
+    }
+    await env.DB.batch(stmts);
+  }));
   return getWine(env, id, user.id);
 }
 
@@ -313,29 +346,32 @@ export async function addThumb(env: Env, user: SessionUser, id: string, req: Req
 export async function replacePhoto(env: Env, user: SessionUser, id: string, req: Request) {
   const row = await requireOwnWine(env, user, id);
   const form = await req.formData();
-  const photoKey = await storePhoto(env, form.get("photo"), "photos", id);
-  const thumbKey = photoKey ? await storePhoto(env, form.get("thumb"), "thumbs", id) : null;
-  const backKey = await storePhoto(env, form.get("back_photo"), "photos", id);
-  const removeBack = form.get("remove_back") === "1";
-  if (!photoKey && !backKey && !removeBack) throw new HttpError(400, "Geen foto ontvangen");
+  await withWinePhotos(env, id, false, async (uploads, old) => {
+    const photoKey = await storePhoto(env, form.get("photo"), "photos", id, uploads);
+    const thumbKey = photoKey ? await storePhoto(env, form.get("thumb"), "thumbs", id, uploads) : null;
+    const backKey = await storePhoto(env, form.get("back_photo"), "photos", id, uploads);
+    const removeBack = form.get("remove_back") === "1";
+    if (!photoKey && !backKey && !removeBack) throw new HttpError(400, "Geen foto ontvangen");
 
-  const old: string[] = [];
-  const sets: string[] = [];
-  const values: unknown[] = [];
-  if (photoKey) {
-    sets.push("photo_key = ?", "thumb_key = ?");
-    values.push(photoKey, thumbKey);
-    old.push(...[row.photo_key, row.thumb_key].filter((k): k is string => !!k));
-  }
-  if (backKey || removeBack) {
-    sets.push("back_photo_key = ?");
-    values.push(backKey);
-    if (row.back_photo_key) old.push(row.back_photo_key);
-  }
-  sets.push("updated_at = ?");
-  values.push(Date.now(), id);
-  await env.DB.prepare(`UPDATE wines SET ${sets.join(", ")} WHERE id = ?`).bind(...values).run();
-  if (old.length) await env.PHOTOS.delete(old);
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    if (photoKey) {
+      sets.push("photo_key = ?", "thumb_key = ?");
+      values.push(photoKey, thumbKey);
+      old.push(...[row.photo_key, row.thumb_key].filter((k): k is string => !!k));
+    }
+    if (backKey || removeBack) {
+      sets.push("back_photo_key = ?");
+      values.push(backKey);
+      if (row.back_photo_key) old.push(row.back_photo_key);
+    }
+    sets.push("updated_at = ?");
+    // Bij twee gelijktijdige vervangingen mag alleen de eerste de gelezen versie vervangen.
+    const result = await env.DB.prepare(`UPDATE wines SET ${sets.join(", ")} WHERE id = ?
+      AND photo_key IS ? AND thumb_key IS ? AND back_photo_key IS ?`)
+      .bind(...values, Date.now(), id, row.photo_key, row.thumb_key, row.back_photo_key).run();
+    if (!result.meta.changes) throw new HttpError(409, "De foto's zijn intussen gewijzigd. Herlaad de wijn en probeer het opnieuw.");
+  });
   return getWine(env, id, user.id);
 }
 
@@ -439,17 +475,15 @@ export async function upsertNote(env: Env, user: SessionUser, wineId: string, bo
     const result = await env.DB.prepare(u.sql + " AND updated_at = ?").bind(...u.values, current.updated_at).run();
     if (!result.meta.changes) noteConflict();
   } else {
-    await takeEntrySlot(env, user);
-    const fields = { ...data, id, wine_id: wineId, user_id: user.id, created_at: now, updated_at: now };
-    // Iemand kan intussen dezelfde notitie hebben aangemaakt of ons als mede-proever hebben toegevoegd.
-    const result = await env.DB.prepare(
-      `INSERT INTO notes (${Object.keys(fields).join(", ")}) SELECT ${Object.keys(fields).map(() => "?").join(", ")}
-       WHERE NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = ? AND ${NOTE_MEMBER("n", "?")})`,
-    ).bind(...Object.values(fields), wineId, user.id, user.id).run();
-    if (!result.meta.changes) {
-      if (!user.legacy) await releaseDailySlot(env, "entry", user.id);
-      noteConflict();
-    }
+    await withEntrySlot(env, user, "notes", id, async () => {
+      const fields = { ...data, id, wine_id: wineId, user_id: user.id, created_at: now, updated_at: now };
+      // Iemand kan intussen dezelfde notitie hebben aangemaakt of ons als mede-proever hebben toegevoegd.
+      const result = await env.DB.prepare(
+        `INSERT INTO notes (${Object.keys(fields).join(", ")}) SELECT ${Object.keys(fields).map(() => "?").join(", ")}
+         WHERE NOT EXISTS (SELECT 1 FROM notes n WHERE n.wine_id = ? AND ${NOTE_MEMBER("n", "?")})`,
+      ).bind(...Object.values(fields), wineId, user.id, user.id).run();
+      if (!result.meta.changes) noteConflict();
+    });
   }
   // Alleen de nog actuele notitie mag de zichtbaarheid van de eigen fles bijwerken.
   if (wine.created_by === author && "is_private" in data) {
@@ -501,23 +535,33 @@ export async function entryLimits(env: Env, user: SessionUser): Promise<{ day: n
 
 const NO_ENTRIES = "Je kunt op dit moment geen proefnotities toevoegen. Vraag de beheerder als je denkt dat dit niet klopt.";
 
-export async function takeEntrySlot(env: Env, user: SessionUser) {
+/** Reserveer tot de schrijfactie klaar is. Een latere leesfout maakt de invoer niet ongedaan. */
+async function withEntrySlot(env: Env, user: SessionUser, table: "wines" | "notes", id: string, save: () => Promise<void>) {
   const lim = await entryLimits(env, user);
-  if (!lim) return;
+  if (!lim) return save();
   if (lim.day === 0 || lim.week === 0) throw new HttpError(429, NO_ENTRIES);
-  // Ook zonder daglimiet tellen (voor de weeklimiet en het overzicht van de beheerder).
-  const today = await takeDailySlot(env, "entry", user.id, lim.day ?? 1_000_000_000);
+  const now = Date.now();
+  const day = utcDay(now);
+  const today = await takeDailySlot(env, "entry", user.id, lim.day ?? 1_000_000_000, day);
   if (today === null) throw new HttpError(429, `Je kunt maximaal ${lim.day} proefnotities per dag toevoegen. Morgen kan het weer.`);
-  if (lim.week === null) return;
-  const days = Array.from({ length: 7 }, (_, i) => utcDay(Date.now() - i * 86400_000));
-  const week = await env.DB.prepare(
-    `SELECT COALESCE(SUM(count), 0) AS c FROM daily_counters WHERE kind = 'entry' AND user_id = ? AND day IN (${days.map(() => "?").join(",")})`,
-  )
-    .bind(user.id, ...days)
-    .first<{ c: number }>();
-  if ((week?.c ?? 0) > lim.week) {
-    await releaseDailySlot(env, "entry", user.id);
-    throw new HttpError(429, `Je kunt maximaal ${lim.week} proefnotities per 7 dagen toevoegen.`);
+  try {
+    if (lim.week !== null) {
+      const days = Array.from({ length: 7 }, (_, i) => utcDay(now - i * 86400_000));
+      const week = await env.DB.prepare(
+        `SELECT COALESCE(SUM(count), 0) AS c FROM daily_counters WHERE kind = 'entry' AND user_id = ? AND day IN (${days.map(() => "?").join(",")})`,
+      )
+        .bind(user.id, ...days)
+        .first<{ c: number }>();
+      if ((week?.c ?? 0) > lim.week) {
+        throw new HttpError(429, `Je kunt maximaal ${lim.week} proefnotities per 7 dagen toevoegen.`);
+      }
+    }
+    await save();
+  } catch (error) {
+    // De database kan de opdracht al hebben verwerkt als het antwoord wegvalt.
+    const stored = await env.DB.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).bind(id).first();
+    if (!stored) await releaseDailySlot(env, "entry", user.id, day);
+    throw error;
   }
 }
 

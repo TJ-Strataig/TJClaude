@@ -411,7 +411,16 @@ function route() {
   }
   if (!state.meLoaded) {
     render('<div class="loading" style="min-height:100dvh;align-items:center"><div class="spinner dark"></div></div>');
-    loadMe().then(checkPasskeyQuestion).then(() => route()).catch(() => {});
+    const current = routeGuard();
+    loadMe().then(checkPasskeyQuestion).then(() => {
+      if (current()) route();
+    }).catch(() => {
+      if (!current() || !state.token) return;
+      render(shell({ title: "Profiel laden", nav: false, body: `
+        <p role="alert">Je profiel kon niet worden geladen. Controleer je verbinding en probeer het opnieuw.</p>
+        <button class="btn primary block" id="retry-profile">Opnieuw proberen</button>` }));
+      $("#retry-profile").onclick = route;
+    });
     return;
   }
   // Nog niet overgestapt (sessie van vóór het afschaffen van de pincode): eerst overstappen.
@@ -2081,6 +2090,7 @@ async function drawCellarProfile() {
   }
   box.innerHTML = `<div class="section-title">Wijnkelder</div>
     <div class="card stack">
+      ${st.sync_failed ? '<p class="notice warn" role="alert">De laatste overdracht van proefnotities is mislukt. De wijnkelder kan achterlopen. Vannacht probeert de app het opnieuw.</p>' : ""}
       <p style="margin:0">Gekoppeld met de wijnkelder als <b>${esc(st.cellar_user_name)}</b>.</p>
       <p class="small muted" style="margin:0">Proefnotities bij flessen uit de wijnkelder gaan automatisch naar de wijnkelder: in de historie bij de gedronken fles en in het smaakprofiel. Wijzigen of verwijderen hier gaat daar mee. Privé-notities blijven alleen hier.</p>
       <button class="btn primary" type="button" id="csyncprofile">${icons.sync} Synchroniseer met wijnkelder</button>

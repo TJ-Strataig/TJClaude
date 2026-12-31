@@ -77,6 +77,7 @@ interface LinkRow {
   token_enc: string;
   created_at: number;
   imported_at: number | null;
+  sync_failed: number;
 }
 
 // ---------- instellingen en toegang ----------
@@ -200,7 +201,7 @@ async function revokeRemote(env: Env, token: string) {
 export async function cellarStatus(env: Env, user: SessionUser) {
   if (!(await cellarAllowed(env, user.id))) return { allowed: false, linked: false };
   const link = await getLink(env, user.id);
-  return { allowed: true, linked: !!link, cellar_user_name: link?.cellar_user_name ?? null, imported_at: link?.imported_at ?? null };
+  return { allowed: true, linked: !!link, sync_failed: !!link?.sync_failed, cellar_user_name: link?.cellar_user_name ?? null, imported_at: link?.imported_at ?? null };
 }
 
 export async function startLink(env: Env, user: SessionUser) {
@@ -751,14 +752,45 @@ export function noteForCellar(n: NoteRow, viewer: string, names: Map<string, str
  */
 export async function syncCellarNotes(env: Env, userId: string) {
   if (!(await cellarAllowed(env, userId))) return null;
-  if (!(await getLink(env, userId))) return null;
+  const link = await getLink(env, userId);
+  if (!link) return null;
   const { revision, tastings } = await cellarSnapshot(env, userId);
-  return cellarCall<{ received: number; added: number; updated: number; removed: number }>(env, userId, "/api/link/tastings/sync", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    // Bewust leeg (laatste notitie verwijderd of privé gemaakt): zonder confirm_empty weigert de wijnkelder een lege lijst.
-    body: JSON.stringify({ revision, tastings, ...(tastings.length ? {} : { confirm_empty: true }) }),
+  const mark = (failed: boolean) => env.DB.prepare(
+    "UPDATE cellar_links SET sync_revision = ?, sync_failed = ? WHERE user_id = ? AND created_at = ? AND sync_revision < ?",
+  ).bind(revision, Number(failed), userId, link.created_at, revision).run();
+  try {
+    const result = await cellarCall<{ received: number; added: number; updated: number; removed: number; skipped?: boolean }>(
+      env, userId, "/api/link/tastings/sync", snapshotRequest(revision, tastings));
+    if (!result.skipped) await mark(false);
+    return result;
+  } catch (error) {
+    await mark(true);
+    throw error;
+  }
+}
+
+/** Kleine lijsten behouden het bestaande formaat. Bij grote lijsten kan een oudere
+ * ontvanger geen los deel als volledige lijst verwerken. */
+export function snapshotRequest(revision: number, tastings: Record<string, unknown>[]): RequestInit {
+  const encoder = new TextEncoder();
+  if (tastings.length <= 2000) {
+    const body = JSON.stringify({ revision, tastings, ...(tastings.length ? {} : { confirm_empty: true }) });
+    if (encoder.encode(body).length <= 4_000_000) return { method: "POST", headers: { "content-type": "application/json" }, body };
+  }
+  if (tastings.length > 4000) throw new Error("Te veel proefnotities voor de wijnkelder");
+  let offset = 0;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(JSON.stringify({ revision, count: tastings.length }) + "\n"));
+    },
+    pull(controller) {
+      const notes = tastings.slice(offset, offset + 100);
+      controller.enqueue(encoder.encode(JSON.stringify({ offset, notes }) + "\n"));
+      offset += notes.length;
+      if (offset === tastings.length) controller.close();
+    },
   });
+  return { method: "POST", headers: { "content-type": "application/x-ndjson" }, body };
 }
 
 /** Lees de lijst en ken het volgnummer toe binnen dezelfde D1-transactie.
