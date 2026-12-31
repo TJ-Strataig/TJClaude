@@ -19,7 +19,7 @@
  * bij een gewijzigd wachtwoord of gewijzigde 2FA krijg je een mail.
  */
 import { claimCellarRequest, decideCellarRequest, getCellarRequest } from "./cellar";
-import { cleanupOld, createToken, signPayload, takeDailySlot, releaseDailySlot, verifyPayload, OnBlocked, SessionUser, unblockTime } from "./auth";
+import { createToken, signPayload, takeDailySlot, releaseDailySlot, verifyPayload, OnBlocked, SessionUser, unblockTime } from "./auth";
 import { decryptText, encryptText, hashPassword, randomToken, sha1Hex, timingSafeEqual, tokenHash, verifyPassword } from "./crypto";
 import { completeGroupRequest, findGroupLink, getGroupRequest, saveGroupRequest } from "./groupLinks";
 import { appLink, mailReady, notifyAdmin, sendMail } from "./mail";
@@ -129,6 +129,16 @@ export async function checkPassword(password: unknown, ctx: { email?: string; na
 
 // ---------- e-maillinks ----------
 
+const INVALID_LINK = "Deze link is ongeldig of verlopen. Vraag een nieuwe aan.";
+
+/**
+ * Werk dat alleen bij een bestaand (of juist nieuw) account gebeurt, op de achtergrond: zo verraadt de responstijd,
+ * of een mislukte mail, niet of een e-mailadres bekend is.
+ */
+export type Background = (work: Promise<unknown>) => void;
+const mailInBackground = (background: Background, work: Promise<unknown>) =>
+  background(work.catch((e) => console.error("Mail op de achtergrond mislukt", e)));
+
 async function issueLink(env: Env, userId: string, kind: "verify_email" | "reset_password" | "upgrade", ttl: number): Promise<string> {
   const token = randomToken();
   const now = Date.now();
@@ -140,12 +150,20 @@ async function issueLink(env: Env, userId: string, kind: "verify_email" | "reset
   return token;
 }
 
+/** Bij wie hoort deze e-maillink? Zonder hem in te wisselen; null als hij ongeldig of verlopen is. */
+async function peekLink(env: Env, token: unknown, kind: string): Promise<string | null> {
+  const row = await env.DB.prepare("SELECT user_id, expires_at FROM auth_tokens WHERE token_hash = ? AND kind = ?")
+    .bind(await tokenHash(env, String(token ?? "")), kind)
+    .first<{ user_id: string; expires_at: number }>();
+  return row && row.expires_at >= Date.now() ? row.user_id : null;
+}
+
 /** E-maillink inwisselen (eenmalig). */
 async function useLink(env: Env, token: unknown, kind: string): Promise<string> {
   const row = await env.DB.prepare("DELETE FROM auth_tokens WHERE token_hash = ? AND kind = ? RETURNING user_id, expires_at")
     .bind(await tokenHash(env, String(token ?? "")), kind)
     .first<{ user_id: string; expires_at: number }>();
-  if (!row || row.expires_at < Date.now()) throw new HttpError(400, "Deze link is ongeldig of verlopen. Vraag een nieuwe aan.");
+  if (!row || row.expires_at < Date.now()) throw new HttpError(400, INVALID_LINK);
   return row.user_id;
 }
 
@@ -172,7 +190,7 @@ const loadById = (env: Env, id: string) => env.DB.prepare("SELECT * FROM users W
 
 // ---------- registreren ----------
 
-export async function register(env: Env, body: Record<string, unknown>, ip: string) {
+export async function register(env: Env, body: Record<string, unknown>, ip: string, background: Background) {
   if (!mailReady(env)) throw new HttpError(503, "Registreren is nog niet mogelijk: e-mail is nog niet ingesteld.");
   await limitIp(env, "ip_register", ip, IP_MAIL_LIMIT);
   // Voornaam (in de app overal zichtbaar) en achternaam (alleen voor de beheerder).
@@ -188,10 +206,12 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
   // Vóór de controle op een bestaand adres: anders verraadt de stand in de wijnkelder of het adres al bekend was.
   const request = body.cellar_code ? await claimCellarRequest(env, body.cellar_code) : null;
 
+  // Ook bij een bestaand adres: het hashen kost merkbaar rekentijd.
+  const passwordHash = await hashPassword(env, password);
   const existing = await loadByEmail(env, email);
   if (existing) {
     // Niet verraden dat het adres al bestaat. Wel een nieuwe bevestigingslink als het account daar nog op wacht.
-    if (existing.status === "pending_email") await sendVerifyMail(env, { id: existing.id, name: existing.name, email });
+    if (existing.status === "pending_email") mailInBackground(background, sendVerifyMail(env, { id: existing.id, name: existing.name, email }));
     return generic;
   }
   const id = `u_${randomId(9).toLowerCase().replace(/[^a-z0-9]/g, "")}`;
@@ -199,7 +219,7 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
     `INSERT INTO users (id, name, last_name, email, email_verified, password_hash, status, role, legacy, created_at, session_version)
      VALUES (?, ?, ?, ?, 0, ?, 'pending_email', 'user', 0, ?, 1)`,
   )
-    .bind(id, name, lastName, email, await hashPassword(env, password), Date.now());
+    .bind(id, name, lastName, email, passwordHash, Date.now());
   await env.DB.batch([
     insert,
     ...(group ? [saveGroupRequest(env, id, group.id)] : []),
@@ -210,15 +230,15 @@ export async function register(env: Env, body: Record<string, unknown>, ip: stri
         .bind(id, request.cellar_user_id, request.cellar_user_name, Date.now()),
     ] : []),
   ]);
-  await sendVerifyMail(env, { id, name, email });
+  mailInBackground(background, sendVerifyMail(env, { id, name, email }));
   return generic;
 }
 
-export async function resendVerification(env: Env, body: Record<string, unknown>, ip: string) {
+export async function resendVerification(env: Env, body: Record<string, unknown>, ip: string, background: Background) {
   await limitIp(env, "ip_mail", ip, IP_MAIL_LIMIT);
   const email = normEmail(body.email);
   const u = await loadByEmail(env, email);
-  if (u && !u.email_verified && (u.status === "pending_email" || u.legacy === 1)) await sendVerifyMail(env, { id: u.id, name: u.name, email });
+  if (u && !u.email_verified && (u.status === "pending_email" || u.legacy === 1)) mailInBackground(background, sendVerifyMail(env, { id: u.id, name: u.name, email }));
   return { ok: true, message: "Als er een account met dit adres op bevestiging wacht, is er een nieuwe link verstuurd." };
 }
 
@@ -263,7 +283,6 @@ export async function loginPassword(env: Env, body: Record<string, unknown>, ip:
     await verifyPassword(env, password, null); // zelfde rekentijd als bij een bestaand account
     throw new HttpError(401, GENERIC_LOGIN_ERROR);
   }
-  if (Math.random() < 0.05) await cleanupOld(env).catch((e) => console.error("Opruimen mislukt", e));
   // Elke poging telt vóór de controle (atomisch): per netwerk, en voor het hele account als vangnet.
   // Een buitenstaander die het wachtwoord probeert te raden, blokkeert zo alleen zijn eigen netwerk.
   const netKey = `${u.id}|${ip}`;
@@ -416,6 +435,10 @@ async function enableEmailMfa(env: Env, u: AccountRow) {
 
 // ---------- passkeys ----------
 
+/** Een nieuw wachtwoord houdt een vreemde passkey niet tegen; die moet uit de lijst onder Profiel. */
+const PASSKEY_WARNING = "Was jij dit niet? Verwijder dan meteen onder Profiel elke passkey die je niet kent, kies daar Uitloggen op alle apparaten, neem een nieuw wachtwoord en laat het de beheerder weten.";
+const PASSKEYS_STAY = "Je passkeys blijven werken. Staat er onder Profiel een passkey die je niet kent? Verwijder die dan.";
+
 /** Er is steeds één methode actief: wie teruggaat naar een code, of van wie 2FA wordt uitgezet, raakt de passkeys kwijt. */
 const dropPasskeys = (env: Env, userId: string) => env.DB.prepare("DELETE FROM passkeys WHERE user_id = ?").bind(userId);
 
@@ -429,7 +452,7 @@ async function savePasskey(env: Env, u: AccountRow, body: Record<string, unknown
   if (u.mfa_method === "passkey") {
     await insert.run();
     await securityMail(env, u, "Er is een passkey toegevoegd", ["Er is een extra passkey toegevoegd aan je account. Daarmee kan zonder wachtwoord worden ingelogd."],
-      "Was jij dit niet? Verwijder de passkey dan meteen onder Profiel, kies daar Uitloggen op alle apparaten, neem een nieuw wachtwoord en laat het de beheerder weten.");
+      PASSKEY_WARNING);
     return { stage: "added", passkeys: await listPasskeys(env, u.id) };
   }
   await env.DB.batch([
@@ -452,25 +475,31 @@ export async function passkeySetupVerify(env: Env, body: Record<string, unknown>
 export async function passkeyOptionsForSession(env: Env, session: SessionUser, body: Record<string, unknown>) {
   const u = (await loadById(env, session.id))!;
   if (!u.email_verified || !u.password_hash) throw new HttpError(400, "Bevestig eerst je e-mailadres.");
-  if (u.mfa_method && !(session.mfa && Date.now() - session.auth_at < RECENT_LOGIN_MS)) {
-    if (!body.password) throw new HttpError(400, "Bevestig eerst met je wachtwoord.", "password_required");
-    await confirmPassword(env, u, body.password);
-  }
+  if (u.mfa_method) await confirmUnlessRecent(env, session, u, body.password);
   return creationOptions(env, u);
+}
+
+async function confirmUnlessRecent(env: Env, session: SessionUser, u: AccountRow, password: unknown) {
+  if (session.mfa && Date.now() - session.auth_at < RECENT_LOGIN_MS) return;
+  if (!password) throw new HttpError(400, "Bevestig eerst met je wachtwoord.", "password_required");
+  await confirmPassword(env, u, password);
 }
 
 export async function addPasskeyForSession(env: Env, userId: string, body: Record<string, unknown>) {
   return savePasskey(env, (await loadById(env, userId))!, body);
 }
 
-export async function removePasskey(env: Env, userId: string, body: Record<string, unknown>) {
+/** Een passkey verwijderen: net als toevoegen met je wachtwoord, tenzij je net bent ingelogd. */
+export async function removePasskey(env: Env, session: SessionUser, body: Record<string, unknown>) {
+  const userId = session.id;
   const u = (await loadById(env, userId))!;
+  await confirmUnlessRecent(env, session, u, body.password);
   // In één stap, zodat er ook bij gelijktijdige verzoeken altijd een passkey overblijft.
   const res = await env.DB.prepare("DELETE FROM passkeys WHERE id = ?1 AND user_id = ?2 AND (SELECT COUNT(*) FROM passkeys WHERE user_id = ?2) > 1")
     .bind(String(body.id ?? ""), userId)
     .run();
   if (!res.meta.changes) throw new HttpError(400, "Je laatste passkey kun je niet verwijderen. Voeg eerst een andere toe, of stap over op een andere manier van inloggen.");
-  await securityMail(env, u, "Er is een passkey verwijderd", ["Er is een passkey verwijderd van je account. Daarmee kan niet meer worden ingelogd."]);
+  await securityMail(env, u, "Er is een passkey verwijderd", ["Er is een passkey verwijderd van je account. Daarmee kan niet meer worden ingelogd."], PASSKEY_WARNING);
   return { passkeys: await listPasskeys(env, userId) };
 }
 
@@ -612,7 +641,8 @@ async function finishLogin(env: Env, u: AccountRow, how: string) {
       "",
       `Op ${when} is er ingelogd op je account ${how}.`,
       "",
-      "Was jij dit niet? Kies dan meteen een nieuw wachtwoord via 'Wachtwoord vergeten?' op het inlogscherm en laat de beheerder je 2FA opnieuw instellen.",
+      u.mfa_method === "passkey" ? PASSKEY_WARNING
+        : "Was jij dit niet? Kies dan meteen een nieuw wachtwoord via 'Wachtwoord vergeten?' op het inlogscherm en laat de beheerder je 2FA opnieuw instellen.",
     ].join("\n")).catch((e) => console.error("Inlogmelding mislukt", e));
   }
   return { token: await createToken(env, u, true), user: { id: u.id, name: u.name } };
@@ -620,36 +650,44 @@ async function finishLogin(env: Env, u: AccountRow, how: string) {
 
 // ---------- wachtwoord vergeten ----------
 
-export async function forgotPassword(env: Env, body: Record<string, unknown>, ip: string) {
+async function sendResetMail(env: Env, userId: string, name: string, email: string) {
+  const token = await issueLink(env, userId, "reset_password", RESET_TTL);
+  await sendMail(env, email, "Nieuw wachtwoord voor Wijnproefnotities", [
+    `Hallo ${name},`,
+    "",
+    "Kies een nieuw wachtwoord via deze link (1 uur geldig):",
+    appLink(env, `herstel/${token}`),
+    "",
+    "Je tweede stap (2FA-code, passkey of herstelcode) blijft daarna nodig om in te loggen.",
+    "Heb je dit niet zelf aangevraagd? Dan kun je deze mail negeren; je wachtwoord blijft ongewijzigd.",
+  ].join("\n"));
+}
+
+export async function forgotPassword(env: Env, body: Record<string, unknown>, ip: string, background: Background) {
   if (!mailReady(env)) throw new HttpError(503, "Wachtwoord herstellen is nog niet mogelijk: e-mail is nog niet ingesteld.");
   await limitIp(env, "ip_mail", ip, IP_MAIL_LIMIT);
   const email = normEmail(body.email);
   const u = await loadByEmail(env, email);
   if (u && u.email_verified && u.password_hash && !["rejected", "disabled"].includes(u.status)) {
-    const token = await issueLink(env, u.id, "reset_password", RESET_TTL);
-    await sendMail(env, email, "Nieuw wachtwoord voor Wijnproefnotities", [
-      `Hallo ${u.name},`,
-      "",
-      "Kies een nieuw wachtwoord via deze link (1 uur geldig):",
-      appLink(env, `herstel/${token}`),
-      "",
-      "Je tweede stap (2FA-code, passkey of herstelcode) blijft daarna nodig om in te loggen.",
-      "Heb je dit niet zelf aangevraagd? Dan kun je deze mail negeren; je wachtwoord blijft ongewijzigd.",
-    ].join("\n"));
+    mailInBackground(background, sendResetMail(env, u.id, u.name, email));
   }
   return { ok: true, message: "Als er een account met dit adres bestaat, is er een mail met een herstellink verstuurd." };
 }
 
 export async function resetPassword(env: Env, body: Record<string, unknown>) {
-  const userId = await useLink(env, body.token, "reset_password");
-  const u = (await loadById(env, userId))!;
+  // Eerst het wachtwoord controleren; de link pas inwisselen als dat klopt (een te zwak wachtwoord kost de link dus niet).
+  const userId = await peekLink(env, body.token, "reset_password");
+  const u = userId ? await loadById(env, userId) : null;
+  if (!userId || !u) throw new HttpError(400, INVALID_LINK);
   const pw = await checkPassword(body.password, { email: u.email ?? undefined, name: u.name, lastName: u.last_name });
+  await useLink(env, body.token, "reset_password");
   await env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
     .bind(await hashPassword(env, pw), userId)
     .run();
   await securityMail(env, u, "Je wachtwoord is gewijzigd", [
     "Je wachtwoord is gewijzigd via 'Wachtwoord vergeten?'. Op al je apparaten ben je uitgelogd.",
-  ]);
+    ...(u.mfa_method === "passkey" ? [PASSKEYS_STAY] : []),
+  ], u.mfa_method === "passkey" ? PASSKEY_WARNING : true);
   return { ok: true, message: "Je wachtwoord is gewijzigd. Log in met je passkey, of met je nieuwe wachtwoord en je 2FA-code." };
 }
 
@@ -724,11 +762,8 @@ export async function adminUpgradeLink(env: Env, admin: { id: string }, targetId
 export async function upgradeWithLink(env: Env, body: Record<string, unknown>, ip: string) {
   await limitIp(env, "ip_upgrade", ip, IP_MAIL_LIMIT);
   const invalid = "Deze overstaplink is ongeldig, al gebruikt of verlopen. Vraag de beheerder om een nieuwe.";
-  const row = await env.DB.prepare("SELECT user_id, expires_at FROM auth_tokens WHERE token_hash = ? AND kind = 'upgrade'")
-    .bind(await tokenHash(env, String(body.token ?? "")))
-    .first<{ user_id: string; expires_at: number }>();
-  if (!row || row.expires_at < Date.now()) throw new HttpError(400, invalid);
-  const u = await loadById(env, row.user_id);
+  const userId = await peekLink(env, body.token, "upgrade");
+  const u = userId ? await loadById(env, userId) : null;
   if (!u || u.status !== "active") throw new HttpError(400, invalid);
   // Eerst alles controleren; de link pas inwisselen als de invoer klopt (een te zwak wachtwoord kost de link dus niet).
   const prepared = await prepareUpgrade(env, u, body);
@@ -780,7 +815,10 @@ export async function changePassword(env: Env, userId: string, body: Record<stri
   await env.DB.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?")
     .bind(await hashPassword(env, pw), u.id)
     .run();
-  await securityMail(env, u, "Je wachtwoord is gewijzigd", ["Je wachtwoord is gewijzigd in de app. Op je andere apparaten ben je uitgelogd."]);
+  await securityMail(env, u, "Je wachtwoord is gewijzigd", [
+    "Je wachtwoord is gewijzigd in de app. Op je andere apparaten ben je uitgelogd.",
+    ...(u.mfa_method === "passkey" ? [PASSKEYS_STAY] : []),
+  ], u.mfa_method === "passkey" ? PASSKEY_WARNING : true);
   return { token: await createToken(env, (await loadById(env, u.id))!, true) };
 }
 

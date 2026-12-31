@@ -2,6 +2,8 @@
 
 Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor Angela, Dorien en Tije; nieuwe gebruikers kunnen zich aanmelden en krijgen na goedkeuring door Tije een eigen, privé omgeving.
 
+**Verder werken aan de code, met Claude Code, Codex of zelf?** Lees eerst [AGENTS.md](AGENTS.md) (werkwijze, architectuur, database, uitrol) en [docs/besluiten.md](docs/besluiten.md) (keuzes en open punten).
+
 **Wat kan de app?**
 
 - **Inloggen:** met een passkey (Face ID, vingerafdruk of de pincode van je apparaat, zonder wachtwoord), of met e-mailadres, een sterk wachtwoord en 2FA: een code per e-mail of uit een authenticator-app. Inloggen met een pincode kan niet meer; wie nog niet is overgestapt, krijgt van de beheerder een overstaplink (zie *Overstaplink*).
@@ -30,7 +32,7 @@ Een mobiele webapp om wijnproefnotities bij te houden en te delen. Begonnen voor
 - **Samen geproefd:**
   - Bij **👥 Geproefd door** kies je de andere app-gebruikers die mee proefden, plus eventueel namen van mensen zonder account. Dan is het één notitie voor jullie allemaal.
   - De notitie telt voor iedere proever: in de lijst, in het filter "Proever" en in de statistieken.
-  - Mede-proevers kunnen de inhoud mee bewerken of zichzelf uit de notitie halen. Alleen de maker past aan wie er bij horen.
+  - Mede-proevers kunnen de inhoud mee bewerken of zichzelf uit de notitie halen. Alleen de maker past aan wie er bij horen en of de notitie privé is.
   - Wie bij een fles al een eigen notitie heeft, kan daar geen mede-proever worden. Zo telt niemand dubbel.
 - **Omgevingen:** iedereen heeft een eigen **privé-omgeving** die alleen hij of zij ziet, en kan in **groepen** zitten waarin de leden elkaars flessen zien en samen notities maken. Bij het toevoegen kies je waar de fles komt.
 - **Gedeeld of privé binnen een groep:**
@@ -75,6 +77,7 @@ Zelfde techniek als in de wijnkelder (WebAuthn, `worker/src/passkeys.ts`, `web/p
 - **De passkey vervangt de code** (per e-mail of uit de app). Instellen kan met je wachtwoord, of zonder als je minder dan 10 minuten geleden inlogde. Je krijgt 10 herstelcodes en op je andere apparaten word je uitgelogd.
 - **Meer apparaten:** passkeys synchroniseren meestal via iCloud of Google. Op een ander apparaat log je in met de QR-code die de browser toont; daarna voeg je daar in Profiel een eigen passkey toe (max. 10).
 - **Apparaat kwijt:** log in met je wachtwoord en een herstelcode, of laat de beheerder 2FA uitzetten.
+- **Passkey verwijderen** kan in Profiel met je wachtwoord, of zonder als je minder dan 10 minuten geleden inlogde. De laatste blijft staan. Een nieuw wachtwoord verwijdert geen passkeys: verwijder een passkey die je niet kent dus zelf.
 - **Terug naar een code** kan in Profiel met je wachtwoord; je passkeys vervallen dan.
 - **Een passkey hoort bij het domein van `APP_URL`.** Verandert dat domein, dan werken bestaande passkeys niet meer en heeft iedereen een herstelcode nodig. Op het oude adres `wijnnotities.pages.dev` verwijst het inlogscherm naar het juiste adres. Staat de app nog vanaf het oude adres op het beginscherm, dan legt de app uit hoe je hem opnieuw toevoegt (een link zou een browservenster binnen de app openen).
 
@@ -89,7 +92,7 @@ Zodra het e-mailadres van de app is ingesteld (zie *Eigen domein voor de app en 
 - **Privé:** wat je hier toevoegt, ziet alleen jij. Dit is de standaard voor nieuwe gebruikers.
 - **Groepen** (onder **Profiel → Groepen**):
   - Iedereen kan groepen aanmaken (max. 20) en goedgekeurde gebruikers uitnodigen op e-mailadres (max. 30 leden per groep).
-  - **Uitnodigingslink:** elk lid kan voor de groep een link maken en delen via WhatsApp of een andere app (één link per groep). De link is 7 dagen geldig en voor meer mensen te gebruiken; de maker van de groep kan hem intrekken. Hij vervalt ook als de maker een lid verwijdert. Wie een account heeft, wordt na bevestigen meteen lid. Wie nog geen account heeft, meldt zich via de link aan en wordt lid zodra de beheerder de aanmelding goedkeurt (in **Beheer** staat bij welke groep dat is). Zie `worker/src/groupLinks.ts` en migratie `0016`.
+  - **Uitnodigingslink:** elk lid kan voor de groep een link maken en delen via WhatsApp of een andere app (één link per groep). De link is 7 dagen geldig en voor meer mensen te gebruiken; de maker van de groep kan hem intrekken. Hij vervalt ook als de maker een lid verwijdert of als een lid de groep verlaat. Wie een account heeft, wordt na bevestigen meteen lid. Wie nog geen account heeft, meldt zich via de link aan en wordt lid zodra de beheerder de aanmelding goedkeurt (in **Beheer** staat bij welke groep dat is). Zie `worker/src/groupLinks.ts` en migratie `0016`.
   - Een uitnodiging per e-mail moet eerst geaccepteerd worden; daarna zien de leden elkaars flessen in die groep en kunnen ze samen proeven (**👥 Geproefd door**) of een eigen notitie toevoegen.
   - De maker kan de groep hernoemen, leden verwijderen en de groep verwijderen zolang er geen flessen in staan. Leden kunnen een groep verlaten.
   - Max. 20 uitnodigingen per e-mail per gebruiker per dag (elke uitnodiging is een mail; zo kan niemand het mailtegoed opmaken).
@@ -148,7 +151,7 @@ Angela en Tije koppelen met jullie gedeelde wijnkelder (vaste accounts `angela`,
 
 ## Koppeling met de wijnkelder
 
-Proefnotities maak je voortaan hier, ook voor wijnen uit de wijnkelder van Angela en Tije (https://tj-strataig.github.io/wijnkelder/). De wijnkelder houdt alleen de voorraad bij.
+Proefnotities maak je voortaan hier, ook voor wijnen uit de wijnkelder van Angela en Tije (https://wijnkelder.wijnproefnotities.app/). De wijnkelder houdt alleen de voorraad bij.
 
 - **Wie mag koppelen:** de accounts in `CELLAR_USERS` (`angela,tije` in `worker/wrangler.toml`) met de gedeelde wijnkelder, en gebruikers aan wie de beheerder een eigen wijnkelder gaf (tabel `cellar_grants`, migratie `0011`). Anderen zien geen wijnkelderknoppen en krijgen op alle wijnkelderroutes een 403.
 - **Eigen wijnkelder geven (alleen beheerder):** *Profiel → Beheer*, bij een actieve gebruiker *eigen wijnkelder geven*. De server vraagt met de wijnkelder-koppeling van de beheerder (`/api/link/admin/invites`) een uitnodiging aan voor een volledig eigen, lege wijnkelder die aan dit account is gebonden, en mailt de link (48 uur geldig, eenmalig) naar de gebruiker; de beheerder ziet de link ook. De gebruiker maakt in de wijnkelder een passkey aan en koppelt daarna via *Profiel → Koppel met wijnkelder*. Bij het koppelen geeft de wijnkelder terug voor welk account de uitnodiging was; alleen dat account kan koppelen (geen voornaamcontrole nodig). Daarna werkt alles zoals bij Angela en Tije, maar met de eigen kelder. *Toegang intrekken* verbreekt de koppeling en voorkomt opnieuw koppelen; de wijnkelder zelf schakel je uit in de wijnkelder (*Beheer → Eigen wijnkelders*). Vereist: de beheerder is zelf gekoppeld en de wijnkelder-API ondersteunt eigen wijnkelders.
@@ -174,11 +177,11 @@ Proefnotities maak je voortaan hier, ook voor wijnen uit de wijnkelder van Angel
 
 ## Hoe het in elkaar zit
 
-De app staat op **https://wijnnotities.pages.dev**. Ook de deellinks (`https://wijnnotities.pages.dev/s/…`) en de foto's staan op dat adres.
+De app staat op **https://wijnproefnotities.app** (GitHub-variabele `APP_URL`). Ook de deellinks (`https://wijnproefnotities.app/s/…`) en de foto's staan op dat adres. Het oude adres `https://wijnnotities.pages.dev` blijft werken.
 
 ```
 web/      De webapp (HTML/CSS/JS)                         ┐
-pages/    Cloudflare Pages-project "wijnnotities":        ├→ https://wijnnotities.pages.dev
+pages/    Cloudflare Pages-project "wijnnotities":        ├→ https://wijnproefnotities.app
             stuurt /api, /photo en /s door naar de Worker ┘
 worker/   API, database, foto's, AI en deelpagina's       → Cloudflare Worker "wijnapp-api"
             ├─ D1  (SQLite-database: gebruikers, wijnen, notities)
@@ -187,7 +190,7 @@ worker/   API, database, foto's, AI en deelpagina's       → Cloudflare Worker 
 redirect/ Doorverwijzing van het oude GitHub Pages-adres naar het nieuwe adres
 ```
 
-Alles wordt automatisch vanuit deze GitHub-repository uitgerold via GitHub Actions zodra er iets op `main` verandert. Het Pages-project wordt bij de eerste uitrol vanzelf aangemaakt.
+De app wordt automatisch uitgerold via GitHub Actions zodra er op `main` iets verandert in `worker/`, `web/`, `pages/` of het uitrolscript. Alleen documentatie wijzigen rolt niets uit. Het Pages-project wordt bij de eerste uitrol vanzelf aangemaakt.
 
 ### Kosten
 
@@ -250,9 +253,11 @@ Voor de doorverwijzing vanaf het oude adres staat **Settings → Pages → Sourc
 
 ### 4. Uitrollen
 
-1. Zet de code op `main`, bijvoorbeeld door een pull request te mergen. De workflow **Uitrollen naar Cloudflare** draait dan vanzelf.
+Bij elke pull request naar `main` draait **Typecontrole** in GitHub Actions. Met Node 22 voert de workflow in `worker/` eerst `npm ci` en daarna `npx tsc --noEmit` uit, zonder repositorygeheimen of uitrol.
+
+1. Voeg de pull request na goedkeuring samen. Bij wijzigingen in `worker/`, `web/`, `pages/` of `.github/workflows/deploy.yml` start **Uitrollen naar Cloudflare** automatisch.
 2. Controleer onder **Actions** of hij groen is.
-3. Open **https://wijnnotities.pages.dev** op je telefoon en zet de app op je beginscherm:
+3. Open het adres van de app (nu **https://wijnproefnotities.app**) op je telefoon en zet de app op je beginscherm:
    - iPhone: Safari → Deel → *Zet op beginscherm*
    - Android: Chrome-menu → *Toevoegen aan startscherm*
 
@@ -308,7 +313,8 @@ Inloggen met een pincode van 4 cijfers kan niet meer: met 5 pogingen per dag is 
   - Vrijgeven kan in het Cloudflare-dashboard (D1 → `wijnapp` → Console); de query staat in de e-mail bij een blokkade.
   - Onder **Profiel** zie je hoeveel mislukte inlogpogingen er vandaag op jouw account zijn gedaan.
   - **E-mail bij een blokkade:** bij elke blokkade (pincode, een netwerk, het hele account, of 2FA-codes) gaat er één e-mail naar `ALERT_EMAIL`, met het account, het tijdstip, de netwerken met foute pogingen en wat je kunt doen. Zonder `RESEND_API_KEY` of `ALERT_EMAIL` wordt er niets verstuurd; de uitrol waarschuwt dan.
-  - Dagtellers (waar IP-adressen in staan) worden na 30 dagen gewist.
+  - Dagtellers (waar IP-adressen in staan) en aanmeldingen waarvan het e-mailadres nooit is bevestigd, worden na 30 dagen gewist (elke nacht, in de cron).
+  - Cloudflare Pages laat elke eerdere uitrol op een eigen adres staan (`<code>.wijnnotities.pages.dev`). De API weigert verzoeken via die adressen: een oude versie zou de limieten per netwerk kunnen omzeilen.
 - **CSV-export:** tekst die met `=`, `+`, `-` of `@` begint, krijgt een apostrof ervoor. Zo voert Excel (of Numbers, Google Sheets) iets als `=HYPERLINK(...)` uit een notitie nooit als formule uit.
 - **Invoer:** datums (proefdatum, aankoopdatum) worden op de server alleen als echte datum `JJJJ-MM-DD` geaccepteerd, en de app en de deelpagina escapen alle tekst voordat die in de pagina komt.
 - **Security-headers:**
@@ -317,6 +323,8 @@ Inloggen met een pincode van 4 cijfers kan niet meer: met 5 pogingen per dag is 
 - **Foto's:**
   - De server controleert aan de inhoud of een upload echt een JPEG, PNG of WebP is.
   - Foto's staan op willekeurige, niet te raden adressen, zodat WhatsApp ze als preview kan tonen.
+  - Alleen het apparaat van de bezoeker bewaart een foto (`cache-control: private`), niet de cache van Cloudflare. Zo is een verwijderde foto ook echt weg.
+  - Flessen uit de wijnkelder krijgen hun kleine foto voor de lijst van de app van de maker (`POST /api/wines/<id>/thumb`), op de achtergrond na het openen van de lijst.
 - **AI-kosten:**
   - Maximaal 50 AI-herkenningen per dag voor Angela, Dorien en Tije (`AI_DAILY_LIMIT`) en 5 voor nieuwe gebruikers (`NEW_USER_AI_DAILY_LIMIT`), in `worker/wrangler.toml`. Mislukte herkenningen tellen niet mee.
   - Stel daarnaast een maandlimiet in op https://platform.claude.com.

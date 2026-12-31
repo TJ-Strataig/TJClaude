@@ -148,7 +148,11 @@ export async function leaveGroup(env: Env, user: SessionUser, spaceId: string) {
   if (!s || s.kind !== "group") throw new HttpError(404, "Groep niet gevonden");
   if (s.owner_id === user.id) throw new HttpError(400, "Je hebt deze groep gemaakt. Verwijder de groep, of verwijder eerst de andere leden.");
   const moved = await takeOwnWinesHome(env, spaceId, user.id);
-  await env.DB.prepare("DELETE FROM space_members WHERE space_id = ? AND user_id = ?").bind(spaceId, user.id).run();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM space_members WHERE space_id = ? AND user_id = ?").bind(spaceId, user.id),
+    // Net als bij verwijderen (removeMember): anders kan wie vertrekt met dezelfde uitnodigingslink weer terugkomen.
+    env.DB.prepare("DELETE FROM group_links WHERE space_id = ?").bind(spaceId),
+  ]);
   return { ...(await mySpaces(env, user.id)), moved };
 }
 

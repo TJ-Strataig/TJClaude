@@ -2,7 +2,7 @@
  * Uitnodigingslink voor een groep, om te delen via bijvoorbeeld WhatsApp.
  *
  * - Elk actief lid van de groep kan de link maken en delen. Er is er hooguit één per groep; meer mensen kunnen hem
- *   gebruiken, tot hij na LINK_TTL verloopt of de maker van de groep hem intrekt. Wordt een lid verwijderd, dan vervalt de link ook (zie removeMember).
+ *   gebruiken, tot hij na LINK_TTL verloopt of de maker van de groep hem intrekt. Wordt een lid verwijderd of vertrekt er een lid, dan vervalt de link ook (zie removeMember en leaveGroup).
  * - Wie een account heeft, wordt na bevestigen meteen lid. Wie nog geen account heeft, meldt zich via de link aan; de
  *   beheerder keurt die aanmelding goed zoals elke andere, en pas dan wordt het account lid (group_link_requests).
  * - De link laat alleen de naam van de groep en de voornaam van de maker zien, geen leden of flessen.
